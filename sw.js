@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v12-stations';
+const CACHE_NAME = 'tashgheel-cache-v13-delivery';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -14,6 +14,7 @@ const ASSETS_TO_CACHE = [
   '/salesmen.html',
   '/dine-in.html',
   '/kitchen.html',
+  '/delivery.html',
   '/receipts.html',
   '/tables.html',
   '/table-order.html',

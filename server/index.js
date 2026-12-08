@@ -97,6 +97,7 @@ app.use('/api/orders', qrAuth, require('./routes/orders'));                     
 app.use('/api/dine-in/kitchen', auth, branchScope, require('./routes/kitchen-orders')); // Kitchen display (staff only)
 
 app.use('/api/kitchen-drafts', auth, branchScope, require('./routes/kitchen-drafts'));
+app.use('/api/delivery', auth, roleGuard, branchScope, require('./routes/delivery-tickets')); // Delivery board (pre-bill to invoice close)
 app.use('/api', auth, roleGuard, branchScope, apiRoutes);
 
 // Serve Static Files (Frontend)

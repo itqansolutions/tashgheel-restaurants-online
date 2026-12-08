@@ -992,6 +992,7 @@ window.toggleOrderType = function () {
 let currentCustomer = null;
 let selectedAddress = null;
 let currentDeliveryFee = 0;
+let currentDeliveryTicketId = null;
 
 async function searchCustomerPos() {
   const q = document.getElementById('custSearchPos').value.trim().toLowerCase();
@@ -1229,6 +1230,15 @@ function holdTransaction() {
     address: selectedAddress,
     deliveryFee: currentDeliveryFee
   };
+
+  if (pendingOrder.orderType === 'delivery' && currentDeliveryTicketId) {
+    cart = [];
+    clearSelectedCustomer();
+    updateCartDisplay();
+    updatePendingCount();
+    alert('الطلب محفوظ على شاشة التوصيل / Order is on the Delivery screen');
+    return;
+  }
 
   const pending = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
   pending.push(pendingOrder);
@@ -2481,6 +2491,7 @@ async function completeSale(method) {
   }
 
   window.pendingSale = null;
+  await closeDeliveryTicket(sale.id);
   if (window.electronAPI?.isWebAdapter) {
     try {
       const fresh = await window.electronAPI.readData('spare_parts');
@@ -3191,7 +3202,7 @@ function resumeOnlineOrder(orderId) {
     document.getElementById('onlineOrdersModal').style.display = 'none';
 }
 
-function printReceiptPreview() {
+async function printReceiptPreview() {
     if (cart.length === 0) return alert('Cart is empty');
 
     const orderType = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
@@ -3274,6 +3285,16 @@ function printReceiptPreview() {
         } : null)
     };
 
+    // Delivery work belongs to the Delivery board, not the local hold list.
+    if (orderType === 'delivery') {
+        try {
+            await ensureDeliveryTicket(previewSale);
+        } catch (e) {
+            alert('Delivery ticket was not saved: ' + (e.message || e));
+            return;
+        }
+    }
+
     // Use existing print stored receipt if possible
     const tempId = 'preview_receipt';
     localStorage.setItem(tempId, JSON.stringify(previewSale));
@@ -3348,4 +3369,86 @@ window.addEventListener('storage', (e) => {
     console.log('⚡ Instant online order received via StorageEvent');
     fetchOnlineOrders();
   }
+});
+
+// ===================== DELIVERY TICKETS =====================
+// A ticket is created the moment the pre-bill is printed and closed when the
+// invoice is completed. The Delivery board reads these, so delivery work no
+// longer waits in the local hold list.
+async function ensureDeliveryTicket(sale) {
+  const payload = {
+    id: currentDeliveryTicketId || undefined,
+    driverName: sale.salesman || '',
+    customer: sale.customer ? {
+      name: sale.customer.name || '',
+      mobile: sale.customer.mobile || '',
+      address: sale.customer.address || ''
+    } : {},
+    items: (sale.items || []).map(i => ({
+      name: i.name || '',
+      qty: i.qty || 1,
+      price: Number(i.price) || 0,
+      addons: (i.addons || []).map(a => ({ name: a.name || '', qty: a.qty || 1 })),
+      note: i.note || ''
+    })),
+    total: Number(sale.total) || 0,
+    deliveryFee: Number(sale.deliveryFee) || 0,
+    note: sale.note || ''
+  };
+  const res = await window.apiFetch('/delivery', { method: 'POST', body: JSON.stringify(payload) });
+  if (!res || !res.ticket || !res.ticket.id) throw new Error((res && res.error) || 'No ticket returned');
+  currentDeliveryTicketId = res.ticket.id;
+  return res.ticket;
+}
+
+async function closeDeliveryTicket(saleId) {
+  if (!currentDeliveryTicketId) return;
+  const id = currentDeliveryTicketId;
+  currentDeliveryTicketId = null;
+  try {
+    await window.apiFetch(`/delivery/${id}/close`, { method: 'POST', body: JSON.stringify({ saleId: saleId || null }) });
+  } catch (e) {
+    console.warn('Delivery ticket close failed', e);
+  }
+}
+
+async function loadDeliveryTicket(id) {
+  const res = await window.apiFetch(`/delivery/${id}`);
+  const ticket = res && res.ticket;
+  if (!ticket) throw new Error('Ticket not found');
+  if (ticket.status !== 'open') throw new Error('This delivery ticket is already closed');
+  cart = (ticket.items || []).map(i => ({
+    product_id: i.id || i.name,
+    code: '',
+    name: i.name,
+    qty: i.qty,
+    price: i.price,
+    basePrice: i.price,
+    cost: 0,
+    sizeId: null,
+    sizeName: '',
+    discount: { type: 'none', value: 0 },
+    note: i.note || '',
+    addons: i.addons || []
+  }));
+  currentDeliveryTicketId = ticket.id;
+  if (ticket.customer && ticket.customer.name) selectCustomer({ id: null, name: ticket.customer.name, mobile: ticket.customer.mobile || '' });
+  else clearSelectedCustomer();
+  if (ticket.customer && ticket.customer.address) setAddressAndFee(ticket.customer.address);
+  const radio = document.querySelector('input[name="orderType"][value="delivery"]');
+  if (radio) { radio.checked = true; toggleOrderType(); }
+  const sel = document.getElementById('salesmanSelect');
+  if (sel && ticket.driverName) {
+    const opt = [...sel.options].find(o => (o.text || '').trim() === ticket.driverName.trim());
+    if (opt) sel.value = opt.value;
+  }
+  updateCartDisplay();
+  window.showToast && window.showToast('Delivery order loaded', 'success');
+}
+
+window.addEventListener('load', async () => {
+  const ticketParam = new URLSearchParams(location.search).get('ticket');
+  if (!ticketParam) return;
+  try { await loadDeliveryTicket(ticketParam); }
+  catch (e) { alert('Could not open delivery ticket: ' + (e.message || e)); }
 });

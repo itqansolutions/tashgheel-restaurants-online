@@ -15,6 +15,7 @@ const translations = {
     dine_text_13: {en:"Order Total",ar:"إجمالي الطلب"},
     dine_text_14: {en:"Send Kitchen",ar:"إرسال للمطبخ"},
     dine_text_15: {en:"Pre-Bill",ar:"فاتورة مبدئية"},
+    nav_delivery: {en:"Delivery",ar:"التوصيل"},
     dine_text_16: {en:"Pay & Close",ar:"الدفع والإغلاق"},
     dine_text_17: {en:"Close & Pay Bill",ar:"دفع وإغلاق الفاتورة"},
     dine_text_18: {en:"Table Order",ar:"طلب الطاولة"},
