@@ -9,5 +9,5 @@ const custom = {
   tables: { darkMode: 'class', extend: { colors: { primary: '#1e293b', accent: '#f59e0b' }, fontFamily: { sans: ['Inter', 'sans-serif'] } }, plugins: [forms, typography] },
   reports: { extend: {}, plugins: [forms, typography, ar] },
 };
-const pages = ['admin','backup','customers','dine-in','expenses','index','inventory','kitchen','online_ordering','pos','products','receipts','reports','salesmen','super-admin','table-order','tables','vendors'];
+const pages = ['admin','backup','customers','delivery','dine-in','expenses','index','inventory','kitchen','online_ordering','pos','products','receipts','reports','salesmen','super-admin','table-order','tables','vendors'];
 module.exports = { pages, custom };
