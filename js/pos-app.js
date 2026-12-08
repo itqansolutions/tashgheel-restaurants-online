@@ -1151,7 +1151,8 @@ async function setAddressAndFee(addr) {
     }
   }
 
-  const area = areas.find(a => a.name === addr.area);
+  const isDeliveryOrder = (document.querySelector('input[name="orderType"]:checked')?.value === 'delivery');
+  const area = isDeliveryOrder ? areas.find(a => a.name === addr.area) : null;
   currentDeliveryFee = area ? (parseFloat(area.fee) || 0) : 0;
   updateCartDisplay();
 }
@@ -2228,7 +2229,9 @@ function updateCartSummary() {
     }
   });
 
-  const fee = (typeof currentDeliveryFee !== 'undefined') ? currentDeliveryFee : 0;
+  // A customer can now be attached on any order type; the delivery fee only applies to delivery orders.
+  const feeOrderType = document.querySelector('input[name="orderType"]:checked')?.value;
+  const fee = (feeOrderType === 'delivery' && typeof currentDeliveryFee !== 'undefined') ? (parseFloat(currentDeliveryFee) || 0) : 0;
   const grandTotal = totalAfterDiscount + taxTotal + fee;
   currentGrandTotal = grandTotal;
 
