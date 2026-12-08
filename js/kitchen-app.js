@@ -194,8 +194,21 @@ window.printKitchenTicket = async function (saleId) {
             ticketSale = Object.assign({}, sale, { items: mine, _unmappedNote: unmapped.length ? unmapped.join(', ') : '' });
         }
 
-        const printWindow = window.open('', '_blank', 'width=400,height=600');
         const html = generateKitchenTicketHtml(ticketSale, ps);
+
+        // Local print agent on this PC: silent, straight to this station's printer.
+        const stationPrinter = window.PrintAgent ? window.PrintAgent.printerFor('kitchen', ps.station) : '';
+        if (window.PrintAgent && window.PrintAgent.isPaired() && stationPrinter) {
+            const res = await window.PrintAgent.printDocument(html, { kind: 'kitchen', station: ps.station, title: 'Kitchen ticket' });
+            if (res && res.printed) return;
+            const why = window.PrintAgent.explain(res);
+            if (why) window.PrintAgent.showBanner(why);
+        } else if (window.PrintAgent && window.PrintAgent.isPaired()) {
+            const why = window.PrintAgent.explain({ reason: 'no-printer', kind: 'kitchen' });
+            if (why) window.PrintAgent.showBanner(why);
+        }
+
+        const printWindow = window.open('', '_blank', 'width=400,height=600');
 
         printWindow.document.write(html);
         printWindow.document.close();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v10-print-settings';
+const CACHE_NAME = 'tashgheel-cache-v11-print-agent';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -32,6 +32,7 @@ const ASSETS_TO_CACHE = [
   '/js/auth.js',
   '/js/db.js',
   '/js/backup-system.js',
+  '/js/print-agent.js',
   '/js/shared-nav.js',
   '/js/translations.js',
   '/js/pos-app.js',

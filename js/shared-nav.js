@@ -432,7 +432,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 // ─── Print helper: prints HTML in a hidden iframe (no popup window, so the page never freezes) ───
-window.printHtml = function (html) {
+window.printHtml = function (html, opts) {
+    var o = opts || {};
+    var kind = o.kind || 'receipt';
+    var settings = (window.getPrintSettings ? window.getPrintSettings() : {});
+    var agentPrinter = o.printer || (window.PrintAgent ? window.PrintAgent.printerFor(kind, settings.station) : '');
+
+    // Local print agent on this PC: print silently to the mapped printer.
+    // Anything that goes wrong falls through to the browser dialog below.
+    if (window.PrintAgent && window.PrintAgent.isPaired() && agentPrinter) {
+        window.PrintAgent.printDocument(html, { printer: agentPrinter, kind: kind, title: o.title || 'Receipt' })
+            .then(function (res) {
+                if (res && res.printed) return;
+                var why = window.PrintAgent.explain(res);
+                if (why) window.PrintAgent.showBanner(why);
+                window.printViaFrame(html);
+            });
+        return;
+    }
+
+    // Paired but nothing chosen for this kind of document: say so once, then
+    // still print through the dialog so no receipt is lost.
+    if (window.PrintAgent && window.PrintAgent.isPaired() && !agentPrinter) {
+        var whyNoPrinter = window.PrintAgent.explain({ reason: 'no-printer', kind: kind });
+        if (whyNoPrinter) window.PrintAgent.showBanner(whyNoPrinter);
+    }
+
+    window.printViaFrame(html);
+};
+
+window.printViaFrame = function (html) {
     try {
         const old = document.getElementById('printFrame');
         if (old) old.remove();
