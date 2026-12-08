@@ -1174,7 +1174,7 @@
       if (mode === 'delivery') {
         if (badgeLabel) badgeLabel.textContent = 'Delivery';
         if (badgeIcon) badgeIcon.textContent = 'delivery_dining';
-        if (typeof openCustomerPicker === 'function') openCustomerPicker();
+        if (typeof currentCustomer !== 'undefined' && !currentCustomer && typeof openCustomerPicker === 'function') openCustomerPicker();
       } else {
         if (badgeLabel) badgeLabel.textContent = 'Take Away';
         if (badgeIcon) badgeIcon.textContent = 'takeout_dining';

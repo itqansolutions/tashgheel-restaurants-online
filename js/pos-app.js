@@ -982,6 +982,13 @@ window.toggleOrderType = function () {
     deliverySection.style.display = (type === 'delivery') ? 'block' : 'none';
   }
 
+  // The delivery fee follows the order type and the chosen address, whichever came first.
+  if (type === 'delivery') {
+    if (selectedAddress) setAddressAndFee(selectedAddress);
+  } else {
+    currentDeliveryFee = 0;
+  }
+
   // Update Taxes based on new Order Type
   if (typeof applyTaxesForOrderType === 'function') {
     applyTaxesForOrderType();
