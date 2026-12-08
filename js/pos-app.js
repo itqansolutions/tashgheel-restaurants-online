@@ -3281,6 +3281,8 @@ function resumeOnlineOrder(orderId) {
                 document.getElementById('selCustName').textContent = currentCustomer.name;
                 document.getElementById('selCustMobile').textContent = currentCustomer.mobile;
             }
+            const posCustLabel = document.getElementById('posCustomerLabel');
+            if (posCustLabel) posCustLabel.textContent = [currentCustomer.name, currentCustomer.mobile].filter(Boolean).join(' \u2022 ') || '\u2014';
         }
     }
 
