@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v11-print-agent';
+const CACHE_NAME = 'tashgheel-cache-v12-stations';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

@@ -502,8 +502,42 @@ window.getPrintSettings = function () {
         logoMaxHeightPx: small ? 44 : 70,
         silent: shop.silentPrint === true || shop.silentPrint === 'yes' || localStorage.getItem('silentPrint') === '1',
         station: String(localStorage.getItem('printStation') || '').trim(),
-        printers: shop.printers || {}
+        printers: shop.printers || {},
+        stations: (function () {
+            if (Array.isArray(shop.stationNames)) return shop.stationNames.slice();
+            var seen = {}, out = [];
+            Object.keys(shop.printers || {}).forEach(function (cat) {
+                var st = String(shop.printers[cat] || '').trim();
+                if (st && !seen[st]) { seen[st] = 1; out.push(st); }
+            });
+            return out;
+        })(),
+        stationPrinters: (window.PrintAgent ? (window.PrintAgent.getMap().stations || {}) : {})
     };
+};
+
+// Splits an order into one group per station. Items whose category has no
+// station mapped come back as their own group (station: '') so they are never
+// silently dropped. Order of groups follows the order items appear.
+window.groupItemsByStation = function (items, products, settings) {
+    var ps = settings || (window.getPrintSettings ? window.getPrintSettings() : {});
+    var map = ps.printers || {};
+    var groups = {}, order = [];
+    (items || []).forEach(function (it) {
+        var cat = (window.printItemCategory ? window.printItemCategory(it, products) : (it.category || '')) || '';
+        var station = String(map[cat] || '').trim();
+        var key = station || '__unmapped__';
+        if (!groups[key]) {
+            groups[key] = { station: station, items: [], categories: [] };
+            order.push(key);
+        }
+        groups[key].items.push(it);
+        if (!station) {
+            var label = cat || '(no category)';
+            if (groups[key].categories.indexOf(label) === -1) groups[key].categories.push(label);
+        }
+    });
+    return order.map(function (k) { return groups[k]; });
 };
 
 // @page rule so the browser print dialog stops defaulting to A4 on a roll printer.

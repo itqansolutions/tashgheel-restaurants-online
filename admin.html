@@ -420,8 +420,19 @@
             <h2 class="font-bold text-slate-800">Multiple Kitchen Printers</h2>
           </div>
           <div class="p-6 space-y-4">
-            <p class="text-xs text-slate-500">Map each menu category to a station name (e.g. Hot Kitchen, Drinks, Bakery). Each station machine sets its own name under Printing &gt; This device prints as, and prints only the categories mapped to it. Nothing is sent to another computer automatically.</p>
-            
+            <p class="text-xs text-slate-500">Add one station per printer (for example Bar, Grill, Shisha). Give each station its printer on this computer, then map every menu category to a station. An order that has items from three stations prints three tickets, each on that station's own printer.</p>
+
+            <div class="rounded-lg border border-slate-200 p-3 space-y-2">
+              <p class="text-xs font-bold text-slate-500 uppercase">Stations and their printers (this computer)</p>
+              <div id="station-list" class="space-y-2">
+                <p class="text-xs text-slate-500">Detect printers above, then add a station for each printer.</p>
+              </div>
+              <div class="flex items-center justify-between pt-2">
+                <button type="button" onclick="addStationRow()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs transition-all active:scale-95">Add station</button>
+                <button type="button" onclick="saveStations()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs transition-all active:scale-95">Save stations</button>
+              </div>
+            </div>
+
             <div id="printer-mappings-list" class="space-y-3">
               <!-- Printer Mapping Rows will be loaded here dynamically -->
             </div>

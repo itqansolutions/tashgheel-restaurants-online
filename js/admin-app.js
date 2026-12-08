@@ -727,6 +727,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const row = document.createElement('div');
     row.className = "flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100 printer-mapping-row";
 
+    const stationOptions = (window.getStationNames ? window.getStationNames() : []).map(function (n) {
+      return '<option value="' + n + '"' + (n === printer ? ' selected' : '') + '>' + n + '</option>';
+    }).join('');
+
     let optionsHtml = `<option value="">-- Select Category --</option>`;
     categories.forEach(cat => {
       optionsHtml += `<option value="${cat}" ${cat === category ? 'selected' : ''}>${cat}</option>`;
@@ -740,8 +744,11 @@ document.addEventListener('DOMContentLoaded', () => {
         </select>
       </div>
       <div class="flex-1">
-        <label class="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Printer Designation</label>
-        <input type="text" value="${printer}" placeholder="e.g. Hot Kitchen, Bar" class="w-full p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none mapping-printer" />
+        <label class="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Station</label>
+        <select class="w-full p-2 border border-slate-200 rounded-lg bg-white text-sm font-medium outline-none mapping-station">
+          <option value="">-- Select Station --</option>
+          ${stationOptions}
+        </select>
       </div>
       <button type="button" onclick="this.closest('.printer-mapping-row').remove()" class="mt-4 p-2 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors flex items-center justify-center">
         <span class="material-symbols-outlined text-sm">delete</span>
@@ -773,7 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     rows.forEach(row => {
       const categorySelect = row.querySelector('.mapping-category');
-      const printerInput = row.querySelector('.mapping-printer');
+      const printerInput = row.querySelector('.mapping-station');
       if (categorySelect && printerInput) {
         const category = categorySelect.value;
         const printer = printerInput.value.trim();
@@ -837,10 +844,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // === Print agent (printers on this PC) ===
+  // === Print agent and stations (printers on this PC) ===
   function agentEsc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
+
+  window.__agentPrinters = [];
 
   function setAgentStatus(text, ok) {
     const el = document.getElementById('printAgentStatus');
@@ -848,6 +857,18 @@ document.addEventListener('DOMContentLoaded', () => {
     el.textContent = text;
     el.className = 'text-xs ' + (ok ? 'text-emerald-600' : 'text-slate-500');
   }
+
+  function stationNamesFromSettings() {
+    const settings = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
+    if (Array.isArray(settings.stationNames)) return settings.stationNames.slice();
+    const seen = {}, out = [];
+    Object.values(settings.printers || {}).forEach(function (v) {
+      const s = String(v || '').trim();
+      if (s && !seen[s]) { seen[s] = 1; out.push(s); }
+    });
+    return out;
+  }
+  window.getStationNames = stationNamesFromSettings;
 
   window.loadPrintAgent = function () {
     if (!document.getElementById('printAgentStatus')) return;
@@ -881,6 +902,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  function printerOptions(selected) {
+    const list = window.__agentPrinters || [];
+    let html = '<option value="">(no printer)</option>';
+    list.forEach(function (p) {
+      html += '<option value="' + agentEsc(p.name) + '"' + (p.name === selected ? ' selected' : '') + '>' + agentEsc(p.name) + '</option>';
+    });
+    if (selected && !list.some(function (p) { return p.name === selected; })) {
+      html += '<option value="' + agentEsc(selected) + '" selected>' + agentEsc(selected) + ' (not found now)</option>';
+    }
+    return html;
+  }
   window.detectPrintersForAgent = async function () {
     const box = document.getElementById('printAgentMapping');
     if (!box || !window.PrintAgent) return;
@@ -892,54 +924,82 @@ document.addEventListener('DOMContentLoaded', () => {
       box.innerHTML = '<p class="text-xs text-rose-600">Could not read the printers: ' + agentEsc(e.message) + '</p>';
       return;
     }
+    window.__agentPrinters = printers;
     if (!printers.length) {
       box.innerHTML = '<p class="text-xs text-rose-600">Windows reports no printers on this computer. Install the printer, then detect again.</p>';
       return;
     }
     const map = window.PrintAgent.getMap();
-    const settings = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
-    const stations = Array.from(new Set(Object.values(settings.printers || {}).map(function (v) { return String(v || '').trim(); }).filter(Boolean)));
-    const options = function (selected) {
-      return '<option value="">(none)</option>' + printers.map(function (p) {
-        return '<option value="' + agentEsc(p.name) + '"' + (p.name === selected ? ' selected' : '') + '>' + agentEsc(p.name) + '</option>';
-      }).join('');
-    };
-    let html = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">Receipts printer</label>' +
-      '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + options(map.receipt || '') + '</select>';
-    if (stations.length) {
-      html += '<p class="text-xs font-bold text-slate-500 uppercase mt-3 mb-1">Kitchen printer per station</p>';
-      stations.forEach(function (st) {
-        html += '<div class="flex items-center gap-2 mb-1"><span class="text-xs text-slate-600 w-40 truncate">' + agentEsc(st) + '</span>' +
-          '<select class="agent-station-printer w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none" data-station="' + agentEsc(st) + '">' + options((map.stations || {})[st] || '') + '</select></div>';
-      });
-    } else {
-      html += '<p class="text-xs text-slate-500 mt-2">No stations are defined yet. Map categories to stations under Multiple Kitchen Printers first.</p>';
-    }
-    html += '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">Print test page</button></div>';
-    box.innerHTML = html;
+    box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">Receipts printer</label>' +
+      '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
+      '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">Print test page</button></div>';
+    window.loadStations();
+    showToast('Found ' + printers.length + ' printer(s) on this computer.');
+  };
+  window.addStationRow = function (name, printer) {
+    const list = document.getElementById('station-list');
+    if (!list) return;
+    if (list.querySelector('p')) list.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'flex flex-wrap items-center gap-2 station-row';
+    row.innerHTML = '<input type="text" value="' + agentEsc(name || '') + '" placeholder="Station name, e.g. Bar" class="station-name w-40 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none" />' +
+      '<select class="station-printer w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(printer || '') + '</select>' +
+      '<button type="button" class="station-remove p-2 text-rose-500 hover:bg-rose-50 rounded-lg"><span class="material-symbols-outlined text-sm">delete</span></button>';
+    row.querySelector('.station-remove').addEventListener('click', function () { row.remove(); });
+    list.appendChild(row);
   };
 
-  window.saveAgentPrinterMap = function () {
-    if (!window.PrintAgent) return;
-    const map = { receipt: '', stations: {} };
-    const receiptSel = document.getElementById('agentPrinterReceipt');
-    if (receiptSel) map.receipt = receiptSel.value;
-    document.querySelectorAll('.agent-station-printer').forEach(function (sel) {
-      const st = sel.getAttribute('data-station');
-      if (st && sel.value) map.stations[st] = sel.value;
-    });
-    window.PrintAgent.setMap(map);
-    const existing = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
-    if (window.EnhancedSecurity?.storeSecureData) {
-      window.EnhancedSecurity.storeSecureData('shop_settings', Object.assign({}, existing, { agentPrinters: map }));
-    }
-    showToast('✅ Printer map saved for this computer.');
+  window.loadStations = function () {
+    const list = document.getElementById('station-list');
+    if (!list) return;
+    const names = stationNamesFromSettings();
+    const map = (window.PrintAgent ? window.PrintAgent.getMap().stations : {}) || {};
+    list.innerHTML = names.length ? '' : '<p class="text-xs text-slate-500">No stations yet. Detect printers above, then add a station for each printer.</p>';
+    names.forEach(function (n) { window.addStationRow(n, map[n] || ''); });
+    refreshMappingStationOptions();
   };
+  function refreshMappingStationOptions() {
+    const names = stationNamesFromSettings();
+    document.querySelectorAll('.mapping-station').forEach(function (sel) {
+      const current = sel.value;
+      sel.innerHTML = '<option value="">-- Select Station --</option>' + names.map(function (n) {
+        return '<option value="' + agentEsc(n) + '"' + (n === current ? ' selected' : '') + '>' + agentEsc(n) + '</option>';
+      }).join('');
+    });
+  }
+
+  window.saveStations = function () {
+    const names = [];
+    const stations = {};
+    document.querySelectorAll('.station-row').forEach(function (row) {
+      const nameEl = row.querySelector('.station-name');
+      const printerEl = row.querySelector('.station-printer');
+      const name = nameEl ? nameEl.value.trim() : '';
+      if (!name) return;
+      if (names.indexOf(name) === -1) names.push(name);
+      if (printerEl && printerEl.value) stations[name] = printerEl.value;
+    });
+    const existing = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
+    const receiptSel = document.getElementById('agentPrinterReceipt');
+    const receipt = receiptSel ? receiptSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().receipt : '') || '');
+    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations } });
+    if (window.EnhancedSecurity?.storeSecureData) window.EnhancedSecurity.storeSecureData('shop_settings', updated);
+    if (window.PrintAgent) {
+      const m = window.PrintAgent.getMap();
+      m.stations = stations;
+      m.receipt = receipt;
+      window.PrintAgent.setMap(m);
+    }
+    refreshMappingStationOptions();
+    showToast('✅ Stations and their printers saved for this computer.');
+  };
+
+  window.saveAgentPrinterMap = window.saveStations;
 
   window.testPrintAgent = async function () {
     if (!window.PrintAgent) return;
     const sel = document.getElementById('agentPrinterReceipt');
-    if (!sel || !sel.value) { showToast('⚠️ Choose a receipts printer first.'); return; }
+    if (!sel || !sel.value) { showToast('⚠️ Choose a printer first.'); return; }
     try {
       await window.PrintAgent.testPrint(sel.value);
       showToast('🖨️ Test page sent to ' + sel.value + '.');
@@ -1026,5 +1086,6 @@ document.addEventListener('DOMContentLoaded', () => {
   loadPrinterMappings();
   loadPrintSettings();
   loadPrintAgent();
+  loadStations();
 
 });

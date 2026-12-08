@@ -148,6 +148,22 @@ window.completeOrder = async function (saleId) {
 
 // ===================== KITCHEN PRINTING =====================
 
+// Fallback used when the print agent is not available on this PC: the old
+// browser-dialog path, wrapped so several station tickets can be sent in turn.
+function printTicketViaDialog(html) {
+    return new Promise((resolve) => {
+        const w = window.open('', '_blank', 'width=400,height=600');
+        if (!w) { resolve(); return; }
+        w.document.write(html);
+        w.document.close();
+        w.focus();
+        setTimeout(() => {
+            try { w.print(); w.close(); } catch (e) { console.error('Print failed:', e); }
+            resolve();
+        }, 500);
+    });
+}
+
 window.printKitchenTicket = async function (saleId) {
     try {
         // We need full order details. Depending on API, list might have it or we fetch single.
@@ -169,56 +185,72 @@ window.printKitchenTicket = async function (saleId) {
 
         const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, station: '', printers: {} });
 
-        // Station routing: this machine only prints the categories mapped to its own
-        // designation. It does not send anything to another machine's printer.
-        let ticketSale = sale;
-        if (ps.station) {
-            const products = JSON.parse(localStorage.getItem('products') || '[]');
-            const mine = [];
-            const unmapped = [];
-            (sale.items || []).forEach(it => {
-                const cat = (window.printItemCategory ? window.printItemCategory(it, products) : (it.category || ''));
-                const target = ps.printers[cat] || '';
-                if (!target) {
-                    // Category has no station mapped: print it here rather than lose it.
-                    mine.push(it);
-                    if (unmapped.indexOf(cat || '(no category)') === -1) unmapped.push(cat || '(no category)');
-                } else if (target === ps.station) {
-                    mine.push(it);
-                }
-            });
-            if (!mine.length) {
-                alert('Every item on this order belongs to another station. Nothing was printed here.');
-                return;
+        // One ticket per station, each to that station's own printer. Nothing is
+        // merged across stations, and an item whose category has no station is
+        // kept rather than dropped.
+        const products = JSON.parse(localStorage.getItem('products') || '[]');
+        const groups = (window.groupItemsByStation
+            ? window.groupItemsByStation(sale.items || [], products, ps)
+            : [{ station: '', items: sale.items || [], categories: [] }]);
+
+        // Unmapped items print where the operator is: they ride on this device's
+        // station ticket when it has one, otherwise they get their own ticket.
+        const unmappedGroups = groups.filter(g => !g.station);
+        const jobs = groups.filter(g => g.station);
+        if (unmappedGroups.length) {
+            const host = ps.station ? jobs.find(j => j.station === ps.station) : null;
+            if (host) {
+                host.items = host.items.concat(unmappedGroups[0].items);
+                host.categories = (host.categories || []).concat(unmappedGroups[0].categories);
+            } else {
+                jobs.push(unmappedGroups[0]);
             }
-            ticketSale = Object.assign({}, sale, { items: mine, _unmappedNote: unmapped.length ? unmapped.join(', ') : '' });
+        }
+        if (!jobs.length) {
+            alert('This order has no items to print.');
+            return;
         }
 
-        const html = generateKitchenTicketHtml(ticketSale, ps);
+        const agentPaired = !!(window.PrintAgent && window.PrintAgent.isPaired());
+        const printEverythingHere = !agentPaired && !ps.station;
+        const notPrinted = [];
+        let printedAny = false;
 
-        // Local print agent on this PC: silent, straight to this station's printer.
-        const stationPrinter = window.PrintAgent ? window.PrintAgent.printerFor('kitchen', ps.station) : '';
-        if (window.PrintAgent && window.PrintAgent.isPaired() && stationPrinter) {
-            const res = await window.PrintAgent.printDocument(html, { kind: 'kitchen', station: ps.station, title: 'Kitchen ticket' });
-            if (res && res.printed) return;
-            const why = window.PrintAgent.explain(res);
-            if (why) window.PrintAgent.showBanner(why);
-        } else if (window.PrintAgent && window.PrintAgent.isPaired()) {
-            const why = window.PrintAgent.explain({ reason: 'no-printer', kind: 'kitchen' });
-            if (why) window.PrintAgent.showBanner(why);
+        for (const job of jobs) {
+            const ticketSale = Object.assign({}, sale, {
+                items: job.items,
+                _unmappedNote: (job.categories || []).length ? job.categories.join(', ') : ''
+            });
+            const ticketPs = Object.assign({}, ps, { station: job.station });
+            const html = generateKitchenTicketHtml(ticketSale, ticketPs);
+            const printer = window.PrintAgent ? window.PrintAgent.printerFor('kitchen', job.station) : '';
+
+            if (agentPaired && printer) {
+                const res = await window.PrintAgent.printDocument(html, {
+                    kind: 'kitchen', station: job.station, title: 'Kitchen ticket ' + (job.station || 'unmapped')
+                });
+                if (res && res.printed) { printedAny = true; continue; }
+                notPrinted.push(job.station || 'items with no station');
+                const why = window.PrintAgent.explain(res);
+                if (why) window.PrintAgent.showBanner(why);
+                continue;
+            }
+
+            const isThisDevice = printEverythingHere || (ps.station ? job.station === ps.station : !job.station);
+            if (isThisDevice) {
+                await printTicketViaDialog(html);
+                printedAny = true;
+            } else {
+                notPrinted.push(job.station || 'items with no station');
+            }
         }
 
-        const printWindow = window.open('', '_blank', 'width=400,height=600');
-
-        printWindow.document.write(html);
-        printWindow.document.close();
-        printWindow.focus();
-
-        // Auto print after load
-        setTimeout(() => {
-            printWindow.print();
-            printWindow.close();
-        }, 500);
+        if (notPrinted.length) {
+            alert('No printer on this computer for: ' + notPrinted.join(', ') +
+                '.\nChoose a printer for each station in Admin > Printing, or set this device to print as one of those stations.');
+        } else if (!printedAny) {
+            alert('Nothing was printed.');
+        }
 
     } catch (err) {
         console.error("Print Error:", err);
