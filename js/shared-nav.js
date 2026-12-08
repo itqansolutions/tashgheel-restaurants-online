@@ -453,6 +453,49 @@ window.printHtml = function (html) {
     } catch (e) { console.error('Print failed:', e); }
 };
 
+// ─── Print settings: paper width, silent print, station routing ───
+window.getPrintSettings = function () {
+    var shop = {};
+    try {
+        shop = (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData('shop_settings')) || {};
+    } catch (e) { shop = {}; }
+    var raw = String(shop.paperWidth || localStorage.getItem('paperWidth') || '80');
+    var paperWidth = raw === '58' ? 58 : 80;
+    var small = paperWidth === 58;
+    return {
+        paperWidth: paperWidth,
+        contentWidthMm: small ? 48 : 72,
+        baseFontPx: small ? 9.5 : 11.5,
+        cellFontPx: small ? 8.5 : 11,
+        headingFontPx: small ? 12 : 15,
+        summaryFontPx: small ? 10 : 12,
+        footerFontPx: small ? 9 : 10.5,
+        logoMaxHeightPx: small ? 44 : 70,
+        silent: shop.silentPrint === true || shop.silentPrint === 'yes' || localStorage.getItem('silentPrint') === '1',
+        station: String(localStorage.getItem('printStation') || '').trim(),
+        printers: shop.printers || {}
+    };
+};
+
+// @page rule so the browser print dialog stops defaulting to A4 on a roll printer.
+window.printPageCss = function (ps) {
+    var p = ps || window.getPrintSettings();
+    return '@page { size: ' + p.paperWidth + 'mm auto; margin: 0; }';
+};
+
+// Category of an order line, looked up from the local product list.
+window.printItemCategory = function (item, products) {
+    var list = products || [];
+    for (var i = 0; i < list.length; i++) {
+        var pr = list[i];
+        if (!pr) continue;
+        if (pr.id && item.id && String(pr.id) === String(item.id)) return pr.category || '';
+        if (pr.name && item.name && String(pr.name).trim() === String(item.name).trim()) return pr.category || '';
+    }
+    return item.category || '';
+};
+
+
 // ─── Arabic fallback translator (only active when UI language is Arabic) ───
 if (localStorage.getItem('pos_language') === 'ar' && !window.__arFallbackLoaded) {
     window.__arFallbackLoaded = true;

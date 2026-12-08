@@ -360,6 +360,42 @@
                 Remove PIN (Disable)
               </button>
             </div>
+        <!-- Printing -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
+            <span class="material-symbols-outlined text-slate-500">print</span>
+            <h2 class="font-bold text-slate-800">Printing</h2>
+          </div>
+          <div class="p-6 space-y-5">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Receipt paper width</label>
+              <select id="printPaperWidth" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">
+                <option value="80">80 mm (standard thermal)</option>
+                <option value="58">58 mm (small thermal)</option>
+              </select>
+              <p class="text-xs text-slate-500 mt-1">Sets the page size and layout used for receipts, kitchen tickets and pre-bills.</p>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-sm font-bold text-slate-700">
+                <input type="checkbox" id="printSilent" class="rounded border-slate-300">
+                Silent print: skip the preview and print immediately
+              </label>
+              <p class="text-xs text-slate-500 mt-1">This does not remove the print dialog by itself. A dialog-free print only happens when this machine's browser runs in kiosk printing mode (a Chrome shortcut with --kiosk-printing) and a default printer is set in Windows. Without kiosk mode, turning this on just skips the on-screen preview and opens the dialog straight away.</p>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-500 uppercase mb-1">This device prints as</label>
+              <input type="text" id="printStation" placeholder="e.g. Hot Kitchen, Bar, Cashier" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">
+              <p class="text-xs text-slate-500 mt-1">Saved on this machine only. When set, the kitchen screen here prints only the categories mapped to this station and stamps the station name on the ticket. It prints to this machine's own default printer; the app never sends a job to another computer.</p>
+            </div>
+            <div class="flex items-center justify-between pt-4 border-t border-slate-100">
+              <span class="text-xs text-slate-400">Paper width and silent print apply to the whole account.</span>
+              <button type="button" onclick="savePrintSettings()" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm transition-all active:scale-95 flex items-center gap-2">
+                <span class="material-symbols-outlined text-sm">save</span> Save Print Settings
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Multiple Kitchen Printers -->
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
@@ -367,7 +403,7 @@
             <h2 class="font-bold text-slate-800">Multiple Kitchen Printers</h2>
           </div>
           <div class="p-6 space-y-4">
-            <p class="text-xs text-slate-500">Map product categories to specific printer designations (e.g., Hot Kitchen, Drinks, Bakery). When order items are sent to the kitchen, they will be printed/routed accordingly.</p>
+            <p class="text-xs text-slate-500">Map each menu category to a station name (e.g. Hot Kitchen, Drinks, Bakery). Each station machine sets its own name under Printing &gt; This device prints as, and prints only the categories mapped to it. Nothing is sent to another computer automatically.</p>
             
             <div id="printer-mappings-list" class="space-y-3">
               <!-- Printer Mapping Rows will be loaded here dynamically -->

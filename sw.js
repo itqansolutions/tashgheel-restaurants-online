@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v9-built-tailwind-css';
+const CACHE_NAME = 'tashgheel-cache-v10-print-settings';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

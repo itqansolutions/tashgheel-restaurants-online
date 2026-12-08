@@ -547,6 +547,7 @@ window.printStoredReceipt = async function (receiptId) {
     if (oldStyles) oldStyles.remove();
 
     const dir = lang === 'ar' ? 'rtl' : 'ltr';
+    const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
 
     const styles = document.createElement('style');
     styles.id = 'receiptPrintStyles';
@@ -607,9 +608,17 @@ window.printStoredReceipt = async function (receiptId) {
     position: absolute; inset: 0; padding: 0;
     background: #fff; overflow: visible; display: block;
   }
-  #receiptPrintModal .receipt-sheet { box-shadow: none; width: 72mm; margin: 0; padding: 5px 0; }
+  #receiptPrintModal .receipt-sheet { box-shadow: none; width: ${ps.contentWidthMm}mm; margin: 0; padding: 5px 0; }
   #receiptPrintModal .receipt-actions { display: none !important; }
-}`;
+}
+/* Paper width (58mm / 80mm) — set in admin > Printing */
+@page { size: ${ps.paperWidth}mm auto; margin: 0; }
+#receiptPrintModal .receipt-sheet { width: ${ps.contentWidthMm}mm; font-size: ${ps.baseFontPx}px; }
+#receiptPrintModal h2 { font-size: ${ps.headingFontPx}px; }
+#receiptPrintModal th, #receiptPrintModal td { font-size: ${ps.cellFontPx}px; }
+#receiptPrintModal img.logo { max-height: ${ps.logoMaxHeightPx}px; }
+#receiptPrintModal .summary { font-size: ${ps.summaryFontPx}px; }
+#receiptPrintModal .footer { font-size: ${ps.footerFontPx}px; }`;
     document.head.appendChild(styles);
 
     const modal = document.createElement('div');
@@ -676,6 +685,12 @@ window.printStoredReceipt = async function (receiptId) {
 `;
     document.body.appendChild(modal);
     modal.querySelector('.do-print').addEventListener('click', () => window.print());
+
+    // Silent mode: print straight away. Under Chrome --kiosk-printing this goes to the
+    // machine's default printer with no dialog; otherwise the dialog opens immediately.
+    if (ps.silent) {
+        setTimeout(() => { try { window.print(); } catch (e) { console.error('Print failed:', e); } }, 300);
+    }
     modal.querySelector('.do-close').addEventListener('click', () => {
         modal.remove();
         const s = document.getElementById('receiptPrintStyles');

@@ -613,6 +613,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         });
         const grandTotal = subtotal + taxTotal;
 
+        const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72 });
         const printWin = window.open('', '_blank', 'width=360,height=600');
         if (printWin) {
             printWin.document.write(`
@@ -622,7 +623,8 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                     <meta charset="utf-8">
                     <title>Pre-Bill - ${activeOrder.tableName || 'Table'}</title>
                     <style>
-                        body { font-family: monospace, sans-serif; padding: 18px; font-size: 13px; color: #000; }
+                        @page { size: ${ps.paperWidth}mm auto; margin: 0; }
+                        body { font-family: monospace, sans-serif; padding: 6px; width: ${ps.contentWidthMm}mm; margin: 0 auto; font-size: ${ps.paperWidth === 58 ? 10 : 13}px; color: #000; }
                         .center { text-align: center; }
                         .right { text-align: right; }
                         .divider { border-top: 1px dashed #000; margin: 8px 0; }

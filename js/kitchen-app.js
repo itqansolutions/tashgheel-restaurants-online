@@ -167,8 +167,35 @@ window.printKitchenTicket = async function (saleId) {
             return;
         }
 
+        const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, station: '', printers: {} });
+
+        // Station routing: this machine only prints the categories mapped to its own
+        // designation. It does not send anything to another machine's printer.
+        let ticketSale = sale;
+        if (ps.station) {
+            const products = JSON.parse(localStorage.getItem('products') || '[]');
+            const mine = [];
+            const unmapped = [];
+            (sale.items || []).forEach(it => {
+                const cat = (window.printItemCategory ? window.printItemCategory(it, products) : (it.category || ''));
+                const target = ps.printers[cat] || '';
+                if (!target) {
+                    // Category has no station mapped: print it here rather than lose it.
+                    mine.push(it);
+                    if (unmapped.indexOf(cat || '(no category)') === -1) unmapped.push(cat || '(no category)');
+                } else if (target === ps.station) {
+                    mine.push(it);
+                }
+            });
+            if (!mine.length) {
+                alert('Every item on this order belongs to another station. Nothing was printed here.');
+                return;
+            }
+            ticketSale = Object.assign({}, sale, { items: mine, _unmappedNote: unmapped.length ? unmapped.join(', ') : '' });
+        }
+
         const printWindow = window.open('', '_blank', 'width=400,height=600');
-        const html = generateKitchenTicketHtml(sale);
+        const html = generateKitchenTicketHtml(ticketSale, ps);
 
         printWindow.document.write(html);
         printWindow.document.close();
@@ -186,7 +213,11 @@ window.printKitchenTicket = async function (saleId) {
     }
 };
 
-function generateKitchenTicketHtml(sale) {
+function generateKitchenTicketHtml(sale, ps) {
+    const pset = ps || (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, station: '' });
+    const paperWidth = pset.paperWidth || 80;
+    const contentWidth = pset.contentWidthMm || (paperWidth === 58 ? 48 : 72);
+    const small = paperWidth === 58;
     const date = new Date(sale.date);
     const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -195,7 +226,8 @@ function generateKitchenTicketHtml(sale) {
     <head>
         <title>Kitchen Ticket #${fbText(sale.receiptNo)}</title>
         <style>
-            body { font-family: 'Courier New', monospace; padding: 10px; width: 300px; margin: 0 auto; color: #000; }
+            @page { size: ${paperWidth}mm auto; margin: 0; }
+            body { font-family: 'Courier New', monospace; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; }
             .header { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 10px; margin-bottom: 10px; }
             .title { font-size: 24px; font-weight: bold; display: block; }
             .meta { font-size: 14px; margin-top: 5px; }
@@ -207,11 +239,23 @@ function generateKitchenTicketHtml(sale) {
             .item-note { font-size: 14px; font-weight: bold; display: block; margin-top: 2px; text-decoration: underline;}
             .addons { font-size: 12px; margin-top: 2px; }
             .footer { border-top: 2px dashed #000; padding-top: 10px; margin-top: 10px; text-align: center; font-weight: bold; }
+            .unmapped { font-size: ${small ? 9 : 11}px; margin-top: 4px; border: 1px dashed #000; display: inline-block; padding: 2px 4px; }
+            .station { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: 1px; margin-top: 4px; border: 2px solid #000; display: inline-block; padding: 2px 6px; }
+            ${small ? `
+            .title { font-size: 18px; }
+            .meta { font-size: 11px; }
+            .qty { font-size: 16px; width: 30px; }
+            .name { font-size: 14px; }
+            .note { font-size: 12px; }
+            .item-note { font-size: 11px; }
+            .addons { font-size: 10px; }` : ''}
         </style>
     </head>
     <body>
         <div class="header">
             <span class="title">KITCHEN TICKET</span>
+            ${pset.station ? `<div class="station">STATION: ${fbText(pset.station)}</div>` : ''}
+            ${sale._unmappedNote ? `<div class="unmapped">Includes categories with no station mapped: ${fbText(sale._unmappedNote)}</div>` : ''}
             ${sale.isKitchenDraft?'<strong>UNPAID OPEN DRAFT • NOT A STOCK RESERVATION</strong>':''}
             <div class="meta">
                 #${fbText(sale.receiptNo)}<br>

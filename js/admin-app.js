@@ -796,6 +796,47 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('✅ Printer mappings saved successfully!');
   };
 
+  // === Print Settings (paper width / silent print / station) ===
+  window.loadPrintSettings = function() {
+    const settings = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
+    const widthSelect = document.getElementById('printPaperWidth');
+    if (widthSelect) widthSelect.value = String(settings.paperWidth || localStorage.getItem('paperWidth') || '80');
+    const silentBox = document.getElementById('printSilent');
+    if (silentBox) silentBox.checked = settings.silentPrint === true || settings.silentPrint === 'yes' || localStorage.getItem('silentPrint') === '1';
+    const stationInput = document.getElementById('printStation');
+    if (stationInput) stationInput.value = localStorage.getItem('printStation') || '';
+  };
+
+  window.savePrintSettings = async function() {
+    const widthSelect = document.getElementById('printPaperWidth');
+    const silentBox = document.getElementById('printSilent');
+    const stationInput = document.getElementById('printStation');
+    const paperWidth = widthSelect && widthSelect.value === '58' ? '58' : '80';
+    const silentPrint = !!(silentBox && silentBox.checked);
+    const station = (stationInput ? stationInput.value : '').trim();
+
+    const existing = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
+    const updated = { ...existing, paperWidth: paperWidth, silentPrint: silentPrint };
+
+    let saved = true;
+    if (window.EnhancedSecurity?.storeSecureData) {
+      saved = await window.EnhancedSecurity.storeSecureData('shop_settings', updated);
+    }
+
+    // Mirrors for the print paths that read plain localStorage
+    try {
+      localStorage.setItem('paperWidth', paperWidth);
+      localStorage.setItem('silentPrint', silentPrint ? '1' : '0');
+      localStorage.setItem('printStation', station);
+    } catch (e) {}
+
+    if (saved === false) {
+      showToast('⚠️ Print settings saved on this device only (server sync failed).');
+    } else {
+      showToast('✅ Print settings saved.');
+    }
+  };
+
   // === Shift History ===
   window.loadShiftHistory = async function() {
     const tableBody = document.getElementById('shift-history-table-body');
@@ -872,5 +913,6 @@ document.addEventListener('DOMContentLoaded', () => {
     loadShiftHistory();
   }
   loadPrinterMappings();
+  loadPrintSettings();
 
 });

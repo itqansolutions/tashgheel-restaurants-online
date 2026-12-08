@@ -2726,6 +2726,8 @@ window.printStoredReceipt = function (receiptId) {
     hour12: true
   });
 
+  const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
+
   const html = `
     <html>
 <head>
@@ -2804,11 +2806,21 @@ window.printStoredReceipt = function (receiptId) {
   .footer {
     text-align: center;
     margin: 12px 0 0;
-    font-size: 10.5px;
+    font-size: ${ps.footerFontPx}px;
     border-top: 1px dashed #ccc;
     padding-top: 6px;
     font-weight: bold;
   }
+
+  /* Paper width (58mm / 80mm) — set in admin > Printing */
+  @page { size: ${ps.paperWidth}mm auto; margin: 0; }
+  html, body { margin: 0; padding: 0; }
+  body { font-size: ${ps.baseFontPx}px; }
+  .receipt-container { width: ${ps.contentWidthMm}mm; }
+  img.logo { max-height: ${ps.logoMaxHeightPx}px; }
+  h2 { font-size: ${ps.headingFontPx}px; }
+  th, td { font-size: ${ps.cellFontPx}px; }
+  .summary { font-size: ${ps.summaryFontPx}px; }
 </style>
 </head>
 <body>
