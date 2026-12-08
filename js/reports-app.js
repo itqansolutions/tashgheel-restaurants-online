@@ -27,6 +27,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // === 3. INITIALIZATION ===
   const branchFilter = document.getElementById('branchFilter');
   const fromDateInput = document.getElementById('startDate');
+  // Branch state must exist before loadBranches() runs, it writes into it.
+  const branchNameById = {};
 
   // Set Default Date Range
   setDateRange('today');
@@ -59,8 +61,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // === 4. BRANCH LOADER ===
-  const branchNameById = {};
-
   async function loadBranches() {
     if (!branchFilter) return;
     try {
@@ -83,11 +83,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         branchFilter.appendChild(opt);
       });
 
-      try { localStorage.setItem('reports_branch_diag', JSON.stringify({ ok: true, count: branches.length, at: new Date().toISOString() })); } catch (_) {}
       const saved = localStorage.getItem('report_branch_filter');
       if (saved && branchFilter.querySelector(`option[value="${saved}"]`)) branchFilter.value = saved;
     } catch (e) {
-      try { localStorage.setItem('reports_branch_diag', JSON.stringify({ err: String((e && e.message) || e), hasApiFetch: !!window.apiFetch, activeBranchId: localStorage.getItem('activeBranchId'), at: new Date().toISOString() })); } catch (_) {}
       console.error("Failed to load branches", e);
       branchFilter.innerHTML = `<option value="all">${t('All Branches', 'كل الفروع')}</option>`;
     }
