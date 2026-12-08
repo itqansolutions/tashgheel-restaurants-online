@@ -995,39 +995,117 @@ let currentDeliveryFee = 0;
 let currentDeliveryTicketId = null;
 
 async function searchCustomerPos() {
-  const q = document.getElementById('custSearchPos').value.trim().toLowerCase();
-  if (!q) return;
+  openCustomerPicker();
+}
 
-  let allCustomers = [];
+// ===================== CUSTOMER PICKER (every order type) =====================
+let customerSearchTimer = null;
+let customerSearchSeq = 0;
+
+function posEscapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function customerPickerHint(text) {
+  return '<p style="margin:0;padding:14px;text-align:center;font-size:12px;color:#64748b;">' + posEscapeHtml(text) + '</p>';
+}
+
+function openCustomerPicker() {
+  const modal = document.getElementById('customerPickerModal');
+  if (!modal) return;
+  const input = document.getElementById('customerPickerSearch');
+  if (input) input.value = '';
+  const addBtn = document.getElementById('customerPickerAddNew');
+  if (addBtn) addBtn.style.display = 'none';
+  const box = document.getElementById('customerPickerResults');
+  if (box) box.innerHTML = customerPickerHint(t('customer_search_hint'));
+  modal.style.display = 'flex';
+  setTimeout(() => { if (input) input.focus(); }, 60);
+}
+
+function closeCustomerPicker() {
+  const modal = document.getElementById('customerPickerModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function onCustomerSearchInput() {
+  clearTimeout(customerSearchTimer);
+  customerSearchTimer = setTimeout(runCustomerSearch, 250);
+}
+
+async function runCustomerSearch() {
+  const input = document.getElementById('customerPickerSearch');
+  const box = document.getElementById('customerPickerResults');
+  const addBtn = document.getElementById('customerPickerAddNew');
+  if (!box) return;
+
+  const q = (input?.value || '').trim();
+  if (!q) {
+    box.innerHTML = customerPickerHint(t('customer_search_hint'));
+    if (addBtn) addBtn.style.display = 'none';
+    return;
+  }
+
+  const seq = ++customerSearchSeq;
+  box.innerHTML = customerPickerHint(t('loading') || '...');
+
+  let list = [];
   try {
-    if (window.electronAPI && window.electronAPI.getCustomers) {
-      allCustomers = await window.electronAPI.getCustomers();
+    if (window.apiFetch) {
+      list = await window.apiFetch('/parties/customers?q=' + encodeURIComponent(q));
+    } else if (window.electronAPI && window.electronAPI.getCustomers) {
+      list = await window.electronAPI.getCustomers();
     } else {
-      allCustomers = window.DB.getCustomers();
+      list = window.DB.getCustomers();
     }
   } catch (e) {
-    console.error('Failed to fetch customers, falling back to local DB', e);
-    allCustomers = window.DB.getCustomers();
+    console.error('Customer search failed:', e);
+    list = [];
+  }
+  if (seq !== customerSearchSeq) return; // a newer search replaced this one
+  if (!Array.isArray(list)) list = [];
+
+  const needle = q.toLowerCase();
+  const matches = list.filter(c => {
+    const name = String(c.name || '').toLowerCase();
+    const mobile = String(c.mobile || '');
+    return name.indexOf(needle) !== -1 || mobile.indexOf(needle) !== -1;
+  }).slice(0, 30);
+
+  window._posCustomerResults = matches;
+
+  if (!matches.length) {
+    box.innerHTML = customerPickerHint(t('customer_search_none'));
+    if (addBtn) addBtn.style.display = 'block';
+    return;
   }
 
-  // Fuzzy search
-  const found = allCustomers.find(c => (c.mobile && c.mobile.includes(q)) || (c.name && c.name.toLowerCase().includes(q)));
+  box.innerHTML = matches.map((c, i) => {
+    const area = (Array.isArray(c.addresses) && c.addresses[0] && c.addresses[0].area) ? c.addresses[0].area : '';
+    const meta = [c.mobile || '', area].filter(Boolean).join(' \u2022 ');
+    return '<button type="button" onclick="pickPosCustomer(' + i + ')" style="display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;text-align:start;">'
+      + '<span style="font-weight:700;font-size:14px;color:#0f172a;">' + posEscapeHtml(c.name || '') + '</span>'
+      + '<span style="font-size:12px;color:#64748b;white-space:nowrap;">' + posEscapeHtml(meta) + '</span>'
+      + '</button>';
+  }).join('');
+  if (addBtn) addBtn.style.display = 'block';
+}
 
-  if (found) {
-    selectCustomer(found);
-  } else {
-    alert('Customer not found. You can add a new one.');
-    document.getElementById('newCustomerBtnArea').style.display = 'block';
-  }
+function pickPosCustomer(index) {
+  const customer = (window._posCustomerResults || [])[index];
+  if (!customer) return;
+  selectCustomer(customer);
+  closeCustomerPicker();
 }
 
 function selectCustomer(customer) {
   currentCustomer = customer;
   document.getElementById('selectedCustomerDisplay').style.display = 'block';
-  document.getElementById('selCustName').textContent = customer.name;
-  document.getElementById('selCustMobile').textContent = customer.mobile;
+  document.getElementById('selCustName').textContent = customer.name || '';
+  document.getElementById('selCustMobile').textContent = customer.mobile || '';
   document.getElementById('newCustomerBtnArea').style.display = 'none';
-  document.getElementById('custSearchPos').value = '';
+  const posCustomerLabel = document.getElementById('posCustomerLabel');
+  if (posCustomerLabel) posCustomerLabel.textContent = [customer.name, customer.mobile].filter(Boolean).join(' \u2022 ') || '\u2014';
 
   // Load Addresses
   const addrSelect = document.getElementById('custAddressSelect');
@@ -1086,6 +1164,8 @@ function clearSelectedCustomer() {
   document.getElementById('addressSection').style.display = 'none';
   document.getElementById('newCustomerBtnArea').style.display = 'none';
   document.getElementById('custAddressSelect').innerHTML = '';
+  const posCustomerLabel = document.getElementById('posCustomerLabel');
+  if (posCustomerLabel) posCustomerLabel.textContent = '\u2014';
   updateCartDisplay();
 }
 
@@ -1093,16 +1173,21 @@ function formatAddress(addr) {
   return `${addr.area} - ${addr.street || ''} ${addr.building ? 'B:' + addr.building : ''}`;
 }
 
-function openQuickAddCustomer() {
-  document.getElementById('quickCustName').value = '';
-  document.getElementById('quickCustMobile').value = document.getElementById('custSearchPos').value;
+async function openQuickAddCustomer() {
+  const term = (document.getElementById('customerPickerSearch')?.value || '').trim();
+  const looksLikePhone = /^[0-9+\s-]+$/.test(term) && term.length > 0;
+  document.getElementById('quickCustName').value = (term && !looksLikePhone) ? term : '';
+  document.getElementById('quickCustMobile').value = looksLikePhone ? term : '';
 
-  // Populate Areas
+  // Populate Areas (web POS keeps zones on the server, not in the local DB)
   const areaSelect = document.getElementById('quickCustArea');
   if (areaSelect) {
-    const areas = window.DB.getDeliveryAreas();
+    let areas = (window.DB && window.DB.getDeliveryAreas && window.DB.getDeliveryAreas()) || [];
+    if ((!areas || !areas.length) && window.apiFetch) {
+      try { areas = (await window.apiFetch('/delivery-zones')) || []; } catch (e) { areas = []; }
+    }
     areaSelect.innerHTML = '<option value="">-- Select Area --</option>';
-    areas.forEach(a => {
+    (areas || []).forEach(a => {
       const opt = document.createElement('option');
       opt.value = a.name;
       opt.textContent = `${a.name} (${a.fee})`;
@@ -1210,6 +1295,7 @@ async function saveQuickCustomer() {
   document.getElementById('quickCustomerModal').style.display = 'none';
   if (savedCustomer) {
     selectCustomer(savedCustomer);
+    closeCustomerPicker();
     window.showToast && window.showToast('Customer added!', 'success');
   }
 }
@@ -2382,11 +2468,11 @@ async function completeSale(method) {
     tax: parseFloat(taxTotal) || 0,
     appliedTaxes: appliedTaxes,
     deliveryFee: parseFloat(fee) || 0,
-    customer: (orderType === 'delivery' && currentCustomer) ? {
+    customer: currentCustomer ? {
       id: currentCustomer.id,
       name: currentCustomer.name,
       mobile: currentCustomer.mobile,
-      address: selectedAddress
+      address: orderType === 'delivery' ? selectedAddress : null
     } : null,
     items: cart.map(item => ({
       id: item.product_id, // Ensure consistent ID naming
@@ -2519,7 +2605,7 @@ async function completeSale(method) {
   const noteInput = document.getElementById('orderNoteInput');
   if (noteInput) noteInput.value = '';
   
-  if (typeof clearSelectedCustomer === 'function' && orderType === 'delivery') {
+  if (typeof clearSelectedCustomer === 'function') {
     clearSelectedCustomer();
   }
 

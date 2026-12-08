@@ -178,8 +178,18 @@ router.post('/vendors/:id/transactions', async (req,res)=>{
 router.get('/customers', async (req, res) => {
     try {
         const { tenantId } = req;
+        // POS customer lookup: ?q= narrows by name or mobile inside the tenant.
+        const q = String(req.query.q || '').trim();
+        const where = { tenantId };
+        if (q) {
+            where.OR = [
+                { name: { contains: q, mode: 'insensitive' } },
+                { mobile: { contains: q } }
+            ];
+        }
         const customers = await prisma.customer.findMany({
-            where: { tenantId }
+            where,
+            ...(q ? { take: 25, orderBy: { updatedAt: 'desc' } } : {})
         });
         res.json(customers);
     } catch (err) { res.status(500).json({ error: err.message }); }

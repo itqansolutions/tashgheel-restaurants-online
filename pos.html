@@ -383,6 +383,18 @@
         </label>
       </div>
 
+      <!-- Customer (all order types) -->
+      <div id="posCustomerRow" class="shrink-0">
+        <button type="button" onclick="openCustomerPicker()" id="posCustomerBtn"
+          style="display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;cursor:pointer;">
+          <span style="display:flex;align-items:center;gap:4px;font-weight:800;color:#334155;">
+            <span class="material-symbols-outlined" style="font-size:18px;">person</span>
+            <span data-i18n-key="pos_customer">Customer</span>
+          </span>
+          <span id="posCustomerLabel" style="font-weight:700;color:#64748b;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">&mdash;</span>
+        </button>
+      </div>
+
       <!-- Conditional Inputs -->
       <div id="tableSelection" class="shrink-0" style="display:none;">
         <select id="tableSelect" onchange="handleTableChange()" class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs dark:bg-slate-800 dark:border-slate-700"></select>
@@ -395,10 +407,6 @@
       <!-- Delivery Customer Section -->
       <div id="deliverySection" class="p-2 bg-slate-50 border border-slate-200 rounded text-xs dark:bg-slate-800 dark:border-slate-700 shrink-0"
         style="display:none;">
-        <div class="flex gap-1 mb-2">
-          <input type="text" id="custSearchPos" placeholder="Phone/Name..." autocomplete="off" class="flex-1 p-1 border rounded text-xs dark:bg-slate-700 dark:border-slate-600 text-slate-900 dark:text-slate-100">
-          <button onclick="searchCustomerPos()" class="bg-primary text-white p-1 rounded">🔍</button>
-        </div>
         <div id="selectedCustomerDisplay" style="display:none;"
           class="mb-2 p-1 bg-blue-50 border border-blue-100 rounded dark:bg-blue-950/30 dark:border-blue-900/50">
           <div class="flex justify-between font-bold"><span id="selCustName"></span> <button
@@ -789,6 +797,30 @@
     </div>
   </div>
 
+  <!-- Customer Picker Modal (POS, every order type) -->
+  <div id="customerPickerModal" class="modal">
+    <div class="modal-content" style="text-align:start;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h3 style="font-weight:800;font-size:16px;margin:0;" data-i18n-key="pos_customer">Customer</h3>
+        <button type="button" onclick="closeCustomerPicker()"
+          style="border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:#64748b;">&times;</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:10px;">
+        <input type="text" id="customerPickerSearch" autocomplete="off" oninput="onCustomerSearchInput()"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();runCustomerSearch();}"
+          data-i18n-placeholder="customer_search_placeholder" placeholder="Name or phone..."
+          style="flex:1;min-width:0;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;" />
+        <button type="button" onclick="runCustomerSearch()"
+          style="background:#0f172a;color:#fff;border:0;border-radius:8px;padding:0 14px;font-size:15px;cursor:pointer;">🔍</button>
+      </div>
+      <div id="customerPickerResults"
+        style="max-height:280px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;min-height:52px;"></div>
+      <button type="button" id="customerPickerAddNew" onclick="openQuickAddCustomer()"
+        style="display:none;width:100%;margin-top:10px;padding:10px;border:0;border-radius:8px;background:#dcfce7;color:#15803d;font-weight:800;font-size:14px;cursor:pointer;"
+        data-i18n-key="customer_add_new">+ New customer</button>
+    </div>
+  </div>
+
   <!-- Quick Customer Modal -->
   <div id="quickCustomerModal" class="modal">
     <div class="modal-content text-left">
@@ -1142,7 +1174,7 @@
       if (mode === 'delivery') {
         if (badgeLabel) badgeLabel.textContent = 'Delivery';
         if (badgeIcon) badgeIcon.textContent = 'delivery_dining';
-        document.getElementById('custSearchPos')?.focus();
+        if (typeof openCustomerPicker === 'function') openCustomerPicker();
       } else {
         if (badgeLabel) badgeLabel.textContent = 'Take Away';
         if (badgeIcon) badgeIcon.textContent = 'takeout_dining';
