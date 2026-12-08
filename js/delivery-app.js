@@ -149,6 +149,7 @@
   }
 
   async function load() {
+    syncLabels();
     try {
       const res = await window.apiFetch('/delivery');
       state.tickets = Array.isArray(res && res.tickets) ? res.tickets : [];
@@ -227,7 +228,19 @@
     }
   }
 
+  function syncLabels() {
+    const set = (id, en, ar) => { const el = document.getElementById(id); if (el) el.textContent = L(en, ar); };
+    set('hdr-title', 'Delivery', 'التوصيل');
+    set('hdr-title-sm', 'Delivery', 'التوصيل');
+    set('hdr-refresh', 'Refresh', 'تحديث');
+    set('delivery-title', 'Delivery', 'التوصيل');
+    set('delivery-updated-label', 'Updated', 'آخر تحديث');
+    set('delivery-refresh-label', 'Refresh', 'تحديث');
+    set('delivery-empty-text', 'No active delivery orders', 'لا توجد طلبات توصيل نشطة');
+  }
+
   function start() {
+    syncLabels();
     load();
     state.timer = setInterval(tick, 1000);
     state.pollTimer = setInterval(load, POLL_MS);
