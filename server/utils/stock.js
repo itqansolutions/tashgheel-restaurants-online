@@ -1,7 +1,7 @@
 const crypto=require('crypto');
 const {readCatalog}=require('./catalog');
 const {recipeLines}=require('./recipes');
-async function deductIngredientsStock(tenantId,branchId,items,txClient) {
+async function deductIngredientsStock(tenantId,branchId,items,txClient,warnings) {
     const products=await readCatalog(txClient,tenantId);
     const doc=await txClient.data.findUnique({where:{key_tenantId:{key:'ingredients',tenantId}}});
     const ingredients=doc?(typeof doc.value==='string'?JSON.parse(doc.value):doc.value):[];
@@ -17,7 +17,12 @@ async function deductIngredientsStock(tenantId,branchId,items,txClient) {
     const movements=[];
     for(const {ingredient,qty} of required.values()) {
         const branchStock=ingredient.stockByBranch?.[branchId];
-        if(branchStock===undefined||branchStock===null||!Number.isFinite(Number(branchStock))) {const error=new Error('Ingredient branch balance is unknown: '+ingredient.name);error.status=409;throw error;}
+        if(branchStock===undefined||branchStock===null||!Number.isFinite(Number(branchStock))) {
+            // The branch has no balance row for this ingredient. Close the sale, but tell the manager which
+            // ingredients could not be deducted instead of refusing the whole invoice.
+            if(Array.isArray(warnings))warnings.push({id:String(ingredient.id),name:ingredient.name,requiredQty:qty});
+            continue;
+        }
         const current=Number(branchStock);if(current+1e-9<qty){const error=new Error('Insufficient ingredient stock: '+ingredient.name);error.status=409;throw error;}
         ingredient.stockByBranch[branchId]=Math.max(0,current-qty);
         ingredient.stock=Object.values(ingredient.stockByBranch).reduce((sum,value)=>sum+Number(value||0),0);
@@ -28,7 +33,7 @@ async function deductIngredientsStock(tenantId,branchId,items,txClient) {
     return movements;
 }
 
-async function applyStock(tx,tenantId,branchId,items) {
+async function applyStock(tx,tenantId,branchId,items,warnings) {
             // Each component is deducted once, regardless of parent type.
             const catalog = await readCatalog(tx, tenantId);
             const movements = [];
@@ -47,7 +52,7 @@ async function applyStock(tx,tenantId,branchId,items) {
                 if (!Number.isFinite(unitCost) || unitCost < 0) throw new Error('Invalid stock movement cost');
                 movements.push({ kind: 'product', id: String(item.id), branchId: branchId, qty: item.qty, unitCost });
             }
-            movements.push(...await deductIngredientsStock(tenantId, branchId, components, tx));
+            movements.push(...await deductIngredientsStock(tenantId, branchId, components, tx, warnings));
 
  return movements;
 }

@@ -513,6 +513,7 @@ router.post('/sales', async (req, res) => {
         if (!activeShift) return res.status(403).json({ error: 'No open shift found. Please open or join a shift first.' });
 
         // Server owns stock and cost snapshots. No client-side financial writes.
+        const stockWarnings = [];
         const result = await prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${req.tenantId} FOR UPDATE`;
             if (saleData.id) {
@@ -568,7 +569,7 @@ router.post('/sales', async (req, res) => {
                 include: { items: true }
             });
 
-            const movements = await applyStock(tx, req.tenantId, req.branchId, saleData.items);
+            const movements = await applyStock(tx, req.tenantId, req.branchId, saleData.items, stockWarnings);
 
         await tx.auditLog.create({
             data: {
@@ -576,7 +577,7 @@ router.post('/sales', async (req, res) => {
                 branchId: req.branchId,
                 userId: req.userId,
                 action: 'SALE_CREATE',
-                details: { saleId: sale.id, total: sale.total, requestHash, movements },
+                details: { saleId: sale.id, total: sale.total, requestHash, movements, stockWarnings },
                 ipAddress: req.ip
             }
         });
@@ -587,7 +588,7 @@ router.post('/sales', async (req, res) => {
         // Async Updates (Audit and Summary)
         if (!result.replayed) updateDailySummary(req, result).catch(e => console.error('Summary Update Error:', e));
 
-        res.json({ success: true, id: result.id, replayed: !!result.replayed });
+        res.json({ success: true, id: result.id, replayed: !!result.replayed, stockWarnings });
     } catch (err) {
         console.error('Sale Error:', err);
         res.status(err.status || 500).json({ error: err.message });

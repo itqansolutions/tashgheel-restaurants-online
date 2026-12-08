@@ -2580,6 +2580,9 @@ async function completeSale(method) {
     try {
       const saved = await window.DB.saveSale(sale);
       if (!saved || saved.success === false) throw new Error(saved?.error?.message || saved?.error || 'Sale was not saved');
+      if (Array.isArray(saved.stockWarnings) && saved.stockWarnings.length) {
+        sale.stockWarnings = saved.stockWarnings;
+      }
     } catch (err) {
       alert('Sale not saved. Your cart is unchanged: ' + err.message);
       return;
@@ -2620,6 +2623,12 @@ async function completeSale(method) {
   }
 
   updateCartDisplay();
+
+  // Stock accuracy stays visible: name the ingredients this branch could not deduct.
+  if (Array.isArray(sale.stockWarnings) && sale.stockWarnings.length) {
+    const names = sale.stockWarnings.map(w => w.name + ' (' + (Number(w.requiredQty) || 0) + ')').join('، ');
+    alert('الفاتورة اتقفلت، بس مخزون الخامات دي غير معروف في الفرع ده فمش اتخصم: ' + names + '.\nراجع أرصدة المخزون للفرع.');
+  }
 
   // Feedback
   if (window.showToast) {

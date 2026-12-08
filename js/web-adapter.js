@@ -860,7 +860,7 @@
                     method: 'POST',
                     body: JSON.stringify(sale)
                 });
-                return { success: true, id: result.id };
+                return { success: true, id: result.id, stockWarnings: Array.isArray(result.stockWarnings) ? result.stockWarnings : [] };
             } catch (err) { return { success: false, error: err }; }
         },
 

@@ -54,7 +54,41 @@ router.post('/', async (req, res) => {
             }
         });
 
-        res.json(publicBranch(branch));
+        // A new branch must be sellable on day one: copy every ingredient balance from the main branch.
+        let seededIngredients = 0;
+        try {
+            const source = await prisma.branch.findFirst({
+                where: { tenantId: req.tenantId, id: { not: branch.id } },
+                orderBy: [{ code: 'asc' }, { createdAt: 'asc' }]
+            });
+            const mainBranch = await prisma.branch.findFirst({ where: { tenantId: req.tenantId, code: 'MAIN', id: { not: branch.id } } })
+                || source;
+            if (mainBranch) {
+                const doc = await prisma.data.findUnique({ where: { key_tenantId: { key: 'ingredients', tenantId: req.tenantId } } });
+                if (doc && doc.value) {
+                    const ingredients = typeof doc.value === 'string' ? JSON.parse(doc.value) : doc.value;
+                    if (Array.isArray(ingredients)) {
+                        for (const ingredient of ingredients) {
+                            const sourceQty = ingredient?.stockByBranch?.[mainBranch.id];
+                            if (sourceQty === undefined || sourceQty === null || !Number.isFinite(Number(sourceQty))) continue;
+                            ingredient.stockByBranch = ingredient.stockByBranch || {};
+                            ingredient.stockByBranch[branch.id] = Number(sourceQty);
+                            seededIngredients++;
+                        }
+                        if (seededIngredients) {
+                            await prisma.data.update({
+                                where: { key_tenantId: { key: 'ingredients', tenantId: req.tenantId } },
+                                data: { value: JSON.stringify(ingredients), updatedAt: new Date() }
+                            });
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('Ingredient seeding for new branch failed:', e.message);
+        }
+
+        res.json({ ...publicBranch(branch), seededIngredients });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ msg: 'Server Error' });
