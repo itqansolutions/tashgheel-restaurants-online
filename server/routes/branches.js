@@ -20,8 +20,10 @@ function publicBranch(b) {
 // @route   GET /api/branches
 router.get('/', async (req, res) => {
     try {
+        // Pickers get active branches only. Branch management asks for includeInactive so history stays reachable.
+        const includeInactive = req.query.includeInactive === '1' || req.query.includeInactive === 'true';
         const branches = await prisma.branch.findMany({
-            where: { tenantId: req.tenantId },
+            where: { tenantId: req.tenantId, ...(includeInactive ? {} : { isActive: true }) },
             orderBy: { createdAt: 'desc' }
         });
         res.json(branches.map(publicBranch));
@@ -116,31 +118,36 @@ router.patch('/:id', async (req, res) => {
 });
 
 // @route   DELETE /api/branches/:id
+// A branch that has ever recorded a sale is financial history: deactivate it, never delete it.
 router.delete('/:id', async (req, res) => {
     try {
         const branch = await prisma.branch.findUnique({
             where: { id: req.params.id }
         });
-        
+
         if (!branch || branch.tenantId !== req.tenantId) {
             return res.status(404).json({ msg: 'Branch not found' });
         }
 
-        const hasOpenOrders = await prisma.order.findFirst({
-            where: { branchId: req.params.id, status: 'open' }
+        if (branch.isActive === false) {
+            return res.json({ msg: 'Branch is already inactive', deactivated: true, branch: publicBranch(branch) });
+        }
+
+        const activeBranches = await prisma.branch.count({
+            where: { tenantId: req.tenantId, isActive: true }
         });
-        
-        if (hasOpenOrders) {
+        if (activeBranches <= 1) {
             return res.status(409).json({
-                msg: 'This branch has active dine-in orders. Close all table bills before deleting the branch.'
+                msg: 'At least one active branch is required. Create another branch before deactivating this one.'
             });
         }
 
-        await prisma.branch.delete({
-            where: { id: req.params.id }
+        const updated = await prisma.branch.update({
+            where: { id: branch.id },
+            data: { isActive: false }
         });
-        
-        res.json({ msg: 'Branch removed' });
+
+        res.json({ msg: 'Branch deactivated. Its sales and history are kept.', deactivated: true, branch: publicBranch(updated) });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ msg: 'Server Error' });

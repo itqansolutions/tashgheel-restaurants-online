@@ -16,7 +16,7 @@ async function getBranchDetails(user) {
         if (user.role === 'admin') {
             // Admins get all branches of their tenant
             branches = await prisma.branch.findMany({
-                where: { tenantId: user.tenantId },
+                where: { tenantId: user.tenantId, isActive: true },
                 select: { id: true, name: true, code: true }
             });
         } else {
@@ -24,9 +24,9 @@ async function getBranchDetails(user) {
             // In Prisma, we use the relations setup in the schema
             const dbUser = await prisma.user.findUnique({
                 where: { id: user.id },
-                include: { branches: { select: { id: true, name: true, code: true } } }
+                include: { branches: { select: { id: true, name: true, code: true, isActive: true } } }
             });
-            branches = dbUser ? dbUser.branches : [];
+            branches = dbUser ? dbUser.branches.filter(b => b.isActive !== false) : [];
         }
         return branches.map(b => ({ id: b.id, name: b.name, code: b.code }));
     } catch (e) { return []; }

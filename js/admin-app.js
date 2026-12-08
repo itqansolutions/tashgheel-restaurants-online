@@ -436,7 +436,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (window.apiFetch) {
         try {
           // Use new dedicated API
-          branches = await window.apiFetch('/branches');
+          branches = await window.apiFetch('/branches?includeInactive=1');
         } catch (e) {
           console.warn('Fallback to legacy/local branches');
           branches = JSON.parse(localStorage.getItem('branches') || '[]');
@@ -461,7 +461,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           row.innerHTML = `
           <td class="px-4 py-3">
-            <div class="font-bold text-slate-800">${branch.name || 'Unnamed'}</div>
+            <div class="font-bold text-slate-800">${branch.name || 'Unnamed'}${branch.isActive === false ? ' <span class="ml-2 bg-slate-100 text-slate-500 px-2 py-0.5 rounded-lg text-[10px] font-bold border border-slate-200 align-middle">Inactive</span>' : ''}</div>
             <div class="text-xs text-slate-500">${branch.address || '-'}</div>
           </td>
           <td class="px-4 py-3">
@@ -470,7 +470,9 @@ document.addEventListener('DOMContentLoaded', () => {
           <td class="px-4 py-3 text-slate-600 text-sm">${branch.phone || '-'}</td>
           <td class="px-4 py-3 text-slate-600 text-sm">${branch.settings?.taxRate || branch.taxRate || 0}%</td>
           <td class="px-4 py-3 text-right">
-            <button onclick="handleDeleteBranch('${branchId}')" class="w-8 h-8 inline-flex items-center justify-center bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition-colors border border-red-100" title="Delete"><span class="material-symbols-outlined text-[16px]">delete</span></button>
+            ${branch.isActive === false
+              ? '<span class="text-xs text-slate-400 font-bold">Deactivated</span>'
+              : `<button onclick="handleDeleteBranch('${branchId}')" class="w-8 h-8 inline-flex items-center justify-center bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition-colors border border-red-100" title="Deactivate"><span class="material-symbols-outlined text-[16px]">block</span></button>`}
           </td>
         `;
           branchTableBody.appendChild(row);
@@ -481,7 +483,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const userBranchSelect = document.getElementById('user-branch-select');
       if (userBranchSelect) {
         userBranchSelect.innerHTML = '<option value="">-- Select Branch --</option>';
-        branches.forEach(branch => {
+        branches.filter(branch => branch.isActive !== false).forEach(branch => {
           const opt = document.createElement('option');
           opt.value = branch._id || branch.id;
           opt.textContent = branch.name + (branch.code ? ` (${branch.code})` : '');
@@ -495,7 +497,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   window.handleDeleteBranch = async function (branchId) {
-    if (!(await window.confirmAsync('Delete this branch?'))) return;
+    if (!(await window.confirmAsync('Deactivate this branch? It disappears from the branch pickers, and its sales and history are kept.'))) return;
 
     try {
       if (window.apiFetch) {
@@ -505,7 +507,7 @@ document.addEventListener('DOMContentLoaded', () => {
         branches = branches.filter(b => (b._id || b.id) !== branchId);
         localStorage.setItem('branches', JSON.stringify(branches));
       }
-      showToast('🗑️ Branch deleted');
+      showToast('🚫 Branch deactivated');
       loadBranches();
     } catch (e) {
       alert('Error: ' + e.message);
