@@ -1,7 +1,7 @@
 'use strict';
 /* Checks the station split the kitchen printer uses. Run: node test-station-split.js */
 const fs = require('fs');
-const src = fs.readFileSync('/tmp/fb/js/shared-nav.js', 'utf8');
+const src = fs.readFileSync(require('path').join(__dirname, '..', 'js', 'shared-nav.js'), 'utf8');
 
 function extract(name) {
   const start = src.indexOf('window.' + name + ' = function');
