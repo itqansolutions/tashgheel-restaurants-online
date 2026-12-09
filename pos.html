@@ -229,6 +229,15 @@
           <span class="material-symbols-outlined text-[14px]">expand_more</span>
         </button>
 
+        <!-- Held orders: parked carts a cashier can bring back in one tap -->
+        <button onclick="openPendingOrders()" id="heldOrdersBtn" title="Held orders"
+          class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/30 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-400 rounded-lg text-xs font-bold border border-amber-200 dark:border-amber-700 transition-colors">
+          <span class="material-symbols-outlined text-sm">pause_circle</span>
+          <span class="hidden md:inline" data-i18n-key="held_orders">Held</span>
+          <span id="heldOrdersBadge"
+            class="w-5 h-5 bg-amber-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">0</span>
+        </button>
+
         <!-- Tables button for cashier dine-in bill closing -->
         <button onclick="DineInPOS.openTablesView()"
           class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/30 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-400 rounded-lg text-xs font-bold border border-amber-200 dark:border-amber-700 transition-colors">
@@ -870,7 +879,7 @@
   <div id="pendingOrdersModal" class="modal">
     <div class="modal-content">
       <div class="flex justify-between items-center mb-4 border-b pb-2">
-        <h3 class="font-bold">Pending Orders</h3>
+        <h3 class="font-bold" id="pendingOrdersTitle">Held Orders</h3>
         <button onclick="document.getElementById('pendingOrdersModal').style.display='none'">x</button>
       </div>
       <div id="pendingOrdersList" class="max-h-60 overflow-y-auto space-y-2"></div>
@@ -1042,7 +1051,9 @@
           if (hasUnready) {
             const notReadyCount = billItems.filter(i => !['ready', 'cancelled'].includes(i.kitchenStatus)).length;
             warn.style.display = 'block';
-            document.getElementById('dinein-not-ready-text').textContent = `${notReadyCount} item(s) are still being prepared.`;
+            document.getElementById('dinein-not-ready-text').textContent = (localStorage.getItem('pos_language') === 'ar')
+              ? `${notReadyCount} صنف لسه بيتحضر.`
+              : `${notReadyCount} item(s) are still being prepared.`;
             forceBtn.style.display = 'block';
           } else {
             warn.style.display = 'none';
@@ -1051,7 +1062,7 @@
 
           document.getElementById('dinein-order-detail').style.display = 'block';
         } catch (e) {
-          alert('Could not load order: ' + e.message);
+          posAlert('The table order could not be loaded: ' + (e.message || ''), 'مقدرناش نحمّل طلب الطاولة: ' + (e.message || ''));
         }
       }
 
@@ -1064,7 +1075,7 @@
 
       async function closeBill(force = false) {
         if (!selectedOrderId) return;
-        if (force && !confirm('Force close this bill? Some items may not be ready yet.')) return;
+        if (force && !(await posConfirm('Close this bill even though some items are not ready yet?', 'تقفل الفاتورة دي رغم إن فيه أصناف لسه مجهزتش؟', { titleAr: 'إغلاق الفاتورة', titleEn: 'Close bill', okAr: 'إغلاق', okEn: 'Close', danger: true }))) return;
 
         const discountType = document.getElementById('dinein-close-discount-type').value;
         const discount = parseFloat(document.getElementById('dinein-close-discount-val').value) || 0;
@@ -1080,7 +1091,7 @@
             })
           });
           if (res?.success) {
-            alert(`✅ Bill closed! Receipt: ${res.receiptNo} | Total: ${res.total?.toFixed(2)}`);
+            posAlert(`Bill closed. Receipt ${res.receiptNo}, total ${res.total?.toFixed(2)}.`, `الفاتورة اتقفلت. رقم الفاتورة ${res.receiptNo}، الإجمالي ${res.total?.toFixed(2)}.`, { titleAr: 'تم إغلاق الفاتورة', titleEn: 'Bill closed' });
             document.getElementById('dineInTablesModal').style.display = 'none';
           }
         } catch (e) {
@@ -1088,7 +1099,7 @@
             document.getElementById('dinein-not-ready-warning').style.display = 'block';
             document.getElementById('dinein-force-close-btn').style.display = 'block';
           } else {
-            alert('Could not close bill: ' + e.message);
+            posAlert('The bill could not be closed: ' + (e.message || ''), 'الفاتورة متقفلتش: ' + (e.message || ''));
           }
         }
       }
@@ -1204,6 +1215,7 @@
   <script src="js/translations.js"></script>
   <script src="js/addon-category.js"></script>
   <script src="js/order-type-details.js"></script>
+  <script src="js/pos-dialog.js"></script>
   <script src="js/pos-app.js"></script>
   <script src="js/kitchen-drafts-pos.js"></script>
   <!-- Cart Float / Overlay Feature -->

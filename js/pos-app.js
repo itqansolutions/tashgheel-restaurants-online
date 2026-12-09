@@ -239,6 +239,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   updateCartSummary();
+  updatePendingCount(); // held orders survive a refresh, so the badge must start correct
   loadTables();
   // 🚀 Shift Check (Mandatory for SaaS)
   checkShift();
@@ -406,7 +407,7 @@ window.restoreOpenShiftModal = function () {
 }
 
 window.joinExistingShift = async function (shiftId) {
-  if (!confirm('Join this shift?')) return;
+  if (!(await posConfirm('Join this shift?', 'تنضم للوردية دي؟', { titleAr: 'الوردية', titleEn: 'Shift', okAr: 'انضمام', okEn: 'Join' }))) return;
 
   const result = await window.electronAPI.joinShift(shiftId);
   if (result && result.success) {
@@ -414,7 +415,7 @@ window.joinExistingShift = async function (shiftId) {
     document.getElementById('openShiftModal').style.display = 'none';
     updateShiftUI();
   } else {
-    alert(result?.error || 'Failed to join shift');
+    posAlert(result?.error || 'The shift could not be joined. Try again.', result?.error || 'مقدرناش ننضم للوردية. حاول تاني.');
   }
 }
 
@@ -459,7 +460,7 @@ async function confirmOpenShift() {
     document.getElementById('openShiftModal').style.display = 'none';
     updateShiftUI();
   } else {
-    alert(result?.error || 'Failed to open shift');
+    posAlert(result?.error || 'The shift could not be opened. Try again.', result?.error || 'مقدرناش نفتح الوردية. حاول تاني.');
   }
 }
 
@@ -516,7 +517,7 @@ function calculateShiftDiff() {
 }
 
 async function confirmCloseShift() {
-  if (!confirm(t('close_shift_confirm'))) return;
+  if (!(await posConfirm(t('close_shift_confirm') || 'Close the shift now?', 'تقفل الوردية دلوقتي؟ المبيعات والدرج هيتقفلوا.', { titleAr: 'إغلاق الوردية', titleEn: 'Close shift', okAr: 'إغلاق', okEn: 'Close' }))) return;
 
   const closingCashInput = document.getElementById('closingCashInput');
   const closingNotesInput = document.getElementById('closingNotesInput');
@@ -527,7 +528,7 @@ async function confirmCloseShift() {
   const result = await window.electronAPI.closeShift(currentShift.id || currentShift._id, closingCash, notes);
 
   if (result && result.success) {
-    alert(`${t('shift_closed_success')}${result.shift.difference.toFixed(2)}`);
+    posAlert(`${t('shift_closed_success')} ${result.shift.difference.toFixed(2)}`);
     // Logout or redirect to branch picker
     localStorage.removeItem('activeBranchId');
     window.location.href = 'index.html';
@@ -537,7 +538,7 @@ async function confirmCloseShift() {
     const refusal = result && result.code === 'SHIFT_HAS_OPEN_DELIVERY_INVOICES'
       ? ((localStorage.getItem('pos_language') === 'en') ? (result.errorEn || result.error) : (result.error || result.errorEn))
       : null;
-    alert(refusal || result?.error || t('failed_close_shift'));
+    posAlert(refusal || result?.error || t('failed_close_shift'));
   }
 }
 
@@ -846,7 +847,7 @@ async function loadTables() {
 }
 
 window.handleTableChange = async function() {
-  if(currentKitchenDraft)return alert('اترك طلب المطبخ مفتوحًا أولًا قبل اختيار طاولة.');
+  if(currentKitchenDraft)return posAlert('Finish or close the kitchen order that is open before choosing a table.', 'اقفل طلب المطبخ المفتوح الأول قبل ما تختار طاولة.');
   const tableSelect = document.getElementById('tableSelect');
   const tableId = tableSelect?.value;
   
@@ -864,7 +865,7 @@ window.handleTableChange = async function() {
     currentDineInOrder = null;
     cart = [];
     updateCartDisplay();
-    alert('This table has no active order. Please open the table and add items in Dine-In Management page first.');
+    posAlert('This table has no open order yet. Open it from Dine-In Management and add items first.', 'الطاولة دي مفيش عليها طلب مفتوح. افتحها من إدارة الصالة وضيف أصناف الأول.');
     tableSelect.value = '';
     return;
   }
@@ -872,7 +873,7 @@ window.handleTableChange = async function() {
   try {
     const order = await window.apiFetch(`/orders/${activeOrderId}`);
     if (!order) {
-      alert('Active order not found.');
+      posAlert('That table order could not be found.', 'طلب الطاولة ده مش موجود.');
       return;
     }
 
@@ -901,13 +902,14 @@ window.handleTableChange = async function() {
     updateCartDisplay();
   } catch (e) {
     console.error('Failed to load table order:', e);
-    alert('Failed to load table order: ' + e.message);
+    posAlert('The table order could not be loaded: ' + (e.message || ''), 'مقدرناش نحمّل طلب الطاولة: ' + (e.message || ''));
   }
 };
 
-window.clearCart = function() {
-  if(currentKitchenDraft)return alert('لا يُلغى طلب المطبخ بمسح السلة. استخدم تركه مفتوحًا لاسترجاعه لاحقًا.');
-  if (confirm(t('confirm_clear_cart') || 'Are you sure you want to clear the cart?')) {
+window.clearCart = async function() {
+  if(currentKitchenDraft)return posAlert('An order that is open on the kitchen is not cleared from the cart. Leave it open and resume it later.', 'طلب المطبخ المفتوح مش بيتمسح من السلة. سيبه مفتوح وترجعه بعدين.');
+  const clearConfirmed = await posConfirm(t('confirm_clear_cart') || 'Clear the whole cart?', 'تمسح السلة كلها؟', { titleAr: 'مسح السلة', titleEn: 'Clear cart', okAr: 'مسح', okEn: 'Clear', danger: true });
+  if (clearConfirmed) {
     cart = [];
     currentDineInOrder = null;
     globalDiscountType = 'none';
@@ -1224,7 +1226,7 @@ async function openQuickAddCustomer() {
 async function saveQuickCustomer() {
   const name = document.getElementById('quickCustName').value.trim();
   const mobile = document.getElementById('quickCustMobile').value.trim();
-  if (!name || !mobile) { alert('Name and Mobile required'); return; }
+  if (!name || !mobile) { posAlert('Enter a name and a mobile number.', 'اكتب الاسم ورقم الموبايل.'); return; }
 
   const area = document.getElementById('quickCustArea').value;
   const street = document.getElementById('quickCustStreet').value.trim();
@@ -1278,7 +1280,7 @@ async function saveQuickCustomer() {
         } catch (fetchErr) {
           console.error('Could not fetch existing customers:', fetchErr);
         }
-        alert(`A customer with mobile "${mobile}" already exists.`);
+        posAlert(`A customer with the mobile ${mobile} already exists.`, `في عميل مسجل بنفس الموبايل ${mobile} بالفعل.`);
         return;
       }
 
@@ -1318,121 +1320,287 @@ async function saveQuickCustomer() {
 }
 
 // ===================== HOLD / DRAFT LOGIC =====================
+// POS dialogs go through posAlert/posConfirm (js/pos-dialog.js): the browser's
+// native popup shows the site address and OK/Cancel, which reads like a system
+// warning on a till PC. posText picks the UI language for short inline labels.
+const posText = (en, ar) => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? ar : en);
+
+function posBranchId() {
+  return localStorage.getItem('activeBranchId') || null;
+}
+
+function readHeldOrders() {
+  try {
+    const all = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
+    return Array.isArray(all) ? all : [];
+  } catch (e) {
+    console.warn('Held orders could not be read:', e);
+    return [];
+  }
+}
+
+// A held order belongs to the branch that parked it: its items come from that
+// branch's menu and its stock. Rows written before branch tagging stay visible.
+function heldOrderMatchesBranch(order) {
+  const branchId = posBranchId();
+  if (!order || !order.branchId || !branchId) return true;
+  return String(order.branchId) === String(branchId);
+}
+
+// Delivery orders belong on the Delivery screen. The hold badge is only for
+// carts a cashier parked on purpose, so delivery rows never show there.
+function heldOrderIsVisible(order) {
+  if (!order || order.orderType === 'delivery') return false;
+  return heldOrderMatchesBranch(order);
+}
+
+function heldOrderLabel(type) {
+  if (type === 'dine_in') return posText('Dine-In', 'صالة');
+  if (type === 'delivery') return posText('Delivery', 'توصيل');
+  return posText('Takeaway', 'تيك أواي');
+}
+
+function resetCartAfterHold() {
+  cart = [];
+  currentDineInOrder = null;
+  globalDiscountType = 'none';
+  globalDiscountValue = 0;
+  const note = document.getElementById('orderNoteInput');
+  if (note) note.value = '';
+  const tableSelect = document.getElementById('tableSelect');
+  if (tableSelect) tableSelect.value = '';
+  clearSelectedCustomer(); // also redraws the cart
+}
+
 function holdTransaction() {
-  if(currentKitchenDraft)return alert('طلب المطبخ محفوظ على الخادم. استخدم تركه مفتوحًا بدل إنشاء مسودة محلية أخرى.');
-  if (cart.length === 0) { alert('Cart is empty'); return; }
+  if (currentKitchenDraft) {
+    return posAlert(
+      'This order is already open on the kitchen screen, so it cannot be held again. Close its invoice from "View open orders", or keep working on it here.',
+      'الطلب ده مفتوح على المطبخ بالفعل، فمش ينفع يتعلّق تاني. اقفله من زر "عرض الطلبات المفتوحة" اللي فوق، أو كمّل عليه هنا.',
+      { titleAr: 'الطلب مفتوح على المطبخ', titleEn: 'Order is open on the kitchen' }
+    );
+  }
+
+  if (cart.length === 0) {
+    return posAlert(
+      'The cart is empty. Add items first, then press Hold.',
+      'السلة فاضية. ضيف أصناف الأول وبعدين اضغط "تعليق".',
+      { titleAr: 'السلة فاضية', titleEn: 'Cart is empty' }
+    );
+  }
+
+  const noteEl = document.getElementById('orderNoteInput');
+  const orderTypeNow = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
+  if (orderTypeNow === 'delivery') {
+    return posAlert(
+      'Delivery orders are followed on the Delivery screen, not held here. Print the pre-bill to send it there, or switch the order type.',
+      'طلبات التوصيل بتتابع من شاشة التوصيل، مش بتتعلق هنا. اطبع الفاتورة المبدئية عشان تروح هناك، أو غيّر نوع الطلب.',
+      { titleAr: 'طلب توصيل', titleEn: 'Delivery order' }
+    );
+  }
 
   const pendingOrder = {
     id: Date.now(),
     date: new Date().toISOString(),
+    branchId: posBranchId(),
     cart: [...cart],
     customer: currentCustomer,
-    orderType: document.querySelector('input[name="orderType"]:checked').value,
-    salesman: document.getElementById('salesmanSelect')?.value,
-    tableId: document.getElementById('tableSelect')?.value,
+    orderType: document.querySelector('input[name="orderType"]:checked')?.value || 'take_away',
+    salesman: document.getElementById('salesmanSelect')?.value || '',
+    tableId: document.getElementById('tableSelect')?.value || '',
     address: selectedAddress,
-    deliveryFee: currentDeliveryFee
+    deliveryFee: currentDeliveryFee,
+    note: noteEl ? noteEl.value.trim() : '',
+    discountType: globalDiscountType,
+    discountValue: globalDiscountValue
   };
 
-  if (pendingOrder.orderType === 'delivery' && currentDeliveryTicketId) {
-    cart = [];
-    clearSelectedCustomer();
-    updateCartDisplay();
-    updatePendingCount();
-    alert('الطلب محفوظ على شاشة التوصيل / Order is on the Delivery screen');
-    return;
-  }
-
-  const pending = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
+  const pending = readHeldOrders();
   pending.push(pendingOrder);
   localStorage.setItem('pendingOrders', JSON.stringify(pending));
 
-  cart = [];
-  clearSelectedCustomer();
-  updateCartDisplay();
+  resetCartAfterHold();
   updatePendingCount();
-  alert(t('transaction_held') || 'Transaction on Hold');
+  posAlert(
+    'Order held. Open it again with the ⏳ button next to "Current Order".',
+    'تم تعليق الطلب. ترجعه من زر ⏳ اللي جنب "الطلب الحالي".',
+    { titleAr: 'تم التعليق', titleEn: 'Order held', okAr: 'تمام', okEn: 'OK' }
+  );
 }
 
 function updatePendingCount() {
-  const pending = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
+  const count = readHeldOrders().filter(heldOrderIsVisible).length;
   const btn = document.getElementById('pendingOrdersBtn');
-  if (btn) btn.textContent = pending.length;
+  if (btn) btn.textContent = count;
+  const headerBadge = document.getElementById('heldOrdersBadge');
+  if (headerBadge) headerBadge.textContent = count;
 }
 
 function openPendingOrders() {
-  const pending = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
-  if (pending.length === 0) { alert(t('no_pending_orders') || 'No pending orders'); return; }
+  const pending = readHeldOrders();
+  const visible = pending
+    .map((order, index) => ({ order, index }))
+    .filter(entry => heldOrderIsVisible(entry.order));
+
+  if (visible.length === 0) {
+    return posAlert(
+      'No held orders. Press Hold to park an order and come back to it later.',
+      'مفيش طلبات معلقة. اضغط "تعليق" عشان تحفظ طلب وترجعله بعدين.',
+      { titleAr: 'الطلبات المعلقة', titleEn: 'Held orders' }
+    );
+  }
+
+  const title = document.getElementById('pendingOrdersTitle');
+  if (title) title.textContent = posText('Held Orders', 'الطلبات المعلقة');
 
   const list = document.getElementById('pendingOrdersList');
   list.innerHTML = '';
 
-  pending.forEach((order, index) => {
+  visible.forEach(({ order, index }) => {
     const div = document.createElement('div');
     div.style.borderBottom = '1px solid #eee';
     div.style.padding = '10px';
     div.style.display = 'flex';
     div.style.justifyContent = 'space-between';
+    div.style.alignItems = 'center';
+    div.style.gap = '8px';
 
-    let info = `${new Date(order.date).toLocaleTimeString()} - ${order.cart.length} items`;
-    if (order.customer) info += ` | ${order.customer.name}`;
+    let info = `${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')}`;
+    if (order.customer && order.customer.name) info += ` • ${order.customer.name}`;
+    if (order.note) info += ` • ${order.note}`;
 
-    div.innerHTML = `
-           <div>${info}</div>
-           <div>
-             <button class="btn btn-sm btn-primary" onclick="restorePendingOrder(${index})">Resume</button>
-             <button class="btn btn-sm btn-danger" onclick="deletePendingOrder(${index})">x</button>
-           </div>
-        `;
+    const infoEl = document.createElement('div');
+    infoEl.textContent = info;
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.gap = '6px';
+    actions.style.flexShrink = '0';
+
+    const resumeBtn = document.createElement('button');
+    resumeBtn.className = 'btn btn-sm btn-primary';
+    resumeBtn.textContent = posText('Resume', 'استكمال');
+    resumeBtn.onclick = () => restorePendingOrder(index);
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'btn btn-sm btn-danger';
+    deleteBtn.textContent = 'x';
+    deleteBtn.title = posText('Delete', 'حذف');
+    deleteBtn.onclick = () => deletePendingOrder(index);
+
+    actions.appendChild(resumeBtn);
+    actions.appendChild(deleteBtn);
+    div.appendChild(infoEl);
+    div.appendChild(actions);
     list.appendChild(div);
   });
 
   document.getElementById('pendingOrdersModal').style.display = 'flex';
 }
 
-function restorePendingOrder(index) {
-  if(currentKitchenDraft)return alert('اترك طلب المطبخ مفتوحًا أولًا قبل استرجاع سلة أخرى.');
-  if (cart.length > 0 && !confirm('Current cart will be cleared. Continue?')) return;
+async function restorePendingOrder(index) {
+  if (currentKitchenDraft) {
+    return posAlert(
+      'Close the kitchen order that is open first, then resume a held order.',
+      'اقفل طلب المطبخ المفتوح الأول، وبعدين ارجع الطلب المعلق.',
+      { titleAr: 'طلب المطبخ مفتوح', titleEn: 'Kitchen order is open' }
+    );
+  }
 
-  const pending = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
+  const pending = readHeldOrders();
   const order = pending[index];
+  if (!order) {
+    updatePendingCount();
+    document.getElementById('pendingOrdersModal').style.display = 'none';
+    return posAlert(
+      'That held order is gone. Open the list again.',
+      'الطلب المعلق ده مش موجود خلاص. افتح القائمة تاني.',
+      { titleAr: 'الطلب مش موجود', titleEn: 'Order not found' }
+    );
+  }
 
-  // Restore
-  cart = order.cart;
-  if (order.customer) selectCustomer(order.customer); // Helper needs to exist or manual set
+  if (cart.length > 0) {
+    const proceed = await posConfirm(
+      'The current cart will be cleared and replaced with the held order. Continue?',
+      'السلة الحالية هتتمسح ويتحط مكانها الطلب المعلق. تحب نكمل؟',
+      { titleAr: 'استرجاع الطلب المعلق', titleEn: 'Resume held order', okAr: 'استرجاع', okEn: 'Resume' }
+    );
+    if (!proceed) return;
+  }
+
+  cart = Array.isArray(order.cart) ? order.cart : [];
+  if (order.customer) selectCustomer(order.customer);
   else clearSelectedCustomer();
 
-  if (order.address) setAddressAndFee(order.address); // Need to ensure setAddressAndFee sets currentDeliveryFee
+  if (order.address) await setAddressAndFee(order.address);
   else currentDeliveryFee = 0;
 
-  // Attempt restore UI state
   const radio = document.querySelector(`input[name="orderType"][value="${order.orderType}"]`);
   if (radio) { radio.checked = true; toggleOrderType(); }
 
-  if (order.salesman) document.getElementById('salesmanSelect').value = order.salesman;
-  if (order.tableId) document.getElementById('tableSelect').value = order.tableId;
+  if (order.orderType === 'dine_in') {
+    try { await loadTables(); } catch (e) { console.warn('Tables could not be reloaded', e); }
+  }
+
+  if (order.salesman) {
+    const salesmanSelect = document.getElementById('salesmanSelect');
+    if (salesmanSelect) salesmanSelect.value = order.salesman;
+  }
+
+  let tableMissing = false;
+  if (order.tableId) {
+    const tableSelect = document.getElementById('tableSelect');
+    if (tableSelect) {
+      tableSelect.value = order.tableId;
+      tableMissing = tableSelect.value !== order.tableId;
+    }
+  }
+
+  const noteEl = document.getElementById('orderNoteInput');
+  if (noteEl) noteEl.value = order.note || '';
+  globalDiscountType = order.discountType || 'none';
+  globalDiscountValue = Number(order.discountValue) || 0;
 
   updateCartDisplay();
 
-  // Remove from pending
   pending.splice(index, 1);
   localStorage.setItem('pendingOrders', JSON.stringify(pending));
   updatePendingCount();
   document.getElementById('pendingOrdersModal').style.display = 'none';
+
+  if (tableMissing) {
+    posAlert(
+      'That table is no longer on the list, so the order came back without a table. Pick a table before you close it.',
+      'الطاولة دي مش في القائمة، فالطلب رجع من غير طاولة. اختار طاولة قبل ما تقفل الفاتورة.',
+      { titleAr: 'الطاولة غير موجودة', titleEn: 'Table not found' }
+    );
+  }
 }
 
-function deletePendingOrder(index) {
-  if (!confirm('Delete this draft?')) return;
-  const pending = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
+async function deletePendingOrder(index) {
+  const sure = await posConfirm(
+    'Delete this held order?',
+    'تحذف الطلب المعلق ده؟',
+    { titleAr: 'حذف طلب معلق', titleEn: 'Delete held order', okAr: 'حذف', okEn: 'Delete', danger: true }
+  );
+  if (!sure) return;
+
+  const pending = readHeldOrders();
+  if (!pending[index]) {
+    updatePendingCount();
+    document.getElementById('pendingOrdersModal').style.display = 'none';
+    return;
+  }
+
   pending.splice(index, 1);
   localStorage.setItem('pendingOrders', JSON.stringify(pending));
   updatePendingCount();
-  if (pending.length === 0) document.getElementById('pendingOrdersModal').style.display = 'none';
-  else openPendingOrders(); // Refresh
+  document.getElementById('pendingOrdersModal').style.display = 'none';
+  if (pending.some(heldOrderIsVisible)) openPendingOrders();
 }
 
 function openAddAddressModal() {
-  if (!currentCustomer) { alert('Select a customer first'); return; }
+  if (!currentCustomer) { posAlert('Select a customer first.', 'اختار عميل الأول.'); return; }
   document.getElementById('addressModal').style.display = 'flex';
   // reset fields
   ['addrArea', 'addrStreet', 'addrBuilding', 'addrFloor', 'addrApt', 'addrExtra'].forEach(id => document.getElementById(id).value = '');
@@ -1449,7 +1617,7 @@ async function saveCheckCustomerAddress() {
     id: Date.now()
   };
 
-  if (!addr.street && !addr.area) { alert('Area or Street required'); return; }
+  if (!addr.street && !addr.area) { posAlert('Enter an area or a street.', 'اكتب المنطقة أو الشارع.'); return; }
 
   if (!currentCustomer.addresses) currentCustomer.addresses = [];
   currentCustomer.addresses.push(addr);
@@ -1635,7 +1803,7 @@ window.confirmSplitPayment = function() {
   const sum = Math.round((cash + card) * 100) / 100;
 
   if (Math.abs(sum - total) > 0.01) {
-    alert(t('split_must_equal_total') || `Total paid (${sum.toFixed(2)}) must equal the receipt total (${total.toFixed(2)}) exactly.`);
+    posAlert(`Total paid (${sum.toFixed(2)}) must equal the receipt total (${total.toFixed(2)}) exactly.`, `المبلغ المدفوع (${sum.toFixed(2)}) لازم يساوي إجمالي الفاتورة (${total.toFixed(2)}) بالظبط.`);
     return;
   }
 
@@ -1708,12 +1876,12 @@ let selectedSize = null; // {id, name, price}
 function addToCart(product) {
   const isBundleProduct = product.itemType === 'bundle' || product.type === 'bundle';
   if (isBundleProduct) {
-    if (product.isActive === false) { alert('العرض موقوف.'); return; }
-    if (product.recipeAvailable === false) { alert('العرض غير متاح: ' + (product.recipeUnavailableReason || 'راجع أصناف العرض')); return; }
+    if (product.isActive === false) { posAlert('This offer is stopped, so it cannot be sold.', 'العرض موقوف، فمش ينفع يتباع.'); return; }
+    if (product.recipeAvailable === false) { posAlert('This offer is not available: ' + (product.recipeUnavailableReason || 'check the offer items'), 'العرض غير متاح: ' + (product.recipeUnavailableReason || 'راجع أصناف العرض')); return; }
     addItemToCartFinal(product, [], null);
     return;
   }
-  if(product.isActive===false || product.recipeAvailable===false) {alert('الصنف غير متاح: الريسبي ناقصة أو غير صالحة، راجع إعدادات الصنف.');return;}
+  if(product.isActive===false || product.recipeAvailable===false) {posAlert('This item is not available: its recipe is missing or invalid. Check the item setup.', 'الصنف غير متاح: الريسبي ناقصة أو غير صالحة، راجع إعدادات الصنف.');return;}
   // Logic: 
   // 1. If hasSizes -> Open Modal (Force size selection).
   // 2. If allowAllAddons or specific addons -> Open Modal.
@@ -1830,7 +1998,7 @@ function confirmAddons() {
   if (pendingProduct) {
     // Validation: If has sizes, must select size
     if (pendingProduct.hasSizes && !selectedSize) {
-      alert('Please select a size first.');
+      posAlert('Choose a size first.', 'اختار الحجم الأول.');
       return;
     }
 
@@ -2379,14 +2547,14 @@ async function completeSale(method) {
   if (cart.length === 0) return;
 
   if (!currentShift) {
-    alert('You are currently in Viewing Mode. Please open or join a shift to complete a sale.');
+    posAlert('You are in viewing mode. Open or join a shift to complete a sale.', 'انت في وضع العرض. افتح وردية أو انضم لوردية عشان تكمل بيع.');
     return;
   }
 
   // Validate Stock before proceeding
   const stockShortages = validateIngredientStock();
   if (stockShortages.length > 0) {
-    alert(`Insufficient Stock:\n\n${stockShortages.join('\n')}`);
+    posAlert(`Not enough stock:\n\n${stockShortages.join('\n')}`, `المخزون مش كفاية:\n\n${stockShortages.join('\n')}`, { titleAr: 'المخزون', titleEn: 'Stock' });
     return;
   }
 
@@ -2409,24 +2577,24 @@ async function completeSale(method) {
   // Validation
   if (orderType === 'dine_in') {
     if (!tableId) {
-      alert(t('alert_select_table') || 'Please select a table for Dine In orders.');
+      posAlert(t('alert_select_table') || 'Select a table for this Dine-In order.', 'اختار طاولة لطلب الصالة.');
       return;
     }
     if (!salesman) {
-      alert(t('alert_select_waiter') || 'Please select a waiter for Dine In orders.');
+      posAlert(t('alert_select_waiter') || 'Select a waiter for this Dine-In order.', 'اختار ويتر لطلب الصالة.');
       return;
     }
   } else if (orderType === 'delivery') {
     if (!salesman) {
-      alert(t('alert_select_delivery_man') || 'Please select a Delivery Man.');
+      posAlert(t('alert_select_delivery_man') || 'Select a delivery man.', 'اختار طيار للطلب.');
       return;
     }
     if (!currentCustomer) {
-      alert('Please select a Customer for Delivery.');
+      posAlert('Select a customer for this delivery order.', 'اختار عميل لطلب التوصيل.');
       return;
     }
     if (!selectedAddress) {
-      alert('Please select a Delivery Address.');
+      posAlert('Select a delivery address.', 'اختار عنوان التوصيل.');
       return;
     }
   }
@@ -2475,7 +2643,7 @@ async function completeSale(method) {
     const totalSplit = Math.round((splitCash + splitCard) * 100) / 100;
     const roundedGrandTotal = Math.round(grandTotal * 100) / 100;
     if (Math.abs(totalSplit - roundedGrandTotal) > 0.01) {
-      alert(t('split_must_equal_total') || `Split payment total (${totalSplit.toFixed(2)}) must match grand total (${roundedGrandTotal.toFixed(2)}).`);
+      posAlert(`Split payment total (${totalSplit.toFixed(2)}) must match the grand total (${roundedGrandTotal.toFixed(2)}).`, `إجمالي الدفع المقسّم (${totalSplit.toFixed(2)}) لازم يساوي إجمالي الفاتورة (${roundedGrandTotal.toFixed(2)}).`);
       return;
     }
   }
@@ -2565,12 +2733,12 @@ async function completeSale(method) {
         if (tableSelect) tableSelect.value = '';
         loadTables();
       } else {
-        alert('Failed to close dine-in order.');
+        posAlert('The table order was not closed and nothing was saved.', 'طلب الطاولة متقفلش ومفيش حاجة اتسجلت.');
         return;
       }
     } catch (e) {
       console.error('Failed to close dine-in order:', e);
-      alert('Failed to close dine-in order: ' + e.message);
+      posAlert('The table order was not closed: ' + (e.message || ''), 'طلب الطاولة متقفلش: ' + (e.message || ''));
       return;
     }
   } else if (currentOnlineOrderId) {
@@ -2599,7 +2767,7 @@ async function completeSale(method) {
       } else throw new Error(res?.error || 'Order finalization was not confirmed');
     } catch (e) {
       console.error('Failed to update online order:', e);
-      alert('Order was not finalized. Your cart is unchanged.');
+      posAlert('The order was not finalized. Your cart is unchanged, so you can try again.', 'الطلب متسجلش. السلة زي ما هي، تقدر تحاول تاني.');
       return;
     }
   } else {
@@ -2610,7 +2778,7 @@ async function completeSale(method) {
         sale.stockWarnings = saved.stockWarnings;
       }
     } catch (err) {
-      alert('Sale not saved. Your cart is unchanged: ' + err.message);
+      posAlert('The sale was not saved. Your cart is unchanged: ' + (err.message || ''), 'البيع متسجلش. السلة زي ما هي: ' + (err.message || ''));
       return;
     }
   }
@@ -2653,7 +2821,7 @@ async function completeSale(method) {
   // Stock accuracy stays visible: name the ingredients this branch could not deduct.
   if (Array.isArray(sale.stockWarnings) && sale.stockWarnings.length) {
     const names = sale.stockWarnings.map(w => w.name + ' (' + (Number(w.requiredQty) || 0) + ')').join('، ');
-    alert('الفاتورة اتقفلت، بس مخزون الخامات دي غير معروف في الفرع ده فمش اتخصم: ' + names + '.\nراجع أرصدة المخزون للفرع.');
+    posAlert('The invoice was closed, but the stock of these raw materials is unknown in this branch so it was not deducted: ' + names + '.\nCheck the branch stock balances.', 'الفاتورة اتقفلت، بس مخزون الخامات دي غير معروف في الفرع ده فمش اتخصم: ' + names + '.\nراجع أرصدة المخزون للفرع.');
   }
 
   // Feedback
@@ -2767,7 +2935,7 @@ function printReceipt(receipt) {
   if (typeof printStoredReceipt === 'function') {
     printStoredReceipt(receipt.id);
   } else {
-    alert(t('print_function_not_available') || 'Print function not available');
+    posAlert(t('print_function_not_available') || 'Printing is not available on this device.', 'الطباعة مش متاحة على الجهاز ده.');
   }
 }
 
@@ -2777,7 +2945,7 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   const R = window.ReceiptText || ((key, fallback) => (fallback && fallback.ar) || key);
   const raw = localStorage.getItem(receiptId);
   if (!raw) {
-    alert(t('receipt_not_found') + ": " + receiptId);
+    posAlert(t('receipt_not_found') + ': ' + receiptId, 'الفاتورة مش موجودة: ' + receiptId);
     return;
   }
   const receipt = JSON.parse(raw);
@@ -3040,8 +3208,8 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   window.printHtml(html, printOpts || {});
 };
 
-function confirmLogout() {
-  if (confirm(t('logout_confirm'))) {
+async function confirmLogout() {
+  if (await posConfirm(t('logout_confirm') || 'Log out now?', 'تسجل خروج دلوقتي؟', { titleAr: 'تسجيل الخروج', titleEn: 'Log out', okAr: 'خروج', okEn: 'Log out' })) {
     localStorage.removeItem("pos_user");
     location.href = "index.html";
   }
@@ -3122,8 +3290,8 @@ function getNextReceiptNumber() {
   return String(counter).padStart(3, '0');
 }
 
-window.startNewShift = function (silent = false) {
-  if (!silent && !confirm(t('confirm_start_shift') || 'Start new shift? Receipt counter will reset to 001.')) return;
+window.startNewShift = async function (silent = false) {
+  if (!silent && !(await posConfirm(t('confirm_start_shift') || 'Start a new shift? The receipt counter resets to 001.', 'تبدأ وردية جديدة؟ عدّاد الفواتير هيرجع لـ 001.', { titleAr: 'وردية جديدة', titleEn: 'New shift', okAr: 'بدء', okEn: 'Start' }))) return;
 
   const shiftId = 'SHIFT-' + Date.now();
   localStorage.setItem('currentShiftId', shiftId);
@@ -3261,12 +3429,12 @@ async function rejectOnlineOrder(orderId) {
             if (window.showToast) window.showToast(`تم رفض الطلب #${order.receiptNo}`, 'success');
             fetchOnlineOrders();
         } else {
-            alert('تعذر رفض الطلب: ' + ((result && result.error) || 'خطأ غير معروف'));
+            posAlert('The order could not be rejected: ' + ((result && result.error) || 'unknown error'), 'تعذر رفض الطلب: ' + ((result && result.error) || 'خطأ غير معروف'));
         }
     } catch (err) {
         let message = err.message || String(err);
         try { const parsed = JSON.parse(message); if (parsed && parsed.error) message = parsed.error; } catch (e) { }
-        alert('تعذر رفض الطلب: ' + message);
+        posAlert('The order could not be rejected: ' + message, 'تعذر رفض الطلب: ' + message);
     }
 }
 window.rejectOnlineOrder = rejectOnlineOrder;
@@ -3290,12 +3458,12 @@ function openOnlineOrders() {
     renderOnlineOrdersList();
 }
 
-function resumeOnlineOrder(orderId) {
-    if(currentKitchenDraft)return alert('اترك طلب المطبخ مفتوحًا أولًا قبل استرجاع طلب آخر.');
+async function resumeOnlineOrder(orderId) {
+    if(currentKitchenDraft)return posAlert('Finish or close the open kitchen order before resuming another order.', 'اقفل طلب المطبخ المفتوح الأول قبل ما ترجع طلب تاني.');
     const order = window.latestOnlineOrders.find(o => o.id === orderId);
     if (!order) return;
 
-    if (cart.length > 0 && !confirm('Resume online order? Current cart will be cleared.')) return;
+    if (cart.length > 0 && !(await posConfirm('Resume this online order? The current cart will be cleared.', 'ترجع الطلب الأونلاين ده؟ السلة الحالية هتتمسح.', { titleAr: 'استرجاع طلب أونلاين', titleEn: 'Resume online order', okAr: 'استرجاع', okEn: 'Resume' }))) return;
 
     cart = order.items.map(i => ({
         product_id: i.productId,
@@ -3346,7 +3514,7 @@ function resumeOnlineOrder(orderId) {
 }
 
 async function printReceiptPreview() {
-    if (cart.length === 0) return alert('Cart is empty');
+    if (cart.length === 0) return posAlert('The cart is empty.', 'السلة فاضية.');
 
     const orderType = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
     const salesmanSelect = document.getElementById('salesmanSelect');
@@ -3433,7 +3601,7 @@ async function printReceiptPreview() {
         try {
             await ensureDeliveryTicket(previewSale);
         } catch (e) {
-            alert('Delivery ticket was not saved: ' + (e.message || e));
+            posAlert('The delivery ticket was not saved: ' + (e.message || e), 'تذكرة التوصيل متحفظتش: ' + (e.message || e));
             return;
         }
     }
@@ -3446,12 +3614,12 @@ async function printReceiptPreview() {
         // A pre-bill is not a sale: it prints, but it must not open the cash drawer.
         window.printStoredReceipt(tempId, { drawer: false });
     } else {
-        alert('Print engine not found.');
+        posAlert('The print engine is not loaded on this device.', 'برنامج الطباعة مش محمّل على الجهاز ده.');
     }
 }
 
 async function sendToKitchen() {
-    if (cart.length === 0) return alert('Cart is empty');
+    if (cart.length === 0) return posAlert('The cart is empty.', 'السلة فاضية.');
 
     if (currentOnlineOrderId) {
         try {
@@ -3462,7 +3630,7 @@ async function sendToKitchen() {
                 window.showToast('Order sent to kitchen!', 'success');
             }
         } catch (e) {
-            alert('Failed to send to kitchen: ' + e.message);
+            posAlert('The order was not sent to the kitchen: ' + (e.message || ''), 'الطلب ماتبعتش للمطبخ: ' + (e.message || ''));
         }
     } else {
         return await sendOrdinaryKitchenDraft();
@@ -3594,5 +3762,5 @@ window.addEventListener('load', async () => {
   const ticketParam = new URLSearchParams(location.search).get('ticket');
   if (!ticketParam) return;
   try { await loadDeliveryTicket(ticketParam); }
-  catch (e) { alert('Could not open delivery ticket: ' + (e.message || e)); }
+  catch (e) { posAlert('The delivery ticket could not be opened: ' + (e.message || e), 'تذكرة التوصيل مفتحتش: ' + (e.message || e)); }
 });

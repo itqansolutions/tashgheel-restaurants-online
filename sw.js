@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v20-kitchen-additions';
+const CACHE_NAME = 'tashgheel-cache-v22-pos-dialogs';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -37,6 +37,7 @@ const ASSETS_TO_CACHE = [
   '/js/order-type-details.js',
   '/js/shared-nav.js',
   '/js/translations.js',
+  '/js/pos-dialog.js',
   '/js/pos-app.js',
   '/js/products-app.js',
   '/js/inventory-app.js',

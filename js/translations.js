@@ -183,6 +183,7 @@ const translations = {
     tax: { en: "Tax (0%):", ar: "الضريبة (٠٪):" },
     tax_label: { en: "Tax", ar: "الضريبة" },
     hold_btn: { en: "⏸️ Hold", ar: "⏸️ تعليق" },
+    held_orders: { en: "Held", ar: "معلّق" },
     clear_cart_btn: { en: "🗑️ Clear", ar: "🗑️ مسح" },
     close_day_btn: { en: "Receipts & Close Day", ar: "الفواتير وإقفال اليومية" },
     day_summary_title: { en: "📊 Day Summary", ar: "📊 ملخص اليوم" },
