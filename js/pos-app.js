@@ -1947,6 +1947,9 @@ window.editItemNote = function(index) {
 window.appendQuickTag = function(tag) {
   const txt = document.getElementById('itemNoteTextarea');
   const current = txt.value.trim();
+  // Tapping the same tag twice used to print it twice on the kitchen ticket.
+  const already = current.split(',').map(part => part.trim().toLowerCase()).filter(Boolean);
+  if (already.includes(String(tag).trim().toLowerCase())) { txt.focus(); return; }
   txt.value = current ? `${current}, ${tag}` : tag;
   txt.focus();
 };

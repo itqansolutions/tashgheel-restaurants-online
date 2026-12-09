@@ -712,6 +712,9 @@ window.printMenuForKitchen = function () {
     try { return JSON.parse(localStorage.getItem('spare_parts') || localStorage.getItem('products') || '[]'); } catch (e) { return []; }
 };
 
+// A kitchen ticket carries what the line cook needs and nothing else: the order
+// number, the station, the time, the items and their comments. No system
+// wording, no server id, no batch chatter.
 window.buildKitchenTicketHtml = function (sale, ps) {
     var pset = ps || (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, station: '' });
     var paperWidth = pset.paperWidth || 80;
@@ -722,77 +725,74 @@ window.buildKitchenTicketHtml = function (sale, ps) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     };
+    // A note typed once, or the same quick tag tapped twice, prints once.
+    var cleanNote = function (text) {
+        var seen = {}, out = [];
+        String(text == null ? '' : text).split(',').forEach(function (part) {
+            var p = part.trim();
+            if (!p) return;
+            var key = p.toLowerCase();
+            if (seen[key]) return;
+            seen[key] = 1;
+            out.push(p);
+        });
+        return out.join(', ');
+    };
     var date = sale.date ? new Date(sale.date) : new Date();
-    var time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    var addition = sale._addition === true;
+    var time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+    var orderNo = String(sale.receiptNo || sale.id || '');
+    var kind = sale._addition === true ? 'ADDITIONS' : 'KITCHEN';
+    var orderNote = cleanNote(sale.note);
 
     return `
     <html>
     <head>
-        <title>Kitchen Ticket #${esc(sale.receiptNo)}</title>
+        <title>${esc(orderNo)}</title>
         <style>
             @page { size: ${paperWidth}mm 297mm; margin: 0; }
             body { font-family: 'Courier New', monospace; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; }
-            .header { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 10px; margin-bottom: 10px; }
-            .title { font-size: 24px; font-weight: bold; display: block; }
-            .meta { font-size: 14px; margin-top: 5px; }
-            .item { display: flex; align-items: flex-start; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
-            .qty { font-size: 20px; font-weight: bold; width: 40px; }
-            .details { flex: 1; }
-            .name { font-size: 18px; font-weight: bold; }
-            .note { font-size: 16px; font-weight: bold; background: #000; color: #fff; padding: 2px 4px; display: inline-block; margin-top: 2px; }
-            .item-note { font-size: 14px; font-weight: bold; display: block; margin-top: 2px; text-decoration: underline;}
-            .addons { font-size: 12px; margin-top: 2px; }
-            .footer { border-top: 2px dashed #000; padding-top: 10px; margin-top: 10px; text-align: center; font-weight: bold; }
-            .unmapped { font-size: ${small ? 9 : 11}px; margin-top: 4px; border: 1px dashed #000; display: inline-block; padding: 2px 4px; }
-            .station { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: 1px; margin-top: 4px; border: 2px solid #000; display: inline-block; padding: 2px 6px; }
-            .addition { font-size: ${small ? 12 : 16}px; font-weight: bold; border: 3px solid #000; padding: 4px; margin-top: 6px; display: block; }
-            ${small ? `
-            .title { font-size: 18px; }
-            .meta { font-size: 11px; }
-            .qty { font-size: 16px; width: 30px; }
-            .name { font-size: 14px; }
-            .note { font-size: 12px; }
-            .item-note { font-size: 11px; }
-            .addons { font-size: 10px; }` : ''}
+            .top { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 6px; margin-bottom: 8px; }
+            .kind { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: 2px; }
+            .order { font-size: ${small ? 22 : 28}px; font-weight: bold; margin-top: 2px; }
+            .where { font-size: ${small ? 11 : 13}px; margin-top: 2px; }
+            .item { display: flex; align-items: flex-start; margin-bottom: 8px; }
+            .qty { font-size: ${small ? 16 : 20}px; font-weight: bold; width: ${small ? 30 : 40}px; }
+            .name { font-size: ${small ? 14 : 18}px; font-weight: bold; }
+            .item-note { font-size: ${small ? 12 : 15}px; font-weight: bold; display: block; margin-top: 2px; }
+            .addons { font-size: ${small ? 10 : 12}px; margin-top: 2px; }
+            .note { font-size: ${small ? 12 : 15}px; font-weight: bold; border: 2px solid #000; padding: 3px 5px; display: block; margin-bottom: 8px; }
+            .end { border-top: 2px dashed #000; margin-top: 8px; }
         </style>
     </head>
     <body>
-        <div class="header">
-            <span class="title">${addition ? 'KITCHEN ADDITIONS' : 'KITCHEN TICKET'}</span>
-            ${addition ? `<span class="addition">NEW ITEMS ONLY${sale._batchNo ? ' \u2022 SEND #' + esc(sale._batchNo) : ''}</span>` : ''}
-            ${pset.station ? `<div class="station">STATION: ${esc(pset.station)}</div>` : ''}
-            ${sale._unmappedNote ? `<div class="unmapped">Includes categories with no station mapped: ${esc(sale._unmappedNote)}</div>` : ''}
-            ${sale.isKitchenDraft ? (sale.status === 'closed' ? '<strong>PAID \u2022 KITCHEN COPY</strong>' : '<strong>UNPAID OPEN DRAFT \u2022 NOT A STOCK RESERVATION</strong>') : ''}
-            <div class="meta">
-                #${esc(sale.receiptNo)}<br>
-                ${sale.tableName ? `Table: ${esc(sale.tableName)}<br>` : ''}
-                Server: ${esc(sale.cashier || 'Staff')}<br>
-                Time: ${time}
-            </div>
-            ${sale.note ? `<div class="note">NOTE: ${esc(sale.note)}</div>` : ''}
+        <div class="top">
+            <div class="kind">${kind}</div>
+            <div class="order">${esc(orderNo)}</div>
+            ${pset.station ? `<div class="where">${esc(pset.station)}</div>` : ''}
+            ${sale.tableName ? `<div class="where">Table ${esc(sale.tableName)}</div>` : ''}
+            <div class="where">${time}</div>
         </div>
+
+        ${orderNote ? `<div class="note">${esc(orderNote)}</div>` : ''}
 
         <div class="items">
             ${(sale.items || []).map(function (item) {
+                var itemNote = cleanNote(item.note);
                 return `
                 <div class="item">
                     <div class="qty">${esc(item.qty)}</div>
                     <div class="details">
                         <div class="name">${esc(item.name)}</div>
-                        ${item.fromBundle ? `<div class="addons">\u0645\u0646 \u0639\u0631\u0636: ${esc(item.fromBundle)}</div>` : ''}
                         ${item.sizeName ? `<div>(${esc(item.sizeName)})</div>` : ''}
-                        ${item.note ? `<span class="item-note">** ${esc(item.note)} **</span>` : ''}
-                        ${item.addons && item.items ? '' : (item.addons || []).map(function (a) { return `<div class="addons">+ ${esc(a.name)}</div>`; }).join('')}
+                        ${itemNote ? `<span class="item-note">** ${esc(itemNote)} **</span>` : ''}
+                        ${(item.addons || []).map(function (a) { return `<div class="addons">+ ${esc(a.name)}</div>`; }).join('')}
                     </div>
                 </div>
             `;
             }).join('')}
         </div>
 
-        <div class="footer">
-            ${addition ? 'DO NOT REMAKE THE ITEMS ALREADY SENT' : 'END OF TICKET'}
-        </div>
+        <div class="end"></div>
     </body>
     </html>
     `;

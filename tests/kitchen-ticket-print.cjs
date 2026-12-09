@@ -85,7 +85,8 @@ function makeWorld(opts) {
     check('the drinks ticket goes to the Bar printer', !!bar && bar.opts.station === 'Bar');
     check('the food ticket lists only food', !!kitchen && /Burger/.test(kitchen.html) && !/Cola/.test(kitchen.html));
     check('the drinks ticket lists only drinks', !!bar && /Cola/.test(bar.html) && !/Burger/.test(bar.html));
-    check('a full ticket says KITCHEN TICKET, not additions', !!kitchen && /KITCHEN TICKET/.test(kitchen.html) && !/ADDITIONS/.test(kitchen.html));
+    check('a full ticket is headed KITCHEN, not additions', !!kitchen && /KITCHEN/.test(kitchen.html) && !/ADDITIONS/.test(kitchen.html));
+    check('no system wording on the ticket', !!kitchen && !/OPEN DRAFT|NOT A STOCK RESERVATION|UNPAID|DO NOT REMAKE|Server:|PAID/.test(kitchen.html), kitchen && kitchen.html.match(/OPEN DRAFT|Server:/g));
     check('both count as printed', summary.printed === true && summary.notPrinted.length === 0, summary);
   }
 
@@ -97,10 +98,10 @@ function makeWorld(opts) {
       items: [{ id: 'p1', name: 'Burger', qty: 1, price: 100 }]
     }, { addition: true, batchNo: 2 });
     check('one added line makes one ticket', w.printed.length === 1);
-    check('the additions ticket is marked ADDITIONS', /KITCHEN ADDITIONS/.test(w.printed[0].html));
-    check('the additions ticket names the send number', /SEND #2/.test(w.printed[0].html));
-    check('the additions ticket warns not to remake', /DO NOT REMAKE/.test(w.printed[0].html));
+    check('the additions ticket is headed ADDITIONS', /ADDITIONS/.test(w.printed[0].html));
+    check('the batch chatter is gone', !/SEND #2|DO NOT REMAKE|NEW ITEMS ONLY/.test(w.printed[0].html));
     check('only the new line is on it', /Burger/.test(w.printed[0].html));
+    check('no server id on the ticket', !/Server:/.test(w.printed[0].html));
     check('additions printed cleanly', summary.printed === true && summary.notPrinted.length === 0);
   }
 
@@ -127,7 +128,7 @@ function makeWorld(opts) {
       receiptNo: 'KOT-0004', items: [{ id: 'p9', name: 'Unmapped dish', qty: 1, price: 50 }]
     }, {});
     check('an unmapped line uses the only printer there is', w.printed.length === 1 && w.printed[0].opts.station === '', w.printed.map(p => p.opts.station));
-    check('and the ticket says the categories are unmapped', /no station mapped/.test(w.printed[0].html), w.printed[0] && w.printed[0].html.slice(0, 200));
+    check('and the ticket stays free of system wording', !/no station mapped|Includes categories/.test(w.printed[0].html));
     check('nothing reported as unprinted', summary.notPrinted.length === 0);
   }
 
@@ -139,6 +140,22 @@ function makeWorld(opts) {
     }, {});
     check('the fallback dialog prints it', w.dialogs.length === 1 && summary.printed === true);
     check('and the operator is told the program is not running', w.banners.some(b => /not running/.test(b)), w.banners);
+  }
+
+  // 5b. A repeated note segment prints once, and the header stays minimal.
+  {
+    const w = makeWorld({});
+    await w.win.printKitchenTickets({
+      receiptNo: 'KOT-671074f9', date: new Date('2026-12-09T21:05:00'),
+      items: [{ id: 'p1', name: 'Burger', qty: 2, price: 100, note: 'No Onion, Well Done, No Onion, Well Done' }]
+    }, { addition: true, batchNo: 2 });
+    const html = w.printed[0].html;
+    const notes = (html.match(/No Onion/g) || []).length;
+    const well = (html.match(/Well Done/g) || []).length;
+    check('a repeated note prints once', notes === 1 && well === 1, { notes, well });
+    check('the order number is the headline', /KOT-671074f9/.test(html) && /class="order"/.test(html));
+    check('the station is named once', (html.match(/Kitchen/g) || []).length === 1);
+    check('the time is kept', /09:05|21:05/.test(html), html.match(/class="where">[^<]+/g));
   }
 
   // 6. An empty ticket prints nothing at all.
