@@ -149,6 +149,16 @@ if (-not $createdNew) {
   exit 0
 }
 
+# At logon the notification area may not exist yet, and an icon created before it
+# is ready silently never appears. Give the desktop up to a minute to be there.
+for ($i = 0; $i -lt 30; $i++) {
+  if (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue) { break }
+  Start-Sleep -Seconds 2
+}
+if (-not (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue)) {
+  Write-TrayLog 'no Explorer yet after 60s, creating the icon anyway'
+}
+
 try {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing

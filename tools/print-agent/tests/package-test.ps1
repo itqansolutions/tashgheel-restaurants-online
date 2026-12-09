@@ -143,6 +143,13 @@ if (Test-Path -LiteralPath $startupLnk) {
 }
 Check 'the Startup shortcut runs wscript on launch-tray.vbs' (($lnkTarget -like '*wscript.exe') -and ($lnkArgs -like '*launch-tray.vbs*')) ($lnkTarget + ' ' + $lnkArgs)
 
+$runValue = ''
+try { $runValue = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'TashgheelPrintAgent' -ErrorAction Stop).TashgheelPrintAgent } catch { $runValue = '' }
+Check 'the HKCU Run key starts the tray as well' ($runValue -like '*launch-tray.vbs*') $runValue
+
+$autostartReport = Join-Path $homeDir 'autostart.txt'
+Check 'the installer wrote an autostart report' (Test-Path -LiteralPath $autostartReport) $autostartReport
+
 # --- 4. running now, no window ------------------------------------------
 $h = Wait-Health -Seconds 30
 Check 'the agent answers /health after install' ([bool]$h) ''
@@ -231,6 +238,9 @@ Start-Sleep -Seconds 1
 Check 'no agent process is left' ((Get-AgentProcess).Count -eq 0) ('count ' + (Get-AgentProcess).Count)
 Check 'no tray process is left' ((Get-TrayProcess).Count -eq 0) ('count ' + (Get-TrayProcess).Count)
 Check 'the Startup shortcut is gone' (-not (Test-Path -LiteralPath $startupLnk))
+$runLeft = ''
+try { $runLeft = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'TashgheelPrintAgent' -ErrorAction Stop).TashgheelPrintAgent } catch { $runLeft = '' }
+Check 'the HKCU Run key is gone too' (-not $runLeft) $runLeft
 Check 'the Start menu shortcut is gone' (-not (Test-Path -LiteralPath $startMenuLnk))
 Check 'every installed file is gone' (-not (Test-Path -LiteralPath $homeDir)) $homeDir
 

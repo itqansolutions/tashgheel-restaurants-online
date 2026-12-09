@@ -48,7 +48,11 @@ try {
 
   Write-Host '[3/5] بظبط التشغيل التلقائي مع ويندوز...'
   Enable-TashgheelStartup -InstallDir $installDir
-  if (-not (Test-TashgheelStartupEnabled)) { throw 'the start-with-Windows shortcut was not created' }
+  $startupShortcutOk = Test-Path -LiteralPath (Get-TashgheelStartupShortcutPath)
+  $startupRunOk = Test-TashgheelRunKey -InstallDir $installDir
+  Write-TashgheelAutostartReport -InstallDir $installDir -ShortcutOk $startupShortcutOk -RunKeyOk $startupRunOk
+  Write-Host ('    shortcut: ' + $startupShortcutOk + ', run key: ' + $startupRunOk)
+  if (-not $startupShortcutOk -and -not $startupRunOk) { throw 'start-with-Windows could not be registered: neither the Startup shortcut nor the HKCU Run key is in place' }
 
   Write-Host '[4/5] بشغّل البرنامج...'
   $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
