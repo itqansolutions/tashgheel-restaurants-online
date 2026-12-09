@@ -1417,7 +1417,22 @@ async function saveQuickCustomer() {
 // POS dialogs go through posAlert/posConfirm (js/pos-dialog.js): the browser's
 // native popup shows the site address and OK/Cancel, which reads like a system
 // warning on a till PC. posText picks the UI language for short inline labels.
-const posText = (en, ar) => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? ar : en);
+/* The page language as the till actually shows it. Reading only pos_language made
+ * Arabic tills print English chrome whenever the language came from anywhere else
+ * (the page attributes, the tenant setting hydrated after login). */
+function posIsArabic() {
+  try {
+    const dir = (document.body && document.body.dir) || document.documentElement.dir;
+    const lang = (document.documentElement.lang || '').toLowerCase();
+    if (dir === 'rtl' || lang.indexOf('ar') === 0) return true;
+    if (localStorage.getItem('pos_language') === 'ar') return true;
+    if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
+    if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
+    if (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('pos_language') === 'ar') return true;
+  } catch (e) {}
+  return false;
+}
+const posText = (en, ar) => (posIsArabic() ? (ar === undefined || ar === null || ar === '' ? en : ar) : en);
 
 function posBranchId() {
   return localStorage.getItem('activeBranchId') || null;
@@ -4132,7 +4147,13 @@ async function ensureDeliveryTicket(sale) {
     customer: sale.customer ? {
       name: sale.customer.name || '',
       mobile: sale.customer.mobile || '',
-      address: sale.customer.address || ''
+      // The pre-bill can be printed before an address is picked on the map, so fall
+      // back to the address saved on the customer: a card with no address is useless
+      // to the driver.
+      address: sale.customer.address
+        || (currentCustomer && (currentCustomer.address
+            || (Array.isArray(currentCustomer.addresses) && (currentCustomer.addresses[0] && (currentCustomer.addresses[0].address || currentCustomer.addresses[0].label)))))
+        || ''
     } : {},
     items: (sale.items || []).map(i => ({
       name: i.name || '',

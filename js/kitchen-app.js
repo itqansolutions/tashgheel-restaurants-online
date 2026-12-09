@@ -207,5 +207,5 @@ function humanAge(minutes){
 
 async function fetchKitchenDisplayOrders(){
  const [sales,drafts]=await Promise.all([window.apiFetch('/kitchen/orders?drafts=1&hours=12'),window.apiFetch('/kitchen-drafts?kitchen=1&hours=12')]);
- return [...sales,...drafts.filter(d=>d.kitchenStatus!=='ready').map(d=>({...d,id:'DRAFT:'+d.id,receiptNo:'KOT-'+d.id.slice(-8),date:d.sentAt,cashier:d.openedBy,isKitchenDraft:true}))];
+ return [...sales,...drafts.filter(d=>d.kitchenStatus!=='ready').map(d=>({...d,id:'DRAFT:'+d.id,receiptNo:d.orderNo||('KOT-'+d.id.slice(-8)),date:d.sentAt,cashier:d.openedBy,isKitchenDraft:true}))];
 }

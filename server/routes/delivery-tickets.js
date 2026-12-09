@@ -4,6 +4,11 @@ const prisma = require('../prisma');
 
 const router = express.Router();
 const PREFIX = 'delivery_ticket_v1:';
+/* An open ticket is a delivery that has been pre-billed and not yet invoiced. One
+ * that is still open a day later is an abandoned pre-bill, not a delivery in flight:
+ * it used to sit on the board as an active order with nothing to dispatch, aged
+ * 24h and flagged متأخر. The board only shows the current window. */
+const OPEN_WINDOW_HOURS = 12;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function fail(message, status = 400) { throw Object.assign(new Error(message), { status }); }
@@ -39,10 +44,15 @@ async function save(req, ticket) {
 router.get('/', async (req, res) => {
   try {
     const docs = await prisma.data.findMany({ where: { tenantId: req.tenantId, key: { startsWith: PREFIX } } });
+    const since = Date.now() - OPEN_WINDOW_HOURS * 3600 * 1000;
     const tickets = docs.map(parse)
       .filter(t => t && t.branchId === req.branchId && t.status === 'open')
+      .filter(t => {
+        const opened = Date.parse(t.preBillAt || t.createdAt || '');
+        return !Number.isFinite(opened) || opened >= since;
+      })
       .sort((a, b) => String(a.preBillAt).localeCompare(String(b.preBillAt)));
-    res.json({ success: true, tickets, serverTime: new Date().toISOString() });
+    res.json({ success: true, tickets, serverTime: new Date().toISOString(), windowHours: OPEN_WINDOW_HOURS });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 

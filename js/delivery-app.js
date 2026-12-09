@@ -8,6 +8,7 @@
   const lang = () => (localStorage.getItem('pos_language') || 'en');
   const L = (en, ar) => (lang() === 'ar' ? ar : en);
   const UNASSIGNED = () => L('Unassigned', 'غير معيّن');
+  const CUR = () => L('EGP', 'ج.م');
 
   const now = () => Date.now() + state.serverOffsetMs;
 
@@ -66,7 +67,7 @@
     if (summaryEl) {
       const totalValue = state.tickets.reduce((s, t) => s + (Number(t.total) || 0), 0);
       summaryEl.textContent = L(
-        `${state.tickets.length} active order(s) · ${money(totalValue)} EGP`,
+        `${state.tickets.length} active order(s) · ${money(totalValue)} ${CUR()}`,
         `${state.tickets.length} طلب نشط · ${money(totalValue)} ج.م`
       );
     }
@@ -90,7 +91,7 @@
               <h3 class="truncate text-base font-bold text-white">${escapeHtml(g.driver)}</h3>
             </div>
             <p class="mt-1 text-xs text-slate-400">
-              ${L(`${g.tickets.length} order(s)`, `${g.tickets.length} طلب`)} · ${money(total)} EGP
+              ${L(`${g.tickets.length} order(s)`, `${g.tickets.length} طلب`)} · ${money(total)} ${CUR()}
             </p>
           </div>
           <button onclick="DeliveryBoard.openDriver(${gi})"
@@ -115,7 +116,7 @@
                 </div>
               </div>
               <div class="mt-2 flex items-center justify-between gap-2">
-                <span class="text-xs text-slate-400">${money(t.total)} EGP</span>
+                <span class="text-xs text-slate-400">${money(t.total)} ${CUR()}</span>
                 <div class="flex gap-2">
                   <a href="pos.html?ticket=${encodeURIComponent(t.id)}"
                      class="rounded-lg border border-slate-600 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700">
@@ -198,7 +199,7 @@
         <ul class="mt-3 text-xs">${items}</ul>
         <div class="mt-2 flex items-center justify-between text-sm">
           <span class="text-slate-400">${L('Total', 'الإجمالي')}</span>
-          <span class="font-bold text-white">${money(t.total)} EGP</span>
+          <span class="font-bold text-white">${money(t.total)} ${CUR()}</span>
         </div>
         ${t.note ? `<p class="mt-2 rounded bg-slate-900/60 p-2 text-xs text-slate-300">${escapeHtml(t.note)}</p>` : ''}
         <p class="mt-2 text-[11px] text-slate-500">${L('Pre-bill printed', 'طُبعت الفاتورة المبدئية')} ${new Date(t.preBillAt).toLocaleString(lang() === 'ar' ? 'ar-EG' : 'en-US')}</p>
