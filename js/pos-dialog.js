@@ -32,6 +32,9 @@
       if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
       if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
       if (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('pos_language') === 'ar') return true;
+      // A till with no stored language is an Arabic shop's till: Arabic is the safe
+      // default, English chrome around an Arabic message is what confused a cashier.
+      if (!localStorage.getItem('pos_language')) return true;
     } catch (e) {}
     return false;
   };

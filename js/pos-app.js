@@ -2825,7 +2825,7 @@ function openTaxModal() {
        <label class="flex items-center gap-2 cursor-pointer select-none">
           <input type="checkbox" class="w-4 h-4 text-blue-600 rounded" 
              onchange="toggleTax('${taxId}', this.checked)" ${isApplied ? 'checked' : ''}>
-          <span class="text-sm font-bold text-slate-700">${tax.name} (${tax.percentage}%)</span>
+          <span class="text-sm font-bold text-slate-700">${window.taxDisplayName ? window.taxDisplayName(tax.name, posIsArabic() ? 'ar' : 'en') : tax.name} (${tax.percentage}%)</span>
        </label>
     `;
     list.appendChild(div);
@@ -2900,7 +2900,7 @@ function updateCartSummary() {
     if (taxListEl) {
       const row = document.createElement('div');
       row.className = "flex justify-between text-[11px] font-medium text-slate-500";
-      row.innerHTML = `<span>${tax.name} (${tax.percentage}%)</span><span>${amount.toFixed(2)}</span>`;
+      row.innerHTML = `<span>${window.taxDisplayName ? window.taxDisplayName(tax.name, posIsArabic() ? 'ar' : 'en') : tax.name} (${tax.percentage}%)</span><span>${amount.toFixed(2)}</span>`;
       taxListEl.appendChild(row);
     }
   });
@@ -3542,7 +3542,8 @@ window.printStoredReceipt = function (receiptId, printOpts) {
       // Only print a rate the sale actually carries; a missing/zero rate must not read as "0%".
       const pct = Number(tax.percentage);
       const rate = window.ReceiptRate ? window.ReceiptRate(pct, lang) : (pct > 0 ? ` (${pct}%)` : '');
-      const label = (tax.name || R('tax_label', { ar: 'الضريبة', en: 'Tax' })) + rate;
+      const shown = window.taxDisplayName ? window.taxDisplayName(tax.name, lang) : tax.name;
+      const label = (shown || R('tax_label', { ar: 'الضريبة', en: 'Tax' })) + rate;
       return `<p><span>${label}:</span> <span>${Number(tax.amount || 0).toFixed(2)}</span></p>`;
     }).join('');
   } else if (receipt.tax > 0) {

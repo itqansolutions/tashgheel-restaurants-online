@@ -288,6 +288,29 @@ function readShopSettings() {
     return null;
 }
 
+/* A tax row's name is tenant data and shops type it in English ("dine in service"),
+ * so an Arabic till showed English in the middle of the cart. The well-known service
+ * taxes get their Arabic name here; anything the shop named itself stays as typed. */
+window.taxDisplayName = function (name, lang) {
+    var raw = String(name == null ? '' : name).trim();
+    if ((lang || 'en') !== 'ar') return raw;
+    var key = raw.toLowerCase().replace(/\s+/g, ' ');
+    var known = {
+        'dine in service': 'خدمة الصالة',
+        'dine-in service': 'خدمة الصالة',
+        'service': 'خدمة',
+        'service charge': 'خدمة',
+        'vat': 'ضريبة القيمة المضافة',
+        'tax': 'ضريبة',
+        'sales tax': 'ضريبة المبيعات',
+        'delivery': 'توصيل',
+        'delivery fee': 'رسوم توصيل',
+        'takeaway': 'تيك أواي',
+        'take away': 'تيك أواي'
+    };
+    return known[key] || raw;
+};
+
 window.applyNavFeatureFlags = function () {
     const settings = readShopSettings();
     if (!settings) return false; // nothing known yet, leave the menu alone

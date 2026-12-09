@@ -330,7 +330,8 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         dineInTaxes.forEach(t => {
             const amt = subtotal * (parseFloat(t.percentage || 0) / 100);
             taxTotal += amt;
-            taxNames.push(`${t.name} (${t.percentage}%)`);
+            const shownName = window.taxDisplayName ? window.taxDisplayName(t.name, localStorage.getItem('pos_language') === 'ar' ? 'ar' : 'en') : t.name;
+            taxNames.push(`${shownName} (${t.percentage}%)`);
         });
         const grandTotal = subtotal + taxTotal;
 
