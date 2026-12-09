@@ -3019,21 +3019,6 @@ async function processSale(method) {
   try {
     if(await draftPaymentGate())return;
     if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method);
-    /* Nothing went to the kitchen yet: send it and close it in the same action, so
-     * the kitchen gets its ticket and the bill is paid without a second press. */
-    if (cart.length && typeof window.sendUnsentBeforeClose === 'function' && (!window.kitchenSendPossible || window.kitchenSendPossible())) {
-      const sent = await window.sendUnsentBeforeClose();
-      if (!sent) {
-        // A failed send must not become a locked till: the cashier decides.
-        const anyway = await posConfirm(
-          'The kitchen did not confirm this order, so no kitchen ticket was printed.\nClose the bill anyway?',
-          'المطبخ ما أكدش الطلب ده، فمفيش تيكيت مطبخ اتعمل.\nأقفل الفاتورة برضه؟',
-          { titleAr: 'المطبخ ما أكدش', titleEn: 'Kitchen did not confirm', okAr: 'اقفل', okEn: 'Close', cancelAr: 'رجوع', cancelEn: 'Back' });
-        if (!anyway) return;
-        return await completeSale(method);
-      }
-      if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method);
-    }
     return await completeSale(method);
   }
   finally { window.saleInProgress = false; }
@@ -3044,6 +3029,21 @@ async function completeSale(method) {
   if (cart.length === 0) return;
 
   if (!hasOpenShift()) { window.requireOpenShift(); return; }
+
+  /* Every path that saves a sale passes here, so this is where an unsent bill goes to
+   * the kitchen first. The old check sat in processSale behind an "is the app online"
+   * flag, and a till whose flag was stale closed the bill without sending anything. */
+  if (cart.length && typeof window.sendUnsentBeforeClose === 'function') {
+    const sent = await window.sendUnsentBeforeClose();
+    if (sent && currentKitchenDraft) return await closeOrdinaryKitchenDraft(method);
+    if (!sent) {
+      const anyway = await posConfirm(
+        'The kitchen did not confirm this order, so no kitchen ticket was printed.\nClose the bill anyway?',
+        'المطبخ ما أكدش الطلب ده، فمفيش تيكيت مطبخ اتعمل.\nأقفل الفاتورة برضه؟',
+        { titleAr: 'المطبخ ما أكدش', titleEn: 'Kitchen did not confirm', okAr: 'اقفل', okEn: 'Close', cancelAr: 'رجوع', cancelEn: 'Back' });
+      if (!anyway) return;
+    }
+  }
 
   // Validate Stock before proceeding
   const stockShortages = validateIngredientStock();

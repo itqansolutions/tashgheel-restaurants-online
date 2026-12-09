@@ -242,8 +242,8 @@ async function printDraftTicket(draft,items,addition,batchNo){
   if(why)posAlert(why);
  }catch(e){console.error('Kitchen ticket print failed',e);}
 }
-async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepCart);
- if(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true'){posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');return false;}
+async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepCart);const force=!!(opts&&opts.force);
+ if(!force&&(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')){posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');return false;}
  if(currentDineInOrder){
   try{
    const orderId=currentDineInOrder.id||currentDineInOrder._id;
@@ -297,7 +297,10 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
 }
 /* The close path: send the bill's contents (printing the ticket) and keep the cart so
  * the same press closes it. */
-window.sendUnsentBeforeClose=function(){return sendOrdinaryKitchenDraft({keepCart:true});};
+/* The close path forces the attempt: a stale offline flag must never be the reason a
+ * bill closes without the kitchen receiving it. If the server really is unreachable
+ * the attempt fails and the cashier is asked before anything is saved. */
+window.sendUnsentBeforeClose=function(){return sendOrdinaryKitchenDraft({keepCart:true,force:true});};
 /* A kitchen ticket needs the server. Offline the bill still has to close: there is no
  * kitchen to send to, and refusing the close would trap the cashier. */
 window.kitchenSendPossible=function(){return !!(window.electronAPI&&window.electronAPI.isWebAdapter)&&localStorage.getItem('pos_is_offline')!=='true';};

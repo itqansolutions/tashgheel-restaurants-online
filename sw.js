@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v58-stock-tracking';
+const CACHE_NAME = 'tashgheel-cache-v59-close-sends';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
