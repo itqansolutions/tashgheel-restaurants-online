@@ -51,8 +51,20 @@ function Get-AgentProcess {
 }
 
 function Get-TrayProcess {
-  return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and ($_.CommandLine -like '*TashgheelPrintTray.ps1*') })
+  # Comma so an empty result stays an empty array instead of collapsing to $null.
+  return ,$procs
+}
+
+# The tray holds this mutex for as long as it lives, so opening it proves the
+# tray is running even when the command line cannot be read.
+function Test-TrayMutex {
+  try {
+    $m = [System.Threading.Mutex]::OpenExisting('Local\TashgheelPrintAgentTray')
+    $m.Dispose()
+    return $true
+  } catch { return $false }
 }
 
 function Stop-Everything {
@@ -69,10 +81,13 @@ function Invoke-Bat {
   # and INSTALL.bat leaves the tray and the agent running, so it would never return.
   # Wait for cmd.exe itself only, with a cap so a stuck install fails instead of hanging.
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c {0} {1}' -f $leaf, $Arguments) -WorkingDirectory $dir -PassThru -NoNewWindow
+  # Windows PowerShell only fills ExitCode once the process handle has been touched.
+  $null = $p.Handle
   if (-not $p.WaitForExit(180000)) {
     try { $p.Kill() } catch { }
     return 124
   }
+  $p.WaitForExit()
   return $p.ExitCode
 }
 
@@ -136,7 +151,14 @@ if ($h) { Check 'the installed build is the one built now' ($h.version -eq $Vers
 $agentProcs = Get-AgentProcess
 $trayProcs = Get-TrayProcess
 Check 'exactly one agent process runs' ($agentProcs.Count -eq 1) ('count ' + $agentProcs.Count)
-Check 'the tray is running' ($trayProcs.Count -eq 1) ('count ' + $trayProcs.Count)
+$trayMutex = Test-TrayMutex
+Check 'the tray is running' (($trayProcs.Count -eq 1) -or $trayMutex) ('count ' + $trayProcs.Count + ', mutex ' + $trayMutex)
+if (-not ($trayProcs.Count -eq 1) -or -not $trayMutex) {
+  Write-Host '--- tray diagnosis: processes with a Tashgheel command line ---'
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and ($_.CommandLine -like '*Tashgheel*') } |
+    Select-Object ProcessId, Name, CommandLine | Format-List | Out-String | Write-Host
+}
 
 $visible = @()
 foreach ($p in $agentProcs) { if (Test-VisibleWindow -ProcessId $p.Id) { $visible += ('agent ' + $p.Id) } }
@@ -186,7 +208,8 @@ $h2 = Wait-Health -Seconds 40
 Check 'the Startup shortcut alone brings it back' ([bool]$h2) ''
 if ($h2) { Check 'it comes back paired, with no code retyped' ($h2.paired -eq $true) ('paired ' + $h2.paired) }
 $trayProcs2 = Get-TrayProcess
-Check 'the tray comes back with it' ($trayProcs2.Count -eq 1) ('count ' + $trayProcs2.Count)
+$trayMutex2 = Test-TrayMutex
+Check 'the tray comes back with it' (($trayProcs2.Count -eq 1) -or $trayMutex2) ('count ' + $trayProcs2.Count + ', mutex ' + $trayMutex2)
 
 # --- 7. install twice ---------------------------------------------------
 $rc2 = Invoke-Bat -Bat (Join-Path $package 'INSTALL.bat') -Arguments '-Silent'
