@@ -214,9 +214,11 @@
          * and anything under 8mm stops scanning on a thermal head. */
         var mm = narrow ? 10 : 12;
         var hint = lang === 'ar' ? 'امسح الكود للمزيد' : 'Scan for more';
-        return '<div style="display:flex;align-items:center;justify-content:center;gap:5px;margin:4px 0 3mm;">' +
-            '<img src="' + FOOTER_QR + '" alt="" style="width:' + mm + 'mm;height:' + mm + 'mm;display:block;">' +
-            '<div dir="ltr" style="text-align:left;line-height:1.15;">' +
+        /* One centred group under the centred thank-you line: QR beside the brand and hint,
+         * which are centred under each other, so the space left over is equal on both sides. */
+        return '<div style="display:flex;align-items:center;justify-content:center;gap:2.5mm;margin:4px 0 3mm;">' +
+            '<img src="' + FOOTER_QR + '" alt="" style="width:' + mm + 'mm;height:' + mm + 'mm;display:block;flex:none;">' +
+            '<div dir="ltr" style="text-align:center;line-height:1.2;">' +
             '<div style="font-weight:bold;font-size:1.05em;">Tashgheel F&amp;B</div>' +
             '<div style="font-size:0.72em;color:#333;">' + hint + '</div>' +
             '</div></div>';
