@@ -2943,7 +2943,7 @@ window.printStoredReceipt = function (receiptId) {
   }
 
   /* Paper width (58mm / 80mm) — set in admin > Printing */
-  @page { size: ${ps.paperWidth}mm auto; margin: 0; }
+  @page { size: ${ps.paperWidth}mm 297mm; margin: 0; }
   html, body { margin: 0; padding: 0; }
   body { font-size: ${ps.baseFontPx}px; }
   .receipt-container { width: ${ps.contentWidthMm}mm; }

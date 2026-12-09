@@ -271,7 +271,7 @@ function generateKitchenTicketHtml(sale, ps) {
     <head>
         <title>Kitchen Ticket #${fbText(sale.receiptNo)}</title>
         <style>
-            @page { size: ${paperWidth}mm auto; margin: 0; }
+            @page { size: ${paperWidth}mm 297mm; margin: 0; }
             body { font-family: 'Courier New', monospace; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; }
             .header { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 10px; margin-bottom: 10px; }
             .title { font-size: 24px; font-weight: bold; display: block; }

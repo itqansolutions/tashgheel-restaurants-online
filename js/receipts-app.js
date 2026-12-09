@@ -612,7 +612,7 @@ window.printStoredReceipt = async function (receiptId) {
   #receiptPrintModal .receipt-actions { display: none !important; }
 }
 /* Paper width (58mm / 80mm) — set in admin > Printing */
-@page { size: ${ps.paperWidth}mm auto; margin: 0; }
+@page { size: ${ps.paperWidth}mm 297mm; margin: 0; }
 #receiptPrintModal .receipt-sheet { width: ${ps.contentWidthMm}mm; font-size: ${ps.baseFontPx}px; }
 #receiptPrintModal h2 { font-size: ${ps.headingFontPx}px; }
 #receiptPrintModal th, #receiptPrintModal td { font-size: ${ps.cellFontPx}px; }

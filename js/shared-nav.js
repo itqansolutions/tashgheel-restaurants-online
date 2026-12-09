@@ -580,7 +580,9 @@ window.groupItemsByStation = function (items, products, settings) {
 // @page rule so the browser print dialog stops defaulting to A4 on a roll printer.
 window.printPageCss = function (ps) {
     var p = ps || window.getPrintSettings();
-    return '@page { size: ' + p.paperWidth + 'mm auto; margin: 0; }';
+    // "auto" is not a valid second length in @page size, so the rule was dropped by
+    // every browser and the dialog fell back to A4. A roll is 297mm tall.
+    return '@page { size: ' + p.paperWidth + 'mm 297mm; margin: 0; }';
 };
 
 // Category of an order line, looked up from the local product list.
