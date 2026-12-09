@@ -69,7 +69,7 @@ jobs:
           if (-not $target) { $target = ($pl.printers | Where-Object { $_.name -match 'XPS|PDF' } | Select-Object -First 1).name }
           "target=$target"
           $html = '<html><head><style>@page{size:58mm 120mm;margin:0}body{width:58mm;font-family:Arial;font-size:10pt}</style></head><body><b>CI PRINT TEST</b><br>58mm receipt<br>silent print via the agent</body></html>'
-          $body = @{ printer = $target; html = $html; title = 'ci-print' } | ConvertTo-Json
+          $body = @{ printer = $target; html = $html; title = 'ci-print'; drawer = $true } | ConvertTo-Json
           $r = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/print' -Headers $A -ContentType 'application/json' -Body $body -TimeoutSec 120
           $r | ConvertTo-Json -Depth 5 | Tee-Object print-result.json
           $d = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/drawer' -Headers $A -ContentType 'application/json' -Body (@{ printer = $target } | ConvertTo-Json) -TimeoutSec 60

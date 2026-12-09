@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const net = require('net');
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -441,8 +441,18 @@ async function handle(req, res) {
     const { pdfPath } = await renderPdf(html, body.title);
     const result = await sendToPrinter(match.name, pdfPath);
     try { fs.unlinkSync(pdfPath); } catch { /* keep going */ }
+    let drawer = null;
+    if (body.drawer === true) {
+      try {
+        drawer = await escposWindowsRaw(match.name, escposDoc({ lines: [], cut: false, drawer: true, drawerPin: body.drawerPin }));
+        log(`drawer pulse after the receipt to "${match.name}"`);
+      } catch (err) {
+        drawer = { error: err.message };
+        log(`drawer pulse failed on "${match.name}": ${err.message}`);
+      }
+    }
     log(`printed "${body.title || 'ticket'}" to "${match.name}" in ${Date.now() - started}ms`);
-    return json(res, 200, { printed: true, printer: match.name, ms: Date.now() - started, ...result }, origin);
+    return json(res, 200, { printed: true, printer: match.name, ms: Date.now() - started, ...result, drawer }, origin);
   }
 
   if (req.method === 'POST' && url.pathname === '/drawer') {
