@@ -1372,6 +1372,21 @@ function resetCartAfterHold() {
   clearSelectedCustomer(); // also redraws the cart
 }
 
+// A held order has no invoice number yet: the receipt number is only assigned
+// when the bill is closed. Give every parked order its own hold number so the
+// cashier can call it out, and never touch the receipt counter here.
+function nextHeldOrderNo() {
+  const today = new Date().toISOString().slice(0, 10);
+  let state = { date: today, n: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('heldOrderCounter') || 'null');
+    if (saved && saved.date === today && Number.isFinite(Number(saved.n))) state = { date: today, n: Number(saved.n) };
+  } catch (e) { /* fall back to a fresh counter */ }
+  state.n += 1;
+  localStorage.setItem('heldOrderCounter', JSON.stringify(state));
+  return String(state.n).padStart(3, '0');
+}
+
 function holdTransaction() {
   if (currentKitchenDraft) {
     return posAlert(
@@ -1401,6 +1416,7 @@ function holdTransaction() {
 
   const pendingOrder = {
     id: Date.now(),
+    holdNo: nextHeldOrderNo(),
     date: new Date().toISOString(),
     branchId: posBranchId(),
     cart: [...cart],
@@ -1439,9 +1455,15 @@ function updatePendingCount() {
 
 function openPendingOrders() {
   const pending = readHeldOrders();
-  const visible = pending
+  let visible = pending
     .map((order, index) => ({ order, index }))
     .filter(entry => heldOrderIsVisible(entry.order));
+
+  // Held orders parked before hold numbers existed get one on first sight.
+  if (visible.some(entry => !entry.order.holdNo)) {
+    visible.forEach(entry => { if (!entry.order.holdNo) entry.order.holdNo = nextHeldOrderNo(); });
+    localStorage.setItem('pendingOrders', JSON.stringify(pending));
+  }
 
   if (visible.length === 0) {
     return posAlert(
@@ -1452,7 +1474,10 @@ function openPendingOrders() {
   }
 
   const title = document.getElementById('pendingOrdersTitle');
-  if (title) title.textContent = posText('Held Orders', 'الطلبات المعلقة');
+  if (title) {
+    title.textContent = posText('Held Orders', 'الطلبات المعلقة');
+    title.title = posText('The number on each row is the hold number. The bill number is issued when the order is closed.', 'الرقم اللي جنب كل طلب هو رقم التعليق. رقم الفاتورة بيتصدر لما تقفل الطلب.');
+  }
 
   const closeBtn = document.getElementById('pendingOrdersCloseBtn');
   if (closeBtn) {
@@ -1474,7 +1499,7 @@ function openPendingOrders() {
 
     const lineTotal = (order.cart || []).reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
     const orderTotal = Number.isFinite(Number(order.total)) && Number(order.total) > 0 ? Number(order.total) : lineTotal;
-    let info = `${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
+    let info = `#${order.holdNo} • ${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
     if (order.customer && order.customer.name) info += ` • ${order.customer.name}`;
     if (order.note) info += ` • ${order.note}`;
 
