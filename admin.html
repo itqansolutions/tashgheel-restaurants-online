@@ -208,6 +208,14 @@
                     placeholder="e.g. Thank you for your visit!">
                 </div>
                 <div>
+                  <label class="block text-xs font-bold text-slate-500 uppercase mb-1" for="order-number-label"
+                    data-i18n-key="order_number_label">Order Number Label</label>
+                  <input type="text" id="order-number-label" maxlength="28"
+                    class="w-full p-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                    placeholder="e.g. Order No / طلب رقم">
+                  <p class="text-[11px] text-slate-400 mt-1" data-i18n-key="order_number_label_hint">Prints on the receipt and the kitchen ticket. Leave empty for the default.</p>
+                </div>
+                <div>
                   <label class="block text-xs font-bold text-slate-500 uppercase mb-1" for="dead-stock-days"
                     data-i18n-key="dead_stock_days">Dead Stock Threshold (Days)</label>
                   <input type="number" id="dead-stock-days"

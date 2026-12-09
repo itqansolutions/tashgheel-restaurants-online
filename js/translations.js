@@ -553,6 +553,8 @@ const translations = {
     no_folder_selected: { en: "No folder selected", ar: "لم يتم اختيار مجلد" },
     select_backup_file: { en: "Select Backup File", ar: "اختر ملف النسخة الاحتياطية" },
     tax_all_types: { en: "All Types", ar: "كل الأنواع" },
+    order_number_label: { en: "Order Number Label", ar: "مسمى رقم الطلب" },
+    order_number_label_hint: { en: "Prints on the receipt and the kitchen ticket. Leave empty for the default.", ar: "يطبع على الفاتورة وتيكيت المطبخ. اتركه فارغاً للمسمى الافتراضي." },
 };
 
 function setLanguage(lang) {

@@ -712,6 +712,39 @@ window.printMenuForKitchen = function () {
     try { return JSON.parse(localStorage.getItem('spare_parts') || localStorage.getItem('products') || '[]'); } catch (e) { return []; }
 };
 
+// ─── Paper language ───────────────────────────────────────
+// The kitchen ticket and the customer receipt follow the language chosen in
+// the app (localStorage pos_language). Fixed wording is translated here;
+// product names and comments always print exactly as the operator typed them.
+window.printPaperLang = function () {
+    try { return (localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar' : 'en'; } catch (e) { return 'en'; }
+};
+
+/* The tenant's own label for the order number (Admin > Shop Settings), stored
+ * per tenant in shop_settings. Empty means the app's default label in the
+ * current language. */
+window.orderNumberLabel = function (lang) {
+    var L = lang || window.printPaperLang();
+    var custom = '';
+    try { custom = String(localStorage.getItem('orderNumberLabel') || '').trim(); } catch (e) { custom = ''; }
+    if (custom) return custom;
+    var entry = window.translations && window.translations.receipt_no;
+    var def = entry && entry[L] ? String(entry[L]) : (L === 'ar' ? 'رقم الإيصال' : 'Receipt No');
+    return def.replace(/[:\uFF1A]\s*$/, '').trim();
+};
+
+/* Arabic has to render on the paper of a PC that may have no Arabic font
+ * installed, and the print program renders from a local file with headless
+ * Chrome, so the font is embedded in the HTML itself (js/print-font-ar.js). */
+window.printFontFaceCss = function () {
+    var data = window.PRINT_AR_FONT;
+    if (!data) return '';
+    return "@font-face{font-family:'TashgheelArabic';src:url(" + data + ") format('woff2');font-weight:400 700;font-style:normal;font-display:block;}";
+};
+window.printArabicFontFamily = function () {
+    return (window.PRINT_AR_FONT ? "'TashgheelArabic', " : '') + "'Segoe UI', Tahoma, Arial, sans-serif";
+};
+
 // A kitchen ticket carries what the line cook needs and nothing else: the order
 // number, the station, the time, the items and their comments. No system
 // wording, no server id, no batch chatter.
@@ -720,6 +753,11 @@ window.buildKitchenTicketHtml = function (sale, ps) {
     var paperWidth = pset.paperWidth || 80;
     var contentWidth = pset.contentWidthMm || (paperWidth === 58 ? 48 : 72);
     var small = paperWidth === 58;
+    var lang = window.printPaperLang ? window.printPaperLang() : 'en';
+    var ar = lang === 'ar';
+    var L = ar
+        ? { kitchen: 'مطبخ', additions: 'إضافات', table: 'طاولة' }
+        : { kitchen: 'KITCHEN', additions: 'ADDITIONS', table: 'Table' };
     var esc = function (v) {
         return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -739,24 +777,33 @@ window.buildKitchenTicketHtml = function (sale, ps) {
         return out.join(', ');
     };
     var date = sale.date ? new Date(sale.date) : new Date();
+    // 24-hour clock, Latin digits in both languages: the floor reads the time at
+    // a glance and Arabic-Indic digits at 11px on thermal paper are harder to tell apart.
     var time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
     var orderNo = String(sale.receiptNo || sale.id || '');
-    var kind = sale._addition === true ? 'ADDITIONS' : 'KITCHEN';
+    var kind = sale._addition === true ? L.additions : L.kitchen;
     var orderNote = cleanNote(sale.note);
+    var orderLabel = window.orderNumberLabel ? window.orderNumberLabel(lang) : '';
+    var fontFace = (ar && window.printFontFaceCss) ? window.printFontFaceCss() : '';
+    var fontFamily = (ar && window.printArabicFontFamily) ? window.printArabicFontFamily() : "'Courier New', monospace";
 
     return `
-    <html>
+    <html dir="${ar ? 'rtl' : 'ltr'}" lang="${lang}">
     <head>
         <title>${esc(orderNo)}</title>
         <style>
+            ${fontFace}
             @page { size: ${paperWidth}mm 297mm; margin: 0; }
-            body { font-family: 'Courier New', monospace; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; }
+            body { font-family: ${fontFamily}; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; text-align: ${ar ? 'right' : 'left'}; }
             .top { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 6px; margin-bottom: 8px; }
-            .kind { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: 2px; }
-            .order { font-size: ${small ? 22 : 28}px; font-weight: bold; margin-top: 2px; }
+            /* letter-spacing breaks the joins between Arabic letters, so it only applies in English */
+            .kind { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: ${ar ? '0' : '2px'}; }
+            .olabel { font-size: ${small ? 10 : 12}px; font-weight: bold; margin-top: 3px; word-break: break-word; overflow-wrap: anywhere; }
+            .order { font-size: ${small ? 22 : 28}px; font-weight: bold; direction: ltr; unicode-bidi: isolate; }
             .where { font-size: ${small ? 11 : 13}px; margin-top: 2px; }
             .item { display: flex; align-items: flex-start; margin-bottom: 8px; }
-            .qty { font-size: ${small ? 16 : 20}px; font-weight: bold; width: ${small ? 30 : 40}px; }
+            .qty { font-size: ${small ? 16 : 20}px; font-weight: bold; width: ${small ? 30 : 40}px; flex: none; }
+            .details { flex: 1; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
             .name { font-size: ${small ? 14 : 18}px; font-weight: bold; }
             .item-note { font-size: ${small ? 12 : 15}px; font-weight: bold; display: block; margin-top: 2px; }
             .addons { font-size: ${small ? 10 : 12}px; margin-top: 2px; }
@@ -767,9 +814,10 @@ window.buildKitchenTicketHtml = function (sale, ps) {
     <body>
         <div class="top">
             <div class="kind">${kind}</div>
+            ${orderLabel ? `<div class="olabel">${esc(orderLabel)}</div>` : ''}
             <div class="order">${esc(orderNo)}</div>
             ${pset.station ? `<div class="where">${esc(pset.station)}</div>` : ''}
-            ${sale.tableName ? `<div class="where">Table ${esc(sale.tableName)}</div>` : ''}
+            ${sale.tableName ? `<div class="where">${L.table} ${esc(sale.tableName)}</div>` : ''}
             <div class="where">${time}</div>
         </div>
 

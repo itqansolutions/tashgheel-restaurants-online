@@ -468,6 +468,9 @@ window.printStoredReceipt = async function (receiptId) {
         : (localStorage.getItem('footerMessage') || '');
 
     const lang = localStorage.getItem('pos_language') || 'en';
+    const arFontCss = (lang === 'ar' && window.printFontFaceCss) ? window.printFontFaceCss() : '';
+    const bodyFont = (lang === 'ar' && window.printArabicFontFamily) ? window.printArabicFontFamily() : 'Arial, sans-serif';
+    const orderNoLabel = window.orderNumberLabel ? window.orderNumberLabel(lang) : (t('receipt_no', 'رقم الإيصال') || 'Receipt No');
 
     const paymentMap = {
         cash: t('cash', 'نقدي'),
@@ -593,7 +596,8 @@ window.printStoredReceipt = async function (receiptId) {
   width: 72mm; max-width: 100%;
   margin: 0; padding: 12px 8px;
   background: #fff; color: #000;
-  font-family: Arial, sans-serif;
+  ${arFontCss}
+  font-family: ${bodyFont};
   font-size: 11.5px; font-weight: bold; line-height: 1.5;
   box-shadow: 0 8px 30px rgba(0,0,0,0.35);
   box-sizing: border-box; height: fit-content;
@@ -661,7 +665,7 @@ window.printStoredReceipt = async function (receiptId) {
     <h2 class="center">${shopName}</h2>
     <p class="center">${shopAddress}</p>
     <hr/>
-    <p>${t('receipt_no', 'رقم الإيصال') || 'Receipt No'}: <span dir="ltr">#${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</span></p>
+    <p>${orderNoLabel}: <span dir="ltr">#${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</span></p>
     ${receipt.cashier ? `<p>${t('cashier', 'الكاشير') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
     ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
 

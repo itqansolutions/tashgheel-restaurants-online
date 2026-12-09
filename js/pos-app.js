@@ -2961,6 +2961,10 @@ window.printStoredReceipt = function (receiptId, printOpts) {
 
   const lang = localStorage.getItem('pos_language') || 'en';
   // const t = ... using global t
+  // Arabic on the paper: the embedded font, and the tenant's own order-number label.
+  const arFontCss = (lang === 'ar' && window.printFontFaceCss) ? window.printFontFaceCss() : '';
+  const bodyFont = (lang === 'ar' && window.printArabicFontFamily) ? window.printArabicFontFamily() : 'Arial, sans-serif';
+  const orderNoLabel = window.orderNumberLabel ? window.orderNumberLabel(lang) : (t('receipt_no') || 'Receipt No');
 
   const paymentMap = {
     cash: t('cash'),
@@ -3075,8 +3079,9 @@ window.printStoredReceipt = function (receiptId, printOpts) {
 <head>
   <title>${t('receipt') || 'Receipt'}</title>
 <style>
+  ${arFontCss}
   body {
-    font-family: Arial, sans-serif;
+    font-family: ${bodyFont};
     font-size: 11.5px;
     font-weight: bold;
     line-height: 1.5;
@@ -3171,7 +3176,7 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     <h2 class="center">${shopName}</h2>
     <p class="center">${shopAddress}</p>
     <hr/>
-    <p>${t('receipt_no') || 'Receipt No'}: <span dir="ltr">#${receipt.receiptNo || receipt.id}</span></p>
+    <p>${orderNoLabel}: <span dir="ltr">#${receipt.receiptNo || receipt.id}</span></p>
     ${receipt.cashier ? `<p>${t('cashier') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
     ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
     

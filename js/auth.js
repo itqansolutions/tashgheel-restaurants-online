@@ -308,6 +308,9 @@ async function initializeDataSystem() {
             if (shopSettings.shopName) localStorage.setItem('shopName', shopSettings.shopName);
             if (shopSettings.shopAddress) localStorage.setItem('shopAddress', shopSettings.shopAddress);
             if (shopSettings.footerMessage) localStorage.setItem('footerMessage', shopSettings.footerMessage);
+            // The tenant's own order-number label follows the account, not the browser.
+            if (shopSettings.orderNumberLabel) localStorage.setItem('orderNumberLabel', shopSettings.orderNumberLabel);
+            else localStorage.removeItem('orderNumberLabel');
             if (shopSettings.shopLogo) localStorage.setItem('shopLogo', shopSettings.shopLogo);
         }
 

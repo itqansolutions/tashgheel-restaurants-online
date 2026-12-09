@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const logoPlaceholder = document.getElementById('logo-placeholder');
   const shopForm = document.getElementById('shop-settings-form');
   const footerMessageInput = document.getElementById('footer-message');
+  const orderNumberLabelInput = document.getElementById('order-number-label');
   const deadStockDaysInput = document.getElementById('dead-stock-days');
 
   let uploadedLogoBase64 = '';
@@ -31,6 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedAddress = localStorage.getItem('shopAddress');
     const savedLogo = localStorage.getItem('shopLogo');
     const savedFooter = localStorage.getItem('footerMessage');
+    const savedOrderLabel = localStorage.getItem('orderNumberLabel');
     const s = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
     const savedDeadStock = s.deadStockDays || '';
 
@@ -43,6 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
       uploadedLogoBase64 = savedLogo;
     }
     if (savedFooter && footerMessageInput) footerMessageInput.value = savedFooter;
+    if (orderNumberLabelInput) orderNumberLabelInput.value = savedOrderLabel || '';
     if (deadStockDaysInput) deadStockDaysInput.value = savedDeadStock;
   }
 
@@ -80,6 +83,7 @@ document.addEventListener('DOMContentLoaded', () => {
       shopName: shopNameInput.value.trim(),
       shopAddress: shopAddressInput.value.trim(),
       footerMessage: footerMessageInput.value.trim(),
+      orderNumberLabel: (orderNumberLabelInput ? orderNumberLabelInput.value : '').trim(),
       deadStockDays: parseInt(deadStockDaysInput?.value) || 30,
       shopLogo: uploadedLogoBase64.startsWith('data:image') ? uploadedLogoBase64 : (existingSettings.shopLogo || '')
     };
@@ -93,6 +97,9 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem('shopName', settings.shopName);
     localStorage.setItem('shopAddress', settings.shopAddress);
     localStorage.setItem('footerMessage', settings.footerMessage);
+    // Empty means the app's default label, so an empty field clears the override.
+    if (settings.orderNumberLabel) localStorage.setItem('orderNumberLabel', settings.orderNumberLabel);
+    else localStorage.removeItem('orderNumberLabel');
     if (settings.shopLogo) {
       localStorage.setItem('shopLogo', settings.shopLogo);
     }
