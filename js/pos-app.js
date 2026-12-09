@@ -335,6 +335,10 @@ function posUiArabic() {
     if (dir === 'rtl') return true;
     if ((document.documentElement.lang || '').toLowerCase().indexOf('ar') === 0) return true;
     if (localStorage.getItem('pos_language') === 'ar') return true;
+    if (localStorage.getItem('tenant_language') === 'ar') return true;
+    if (document.body && document.body.classList && document.body.classList.contains('rtl')) return true;
+    try { const shop = window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('shop_settings'); if (shop && shop.language === 'ar') return true; } catch (e) {}
+    if (window.DataCache && window.DataCache['shop_settings'] && window.DataCache['shop_settings'].language === 'ar') return true;
     if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
     if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
   } catch (e) {}
@@ -1429,6 +1433,10 @@ function posIsArabic() {
     const lang = (document.documentElement.lang || '').toLowerCase();
     if (dir === 'rtl' || lang.indexOf('ar') === 0) return true;
     if (localStorage.getItem('pos_language') === 'ar') return true;
+    if (localStorage.getItem('tenant_language') === 'ar') return true;
+    if (document.body && document.body.classList && document.body.classList.contains('rtl')) return true;
+    try { const shop = window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('shop_settings'); if (shop && shop.language === 'ar') return true; } catch (e) {}
+    if (window.DataCache && window.DataCache['shop_settings'] && window.DataCache['shop_settings'].language === 'ar') return true;
     if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
     if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
     if (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('pos_language') === 'ar') return true;

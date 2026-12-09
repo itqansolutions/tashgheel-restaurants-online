@@ -185,6 +185,8 @@ const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', t
   {
     const drafts = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'kitchen-drafts.js'), 'utf8');
     check('the server can void a kitchen order', /router\.post\('\/:id\/void'/.test(drafts));
+    check('the server never refuses a draft because the display is off',
+      !/enableKitchen===false\)fail/.test(drafts) && !/kitchen is switched off for this tenant/.test(drafts));
     check('voiding writes an audit entry', /KITCHEN_DRAFT_VOID/.test(drafts));
     check('voiding never creates a sale', !/\/:id\/void'[\s\S]{0,1200}sale\.create/.test(drafts));
     const orders = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'orders.js'), 'utf8');

@@ -49,11 +49,9 @@ router.post('/',async(req,res)=>{try{
  // Immutable kitchen snapshot. No stock reservation or sale is created here.
  const hash=crypto.createHash('sha256').update(stable(body)).digest('hex');
  const draft=await prisma.$transaction(async tx=>{await lock(tx,req);
- // The tenant has no kitchen: refuse rather than leave a draft that would gate the
- // sale on a kitchen order nobody can ever complete.
- const settingsDoc=await tx.data.findUnique({where:{key_tenantId:{key:'shop_settings',tenantId:req.tenantId}}});
- const shopSettings=typeof settingsDoc?.value==='string'?JSON.parse(settingsDoc.value):settingsDoc?.value||{};
- if(shopSettings.enableKitchen===false)fail('The kitchen is switched off for this tenant, so no kitchen order is created.',409);
+ // Sending to the kitchen is never gated by enableKitchen: that switch only decides
+ // whether the kitchen display appears in the menu. A shop that prints kitchen tickets
+ // and never opens the screen is the normal case.
  const old=parse(await tx.data.findUnique({where:{key_tenantId:{key:key(body.id),tenantId:req.tenantId}}}));if(old){if(old.branchId!==req.branchId||old.requestHash!==hash)fail('Draft id already used');return old;}
  if(!['take_away','delivery'].includes(body.orderType))fail('Use existing dine-in order workflow for tables',400);
  if(!Array.isArray(body.items)||!body.items.length||body.items.length>100)fail('Invalid draft items',400);
