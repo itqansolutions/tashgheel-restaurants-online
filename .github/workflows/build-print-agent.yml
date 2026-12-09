@@ -2,7 +2,7 @@ name: build-print-agent
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -86,6 +86,7 @@ jobs:
         with:
           name: print-agent-build
           path: |
+            build/*.zip
             tools/print-agent/TashgheelPrintAgent.exe
             tools/print-agent/*.txt
             tools/print-agent/*.json
