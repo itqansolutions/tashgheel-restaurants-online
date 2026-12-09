@@ -98,6 +98,11 @@ app.use('/api/dine-in/kitchen', auth, branchScope, require('./routes/kitchen-ord
 
 app.use('/api/kitchen-drafts', auth, branchScope, require('./routes/kitchen-drafts'));
 app.use('/api/delivery', auth, roleGuard, branchScope, require('./routes/delivery-tickets')); // Delivery board (pre-bill to invoice close)
+// 🖼️ Menu images: anyone signed in can view, back-office roles only can upload.
+const media = require('./routes/media');
+app.use('/api/media', media.serve);
+app.use('/api/media', auth, roleGuard, media.upload);
+
 app.use('/api', auth, roleGuard, branchScope, apiRoutes);
 
 // Serve Static Files (Frontend)

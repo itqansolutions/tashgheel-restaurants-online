@@ -350,6 +350,8 @@ function openProductModal() {
   document.getElementById('product-id').value = '';
   document.getElementById('productModalTitle').textContent = t('add_product') || 'Add Product';
   document.getElementById('product-image').value = '';
+  renderProductImagePreview('');
+  productImageStatus('');
 
   // Set default Item Type to 'simple'
   setItemType('simple');
@@ -717,6 +719,132 @@ async function handleAddProduct(e) {
   showToast(localStorage.getItem('pos_language') === 'ar' ? '✅ تم حفظ الصنف!' : '✅ Menu Item Saved!');
 }
 
+// -- Menu image: paste a link or upload a file ------------------------------
+// Both paths end in the same place: the item's `image` string, which every
+// screen already renders (POS tiles, menu table, public store, aggregator feed).
+const MAX_IMAGE_FILE_BYTES = 12 * 1024 * 1024;
+const IMAGE_MAX_SIDE = 900;
+
+function productImageStatus(text, tone) {
+  const el = document.getElementById('product-image-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'text-xs ' + (tone === 'error' ? 'text-red-600' : tone === 'ok' ? 'text-green-600' : 'text-slate-500');
+}
+
+function renderProductImagePreview(url) {
+  const box = document.getElementById('product-image-preview');
+  const clear = document.getElementById('product-image-clear');
+  if (!box) return;
+  const value = String(url || '').trim();
+  box.innerHTML = '';
+  if (value) {
+    const img = document.createElement('img');
+    img.className = 'w-full h-full object-cover';
+    img.alt = '';
+    img.onerror = function () {
+      box.innerHTML = '<span class="material-symbols-outlined text-red-400">broken_image</span>';
+    };
+    img.src = value;
+    box.appendChild(img);
+  } else {
+    box.innerHTML = '<span class="material-symbols-outlined">image</span>';
+  }
+  if (clear) clear.classList.toggle('hidden', !value);
+}
+
+window.previewProductImage = function () {
+  const input = document.getElementById('product-image');
+  renderProductImagePreview(input ? input.value : '');
+};
+
+window.clearProductImage = function () {
+  const input = document.getElementById('product-image');
+  if (input) input.value = '';
+  const file = document.getElementById('product-image-file');
+  if (file) file.value = '';
+  renderProductImagePreview('');
+  productImageStatus('');
+};
+
+function loadImageElement(src) {
+  return new Promise(function (resolve, reject) {
+    const img = new Image();
+    img.onload = function () { resolve(img); };
+    img.onerror = function () { reject(new Error(M('That file is not a readable image', 'الملف ده مش صورة مقروءة'))); };
+    img.src = src;
+  });
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise(function (resolve, reject) {
+    const reader = new FileReader();
+    reader.onload = function () { resolve(String(reader.result || '')); };
+    reader.onerror = function () { reject(new Error(M('Could not read that file', 'مش قادر أقرا الملف'))); };
+    reader.readAsDataURL(file);
+  });
+}
+
+// Menu tiles are 176x250 at most, so 900px on the long side stays sharp on a
+// retina screen while keeping the stored file small.
+async function shrinkMenuImage(dataUrl) {
+  const img = await loadImageElement(dataUrl);
+  const sourceWidth = img.naturalWidth || img.width;
+  const sourceHeight = img.naturalHeight || img.height;
+  const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  const webp = canvas.toDataURL('image/webp', 0.85);
+  let out = webp.indexOf('data:image/webp') === 0 ? webp : canvas.toDataURL('image/jpeg', 0.85);
+  if (out.length > 900 * 1024) out = canvas.toDataURL('image/jpeg', 0.7);
+  return out;
+}
+
+window.uploadProductImage = async function (fileInput) {
+  const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    alert(M('Choose a JPG, PNG or WEBP image', 'اختار صورة JPG أو PNG أو WEBP'));
+    fileInput.value = '';
+    return;
+  }
+  if (file.size > MAX_IMAGE_FILE_BYTES) {
+    alert(M('That photo is too large. Use one under 12 MB.', 'الصورة كبيرة أوي. استخدم صورة أقل من ١٢ ميجا.'));
+    fileInput.value = '';
+    return;
+  }
+  const button = document.getElementById('product-image-upload-btn');
+  if (button) button.disabled = true;
+  productImageStatus(M('Uploading...', 'بيرفع...'));
+  try {
+    const shrunk = await shrinkMenuImage(await readFileAsDataUrl(file));
+    const result = await window.apiFetch('/media/product-image', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl: shrunk })
+    });
+    if (!result || !result.url) throw new Error((result && result.error) || M('Upload failed', 'الرفع فشل'));
+    const input = document.getElementById('product-image');
+    if (input) input.value = result.url;
+    renderProductImagePreview(result.url);
+    productImageStatus(M('Uploaded. Save the item to keep it.', 'اترفعت. احفظ الصنف عشان تتحفظ.'), 'ok');
+  } catch (err) {
+    productImageStatus('', 'error');
+    alert(M('Upload failed: ', 'الرفع فشل: ') + (err && err.message ? err.message : ''));
+    const input = document.getElementById('product-image');
+    renderProductImagePreview(input ? input.value : '');
+  } finally {
+    if (button) button.disabled = false;
+    fileInput.value = '';
+  }
+};
+
 window.editProduct = (id) => {
   const product = window.DB.getPart(id);
   if (!product) return;
@@ -731,6 +859,8 @@ window.editProduct = (id) => {
   document.getElementById("product-cost").value = product.cost || 0;
 
   document.getElementById("product-image").value = product.image || "";
+  renderProductImagePreview(product.image || "");
+  productImageStatus('');
   
   const vendorEl = document.getElementById("product-vendor");
   if (vendorEl) vendorEl.value = product.vendorId || "";

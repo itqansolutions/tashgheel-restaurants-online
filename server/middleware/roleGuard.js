@@ -54,6 +54,7 @@ module.exports = function roleGuard(req, res, next) {
     if (low) {
         if (/^\/api\/(taxes|expenses|delivery-zones|users|parties\/vendors)(\/|$)/.test(path)) return forbid(res);
         if (/^\/api\/(inventory\/(material|restock|set|adjust|transfer)|products\/save)(\/|$)/.test(path)) return forbid(res);
+        if (/^\/api\/media(\/|$)/.test(path)) return forbid(res); // counter roles do not upload menu photos
         if (/^\/api\/data\/(save|delete|remove-item)/.test(path)) {
             const key = req.body?.key || decodeURIComponent(path.split('/').pop() || '');
             if (PROTECTED_KEYS.test(String(key))) return forbid(res);
