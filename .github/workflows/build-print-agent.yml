@@ -93,6 +93,7 @@ jobs:
 
       - name: Package, test and publish the print agent
         shell: powershell
+        timeout-minutes: 12
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
