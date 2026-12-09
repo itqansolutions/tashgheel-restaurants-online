@@ -51,9 +51,9 @@ async function loadVendorSummary() {
     }
     tbody.innerHTML = rows.map(r => '<tr>' +
         '<td data-label="Vendor"><strong>' + vsEsc(r.vendor.name) + '</strong></td>' +
-        '<td class="purchase" data-label="Purchases">' + (r.failed ? '?' : '+' + r.purchases.toFixed(2)) + '</td>' +
-        '<td class="payment" data-label="Payments">' + (r.failed ? '?' : '-' + r.payments.toFixed(2)) + '</td>' +
-        '<td data-label="Balance"><strong>' + r.balance.toFixed(2) + '</strong>' +
+        '<td class="purchase" data-label="Purchases"><span dir="ltr">' + (r.failed ? '?' : '+' + r.purchases.toFixed(2)) + '</span></td>' +
+        '<td class="payment" data-label="Payments"><span dir="ltr">' + (r.failed ? '?' : '-' + r.payments.toFixed(2)) + '</span></td>' +
+        '<td data-label="Balance"><strong dir="ltr">' + r.balance.toFixed(2) + '</strong>' +
         (r.mismatch ? ' <span title="' + vsEsc(tr('Balance differs from purchases minus payments in the ledger (older entries).', 'الرصيد مختلف عن المشتريات ناقص المدفوعات في السجل (قيود قديمة).')) + '">⚠</span>' : '') + '</td>' +
         '<td><a class="btn btn-sm btn-info" href="vendors.html">📄 ' + tr('Details', 'التفاصيل') + '</a></td>' +
         '</tr>').join('');
