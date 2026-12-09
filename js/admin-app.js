@@ -906,17 +906,23 @@ document.addEventListener('DOMContentLoaded', () => {
       setAgentStatus(agentT('Print agent client did not load on this page.', 'عميل برنامج الطباعة لم يُحمَّل على الصفحة دي. أعد تحميل الصفحة.'), false);
       return;
     }
-    const notRunning = agentT('The print agent is not running on this computer. Printing will use the browser dialog.',
-      'برنامج الطباعة مش شغال على الكمبيوتر ده. دبل كليك على TashgheelPrintAgent.exe في فولدر النسخة (أو START-PRINT-AGENT.bat) وسيبه شغال، وبعدين اضغط "اكتشف الطابعات". لحد ما تشغله، الطباعة هتطلع نافذة الطباعة العادية.');
+    const notRunning = agentT('The print helper is not running on this computer. Press "Set up printing" and it will tell you what to open.',
+      'برنامج الطباعة مش شغال على الكمبيوتر ده. اضغط "ظبط الطباعة" وهقولك تعمل إيه.');
     window.PrintAgent.health().then(function (h) {
       if (!h || h.status !== 'ok') { setAgentStatus(notRunning, false); return; }
       if (!h.paired) {
-        setAgentStatus(agentT('The agent is running but this computer is not paired yet. Click "Pair this computer".',
-          'برنامج الطباعة شغال، بس الكمبيوتر ده لسه مش مربوط. اضغط "اربط هذا الكمبيوتر" واكتب الكود اللي ظهر في نافذة البرنامج.'), false);
+        setAgentStatus(agentT('One step left: press "Set up printing".',
+          'فاضل خطوة واحدة: اضغط "ظبط الطباعة".'), false);
         return;
       }
-      setAgentStatus(agentT('Connected to the print agent (version ' + h.version + '). Printing goes straight to the chosen printer.',
-        'متصل ببرنامج الطباعة (إصدار ' + h.version + '). الطباعة بتروح على طول للطابعة المختارة.'), true);
+      const map = window.PrintAgent.getMap();
+      if (!map.receipt) {
+        setAgentStatus(agentT('One step left: press "Set up printing".',
+          'فاضل خطوة واحدة: اضغط "ظبط الطباعة".'), false);
+        return;
+      }
+      setAgentStatus(agentT('Silent printing is working on this computer. Receipts go to ' + map.receipt + '.',
+        'الطباعة الصامتة شغالة على الكمبيوتر ده. الإيصالات بتروح على ' + map.receipt + '.'), true);
     }, function () { setAgentStatus(notRunning, false); });
   };
 
@@ -1082,13 +1088,129 @@ document.addEventListener('DOMContentLoaded', () => {
   window.testPrintAgent = async function () {
     if (!window.PrintAgent) return;
     const sel = document.getElementById('agentPrinterReceipt');
-    if (!sel || !sel.value) { showToast(agentT('⚠️ Choose a printer first.', '⚠️ اختار طابعة الأول.')); return; }
+    const printer = (sel && sel.value) || (window.PrintAgent.getMap().receipt || '');
+    if (!printer) { showToast(agentT('⚠️ Set up printing first.', '⚠️ اضغط "ظبط الطباعة" الأول.')); return; }
     try {
-      await window.PrintAgent.testPrint(sel.value);
-      showToast(agentT('🖨️ Test page sent to ' + sel.value + '.', '🖨️ صفحة الاختبار اتبعتت لـ ' + sel.value + '.'));
+      await window.PrintAgent.testPrint(printer);
+      showToast(agentT('🖨️ Test page sent to ' + printer + '.', '🖨️ صفحة الاختبار اتبعتت لـ ' + printer + '.'));
     } catch (e) {
-      showToast('⚠️ Test print failed: ' + e.message);
+      showToast(agentT('⚠️ The test page did not print: ', '⚠️ صفحة الاختبار مطبعتش: ') + e.message);
     }
+  };
+
+  // ─── Admin > Printing: one job, one button, three steps ──────────────
+  window.savePrintMap = function (patch) {
+    const existing = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
+    const next = Object.assign({}, existing.agentPrinters || {}, patch || {});
+    const updated = Object.assign({}, existing, { agentPrinters: next });
+    if (window.EnhancedSecurity?.storeSecureData) window.EnhancedSecurity.storeSecureData('shop_settings', updated);
+    if (window.PrintAgent) {
+      const m = window.PrintAgent.getMap();
+      Object.keys(next).forEach(function (k) {
+        if (k === 'stations') { m.stations = next.stations; } else { m[k] = next[k]; }
+      });
+      window.PrintAgent.setMap(m);
+    }
+    return next;
+  };
+
+  window.renderPrintingCard = function () {
+    const simple = document.getElementById('printingSimple');
+    const actions = document.getElementById('advancedAgentActions');
+    const summary = document.getElementById('advancedSummary');
+    const map = window.PrintAgent ? window.PrintAgent.getMap() : {};
+    if (simple && !document.getElementById('setupPrintingBtn')) {
+      const row = document.createElement('div');
+      row.className = 'flex flex-wrap items-center gap-2 pt-1';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'setupPrintingBtn';
+      btn.className = 'px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm transition-all active:scale-95';
+      btn.textContent = agentT('Set up printing', 'ظبط الطباعة');
+      btn.addEventListener('click', function () { window.setupPrinting(); });
+      row.appendChild(btn);
+      const test = document.createElement('button');
+      test.type = 'button';
+      test.className = 'px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs transition-all active:scale-95';
+      test.textContent = agentT('Print a test page', 'اطبع صفحة اختبار');
+      test.addEventListener('click', function () { window.testPrintAgent(); });
+      row.appendChild(test);
+      simple.appendChild(row);
+    }
+    if (summary) summary.textContent = agentT('Advanced options', 'خيارات متقدمة');
+    if (actions && !actions.dataset.ready) {
+      actions.dataset.ready = '1';
+      const mk = function (labelEn, labelAr, fn, primary) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = primary
+          ? 'px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs transition-all active:scale-95'
+          : 'px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs transition-all active:scale-95';
+        b.textContent = agentT(labelEn, labelAr);
+        b.addEventListener('click', fn);
+        return b;
+      };
+      actions.appendChild(mk('Find the printers again', 'اكتشف الطابعات تاني', function () { window.detectPrintersForAgent(); }));
+      actions.appendChild(mk('Save the printer choices', 'احفظ اختيارات الطابعات', function () { window.saveStations(); }, true));
+      actions.appendChild(mk('Pair this computer again', 'اربط الكمبيوتر ده تاني', function () { window.pairPrintAgent(); }));
+      actions.appendChild(mk('More than one kitchen printer', 'أكتر من طابعة مطبخ', function () {
+        const card = document.getElementById('advancedKitchenCard');
+        if (card) { card.classList.remove('hidden'); card.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      }));
+    }
+  };
+
+  window.setupPrinting = async function () {
+    if (!window.PrintAgent) {
+      setAgentStatus(agentT('The print client did not load. Reload this page and try again.',
+        'عميل الطباعة مش محمّل. أعد تحميل الصفحة وجرب تاني.'), false);
+      return;
+    }
+    setAgentStatus(agentT('Checking this computer...', 'بيفحص الكمبيوتر ده...'), false);
+    let h = null;
+    try { h = await window.PrintAgent.health(); } catch (e) { h = null; }
+    if (!h || h.status !== 'ok') {
+      setAgentStatus(agentT('The print helper is not running. Open "Tashgheel Print Agent" from the Start menu, then press the button again.',
+        'برنامج الطباعة مش شغال. افتح "Tashgheel Print Agent" من قائمة ابدأ وبعدين اضغط الزرار تاني.'), false);
+      return;
+    }
+    if (!h.paired) {
+      setAgentStatus(agentT('Pairing this computer...', 'بيربط الكمبيوتر ده...'), false);
+      try {
+        const live = await window.PrintAgent.pairCode();
+        if (live && live.code) await window.PrintAgent.pair(String(live.code), 'admin setup');
+      } catch (e) { /* fall through to the check below */ }
+      try { h = await window.PrintAgent.health(); } catch (e) { h = null; }
+      if (!h || !h.paired) {
+        setAgentStatus(agentT('The pairing did not finish. Press the button once more.',
+          'الربط مكملش. اضغط الزرار مرة كمان.'), false);
+        return;
+      }
+    }
+    let printers = [];
+    try { printers = await window.PrintAgent.printers(); } catch (e) { printers = []; }
+    if (!printers.length) {
+      setAgentStatus(agentT('Windows shows no printer on this computer. Add the printer in Windows, then press the button again.',
+        'ويندوز مش شايف أي طابعة على الكمبيوتر ده. ضيف الطابعة من ويندوز وبعدين اضغط الزرار تاني.'), false);
+      return;
+    }
+    window.__agentPrinters = printers;
+    const map = window.PrintAgent.getMap();
+    const pick = function () {
+      const d = printers.filter(function (p) { return p && (p.default === true || p.isDefault === true); })[0];
+      return (d || printers[0]).name;
+    };
+    const patch = {};
+    if (!map.receipt) patch.receipt = pick();
+    if (!map.invoice) patch.invoice = pick();
+    if (!map.invoicePaper) patch.invoicePaper = 'A4';
+    if (map.drawerOnPrint === undefined) patch.drawerOnPrint = true;
+    if (Object.keys(patch).length) window.savePrintMap(patch);
+    const m2 = window.PrintAgent.getMap();
+    setAgentStatus(agentT('Silent printing is working on this computer. Receipts go to ' + m2.receipt + '.',
+      'الطباعة الصامتة شغالة على الكمبيوتر ده. الإيصالات بتروح على ' + m2.receipt + '.'), true);
+    try { window.detectPrintersForAgent(); } catch (e) {}
+    showToast(agentT('✅ Printing is set up. Print a test page to be sure.', '✅ الطباعة اتظبطت. اطبع صفحة اختبار تتأكد.'));
   };
 
   // === Shift History ===
@@ -1170,6 +1292,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   loadPrinterMappings();
   loadPrintSettings();
+  if (window.renderPrintingCard) window.renderPrintingCard();
   loadPrintAgent();
   loadStations();
 
