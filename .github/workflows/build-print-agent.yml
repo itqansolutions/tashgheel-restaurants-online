@@ -1,0 +1,74 @@
+name: build-print-agent
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.20.2'
+          architecture: x64
+      - name: Build single-file agent
+        shell: pwsh
+        working-directory: tools/print-agent
+        run: |
+          node -v
+          npm i postject@1.10.0 --no-audit --no-fund --loglevel=error
+          node --experimental-sea-config sea-config.json
+          Copy-Item (Get-Command node).Source .\TashgheelPrintAgent.exe
+          npx postject .\TashgheelPrintAgent.exe NODE_SEA_BLOB sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+          "exe bytes: " + (Get-Item .\TashgheelPrintAgent.exe).Length
+      - name: Startup diagnostics
+        shell: pwsh
+        working-directory: tools/print-agent
+        run: |
+          .\TashgheelPrintAgent.exe --diagnose *> diag.txt
+          Get-Content diag.txt
+          "diagnose exit: $LASTEXITCODE"
+      - name: Selftest
+        shell: pwsh
+        working-directory: tools/print-agent
+        run: |
+          .\TashgheelPrintAgent.exe --selftest *> selftest.txt
+          Get-Content selftest.txt
+          "selftest exit: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Real print to a Windows queue
+        shell: pwsh
+        working-directory: tools/print-agent
+        continue-on-error: true
+        run: |
+          Get-Printer | Select-Object Name,DriverName,PortName | Format-Table -AutoSize | Out-String | Tee-Object printers.txt
+          $env:TASHGHEEL_PRINT_HOME = Join-Path $env:TEMP "tp-ci"
+          $out = Join-Path $env:TEMP "tp-out.txt"
+          $p = Start-Process .\TashgheelPrintAgent.exe -PassThru -RedirectStandardOutput $out -RedirectStandardError (Join-Path $env:TEMP "tp-err.txt")
+          Start-Sleep -Seconds 5
+          Get-Content $out
+          $code = [regex]::Match((Get-Content $out -Raw), 'pairing code: (\d{6})').Groups[1].Value
+          "code=$code"
+          $H = @{ Origin = 'https://fb.itqansolutions.org' }
+          $pair = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/pair' -Headers $H -ContentType 'application/json' -Body (@{ code = $code; label = 'ci' } | ConvertTo-Json)
+          $A = @{ Origin = 'https://fb.itqansolutions.org'; Authorization = "Bearer $($pair.token)" }
+          $pl = Invoke-RestMethod -Uri 'http://127.0.0.1:17777/printers' -Headers $A
+          $pl.printers | ConvertTo-Json -Depth 5 | Tee-Object agent-printers.json
+          $target = ($pl.printers | Where-Object { $_.name -match 'XPS|PDF' } | Select-Object -First 1).name
+          "target=$target"
+          $html = '<html><head><style>@page{size:58mm 120mm;margin:0}body{width:58mm;font-family:Arial;font-size:10pt}</style></head><body><b>CI PRINT TEST</b><br>58mm receipt<br>via the agent</body></html>'
+          $body = @{ printer = $target; html = $html; title = 'ci-print' } | ConvertTo-Json
+          $r = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/print' -Headers $A -ContentType 'application/json' -Body $body -TimeoutSec 90
+          $r | ConvertTo-Json -Depth 5 | Tee-Object print-result.json
+          Get-PrintJob -PrinterName $target -ErrorAction SilentlyContinue | Format-Table | Out-String
+          Stop-Process -Id $p.Id -Force
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: print-agent-build
+          path: |
+            tools/print-agent/TashgheelPrintAgent.exe
+            tools/print-agent/*.txt
+            tools/print-agent/*.json
