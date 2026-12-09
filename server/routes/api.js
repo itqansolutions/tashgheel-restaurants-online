@@ -6,6 +6,7 @@ const { readCatalog, snapshotItems } = require('../utils/catalog');
 const crypto = require('crypto');
 const { returnOptions, planReturn } = require('../utils/returns');
 const {applyStock}=require('../utils/stock');
+const {DELIVERY_TICKET_PREFIX,openDeliveryInvoices,shiftCloseRefusal}=require('../utils/shift-close-guard');
 const fs = require('fs').promises;
 const path = require('path');
 
@@ -399,6 +400,25 @@ router.post('/shifts/close', async (req, res) => {
             where: { id: shiftId }
         });
         if (!shift || shift.status !== 'open') return res.status(404).json({ error: 'Shift not found or already closed' });
+
+        // A delivery invoice stays open from its pre-bill until the invoice closes in the POS
+        // or the ticket is cancelled. Closing the shift with one open would push that money
+        // into the next shift, so the close is refused and the cashier sees exactly which
+        // orders (ticket, driver, customer, amount, time) are holding it.
+        const ticketRows = await prisma.data.findMany({
+            where: { tenantId: req.tenantId, key: { startsWith: DELIVERY_TICKET_PREFIX } }
+        });
+        const openInvoices = openDeliveryInvoices(ticketRows, req.branchId);
+        if (openInvoices.length) {
+            const branch = await prisma.branch.findUnique({ where: { id: req.branchId } }).catch(() => null);
+            const refusal = shiftCloseRefusal(openInvoices, branch?.settings?.timezone);
+            return res.status(409).json({
+                success: false,
+                code: 'SHIFT_HAS_OPEN_DELIVERY_INVOICES',
+                ...refusal,
+                blocking: openInvoices
+            });
+        }
 
         // Manual grouping for different methods
         const salesByMethod = await prisma.sale.groupBy({

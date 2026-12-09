@@ -532,7 +532,12 @@ async function confirmCloseShift() {
     localStorage.removeItem('activeBranchId');
     window.location.href = 'index.html';
   } else {
-    alert(result?.error || t('failed_close_shift'));
+    // A refused close that names the open delivery invoices is shown in the cashier's
+    // language, one line per blocking order, instead of the raw server body.
+    const refusal = result && result.code === 'SHIFT_HAS_OPEN_DELIVERY_INVOICES'
+      ? ((localStorage.getItem('pos_language') === 'en') ? (result.errorEn || result.error) : (result.error || result.errorEn))
+      : null;
+    alert(refusal || result?.error || t('failed_close_shift'));
   }
 }
 

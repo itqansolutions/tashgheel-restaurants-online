@@ -1020,7 +1020,15 @@
                     method: 'POST',
                     body: JSON.stringify({ shiftId, closingCash, notes })
                 });
-            } catch (err) { return { error: err.message }; }
+            } catch (err) {
+                // A refused close answers with JSON (the shift-close refusal carries the list of
+                // blocking delivery invoices). Hand the caller those fields, not the raw body.
+                try {
+                    const body = JSON.parse(err.message);
+                    if (body && typeof body === 'object') return { success: false, ...body };
+                } catch (e) { /* plain-text error */ }
+                return { error: err.message };
+            }
         },
 
         // Aliases
