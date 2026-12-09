@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v62-void-style';
+const CACHE_NAME = 'tashgheel-cache-v63-no-native-dialogs';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

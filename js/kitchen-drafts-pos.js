@@ -285,7 +285,9 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
    posAlert('اتبعت للمطبخ '+sentLines.length+' صنف جديد. الأصناف اللي اتبعتت قبل كده مش هتتطبع تاني.');return true;
   }
 
-  const fingerprint=JSON.stringify(intent);let saved=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(saved&&saved.fingerprint!==fingerprint)throw Error('يوجد إرسال غير مؤكد بمحتوى مختلف. استرجع الطلب السابق من قائمة المطبخ قبل بدء إرسال جديد.');if(!saved){saved={fingerprint,payload:{id:newLineId(),...intent}};localStorage.setItem(draftIntentKey(),JSON.stringify(saved));}
+  const fingerprint=JSON.stringify(intent);let saved=JSON.parse(localStorage.getItem(draftIntentKey())||'null');// A saved send that never confirmed, with contents the cart no longer has, is dead
+// weight: the kitchen never received it, so drop it and send what is in the cart now.
+if(saved&&saved.fingerprint!==fingerprint)saved=null;if(!saved){saved={fingerprint,payload:{id:newLineId(),...intent}};localStorage.setItem(draftIntentKey(),JSON.stringify(saved));}
   const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(saved.payload)});if(!r?.success)throw Error('لم يؤكد الخادم حفظ الطلب.');if(sendKey!==draftIntentKey()||sendBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الإرسال. مرجع الطلب محفوظ في الفرع الأصلي، استرجعه هناك.');if(r.draft.status!=='open')throw Error('الطلب أُغلق بالفعل. استرجع حالة الطلب قبل المتابعة.');
   restoreDraft(r.draft);localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());draftStatusPanel();
   await printDraftTicket(r.draft,r.draft.items,false,1);

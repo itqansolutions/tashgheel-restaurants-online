@@ -157,14 +157,23 @@ function localizeFileInputs() {
 }
 window.localizeFileInputs = localizeFileInputs;
 
-window.confirmLogout = function () {
+window.confirmLogout = async function () {
     const lang = localStorage.getItem('pos_language') || 'en';
-    const t = lang === 'ar' ? 'هل أنت متأكد من تسجيل الخروج؟' : 'Are you sure you want to logout?';
-
-    if (confirm(t)) {
+    const doLogout = () => {
         if (window.logout) window.logout();
         else window.location.href = 'index.html';
+    };
+    // The browser's own confirm shows the site address above the question, which reads
+    // like a warning; the till's dialog is the same question without that.
+    if (typeof window.posConfirm === 'function') {
+        const go = await window.posConfirm(
+            'Log out of this till?',
+            'تسجيل الخروج من الكاشير؟',
+            { titleAr: 'تسجيل الخروج', titleEn: 'Log out', okAr: 'خروج', okEn: 'Log out', cancelAr: 'رجوع', cancelEn: 'Back', danger: true });
+        if (go) doLogout();
+        return;
     }
+    if (confirm(lang === 'ar' ? 'هل أنت متأكد من تسجيل الخروج؟' : 'Are you sure you want to logout?')) doLogout();
 };
 
 // Auto-apply navigation and footer on page load
