@@ -1412,7 +1412,8 @@ function holdTransaction() {
     deliveryFee: currentDeliveryFee,
     note: noteEl ? noteEl.value.trim() : '',
     discountType: globalDiscountType,
-    discountValue: globalDiscountValue
+    discountValue: globalDiscountValue,
+    total: Math.round((Number(window.currentGrandTotal) || 0) * 100) / 100
   };
 
   const pending = readHeldOrders();
@@ -1465,7 +1466,9 @@ function openPendingOrders() {
     div.style.alignItems = 'center';
     div.style.gap = '8px';
 
-    let info = `${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')}`;
+    const lineTotal = (order.cart || []).reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
+    const orderTotal = Number.isFinite(Number(order.total)) && Number(order.total) > 0 ? Number(order.total) : lineTotal;
+    let info = `${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
     if (order.customer && order.customer.name) info += ` • ${order.customer.name}`;
     if (order.note) info += ` • ${order.note}`;
 
@@ -1496,6 +1499,51 @@ function openPendingOrders() {
   });
 
   document.getElementById('pendingOrdersModal').style.display = 'flex';
+  appendKitchenDraftsToHeldList(list);
+}
+
+// Open kitchen orders (sent, not closed) live in the same list so the Held
+// button stays the one place a cashier looks for work in progress.
+async function appendKitchenDraftsToHeldList(list) {
+  let drafts = [];
+  try { drafts = await apiFetch('/kitchen-drafts') || []; } catch (e) { return; }
+  if (!drafts.length || !list) return;
+
+  const head = document.createElement('div');
+  head.style.cssText = 'margin:14px 0 4px;font-weight:800;font-size:13px;color:#78350f';
+  head.textContent = posText('Open on the kitchen (not closed yet)', 'مفتوحة على المطبخ (لسه متقفلتش)');
+  list.appendChild(head);
+
+  drafts.forEach(draft => {
+    const row = document.createElement('div');
+    row.style.cssText = 'border-bottom:1px solid #eee;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:8px';
+
+    const when = draft.sentAt ? new Date(draft.sentAt).toLocaleTimeString(shiftTimeLocale()) : '';
+    let text = `${when} • ${heldOrderLabel(draft.orderType)} • ${(draft.items || []).length} ${posText('items', 'صنف')} • ${Number(draft.total || 0).toFixed(2)} ${posText('EGP', 'ج.م')}`;
+    if (draft.customer && draft.customer.name) text += ` • ${draft.customer.name}`;
+
+    const info = document.createElement('div');
+    info.textContent = text;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-sm btn-primary';
+    btn.textContent = posText('Resume', 'استكمال');
+    btn.onclick = async () => {
+      if (typeof window.resumeKitchenDraftById !== 'function') return;
+      const ok = await posConfirm(
+        'Resume this kitchen order? The current cart will be replaced.',
+        'ترجع طلب المطبخ ده؟ السلة الحالية هتتستبدل.',
+        { titleAr: 'استرجاع طلب مطبخ', titleEn: 'Resume kitchen order', okAr: 'استرجاع', okEn: 'Resume' }
+      );
+      if (!ok) return;
+      document.getElementById('pendingOrdersModal').style.display = 'none';
+      await window.resumeKitchenDraftById(draft.id);
+    };
+
+    row.appendChild(info);
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
 }
 
 async function restorePendingOrder(index) {

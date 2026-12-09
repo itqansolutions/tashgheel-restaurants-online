@@ -39,8 +39,26 @@ function foreignDraftReference(){const prefix=draftUserPrefix();for(let i=0;i<lo
 function draftStatusPanel(){
  if(!document.getElementById('kitchenDraftResponsive')){const style=document.createElement('style');style.id='kitchenDraftResponsive';style.textContent='@media(max-width:767px){html,body{max-width:100vw!important;overflow-x:clip!important}#cartSidebar:not(.hidden){width:100vw!important;max-width:100vw!important;min-width:0!important;left:0!important;right:0!important;box-sizing:border-box}#kitchenDraftStatus{overflow-wrap:anywhere}#kitchenDraftList{box-sizing:border-box}}';document.head.append(style);}
  let panel=document.getElementById('kitchenDraftStatus');if(!currentKitchenDraft){if(panel)panel.remove();return;}if(!panel){panel=document.createElement('div');panel.id='kitchenDraftStatus';panel.style.cssText='margin:8px 0;padding:8px 10px;border:1px solid #d97706;background:#fffbeb;color:#78350f;border-radius:8px;font-size:12px;line-height:1.6;display:flex;align-items:center;gap:8px;flex-wrap:wrap';document.getElementById('sendKitchenBtn')?.parentElement.after(panel);}
- const _kdLang=localStorage.getItem('pos_language')||'en';const _kdT=(en,ar)=>_kdLang==='ar'?ar:en;const _kdTime=v=>{try{return v?new Date(v).toLocaleTimeString(_kdLang==='ar'?'ar-EG':undefined,{hour:'2-digit',minute:'2-digit'}):'';}catch(e){return '';}};panel.innerHTML='<strong>'+draftText(_kdT('Open order','طلب مفتوح'))+' '+draftText(currentKitchenDraft.id.slice(-8))+' \u2022 '+draftText(Number(currentKitchenDraft.total||0).toFixed(2))+' '+draftText(_kdT('EGP','ج.م'))+(currentKitchenDraft.sentAt?' \u2022 '+draftText(_kdTime(currentKitchenDraft.sentAt)):'')+'</strong><button type="button" id="openKitchenDrafts" style="border:0;background:#fde68a;color:#78350f;font-weight:800;padding:6px 10px;border-radius:6px;font-size:12px;cursor:pointer;">'+draftText(_kdT('View open orders','عرض الطلبات المفتوحة'))+'</button><button type="button" id="detachKitchenDraft" style="border:0;background:transparent;color:#78350f;text-decoration:underline;padding:0;font-size:12px;cursor:pointer;">'+draftText(_kdT('Start a new cart','ابدأ سلة جديدة'))+'</button>';panel.querySelector('#openKitchenDrafts').onclick=openKitchenDrafts;const detach=panel.querySelector('#detachKitchenDraft');if(detach)detach.onclick=async()=>{if(localStorage.getItem(tenderKey()))return posAlert('There is an unsettled close on this order. Review the last order before starting another cart.','في إغلاق غير مؤكد على الطلب ده. راجع آخر طلب قبل ما تبدأ سلة تانية.');if(await posConfirm('The order stays open on the kitchen screen, not closed or cancelled. Start a new cart?', 'الطلب هيفضل مفتوح على المطبخ، مش هيتقفل ولا هيتلغي. تحب تبدأ سلة جديدة؟', {titleAr:'سلة جديدة', titleEn:'New cart', okAr:'ابدأ سلة جديدة', okEn:'Start new cart'})){clearDraftReference(currentKitchenDraft.id);currentKitchenDraft=null;cart=[];updateCartDisplay();draftStatusPanel();}};
+ const stalePanel=document.getElementById('kitchenDraftStatus');if(stalePanel)stalePanel.remove();if(!currentKitchenDraft)return;
 }
+
+// Held button in the POS header is the single entry point: it resumes a kitchen
+// order by id, so the cart strip is not needed any more.
+window.resumeKitchenDraftById=async function(id){
+ const kdAr=()=>(localStorage.getItem('pos_language')||'en')==='ar';
+ const L=(en,ar)=>kdAr()?ar:en;
+ try{
+  if(localStorage.getItem(draftIntentKey())||localStorage.getItem(tenderKey()))throw Error(L('Review the last unsettled order before resuming a different one.','راجع آخر طلب غير محسوم الأول قبل ما ترجع طلب مختلف.'));
+  const fresh=await apiFetch('/kitchen-drafts/'+id);
+  if(fresh.status!=='open')throw Error(L('This order is already closed. Open the list again.','الطلب ده اتقفل بالفعل. افتح القائمة تاني.'));
+  localStorage.setItem(activeDraftKey(),fresh.id);
+  const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');
+  if(pending?.payload?.id===fresh.id)localStorage.removeItem(draftIntentKey());
+  restoreDraft(fresh);
+  return true;
+ }catch(e){posAlert(e.message||String(e));return false;}
+};
+
 async function openKitchenDrafts(){
   const kdAr=()=>(localStorage.getItem('pos_language')||'en')==='ar';
   const L=(en,ar)=>kdAr()?ar:en;
