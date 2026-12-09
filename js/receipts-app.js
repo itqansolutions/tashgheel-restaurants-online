@@ -428,6 +428,7 @@ window.logout = function () {
 
 // ===================== PRINT RECEIPT MODULE =====================
 window.printStoredReceipt = async function (receiptId) {
+    const R = window.ReceiptText || ((key, fallback) => (fallback && fallback.ar) || key);
     let receipt = null;
 
     // 1. Try fetching single receipt by ID (most reliable)
@@ -519,13 +520,13 @@ window.printStoredReceipt = async function (receiptId) {
             `<p>${tax.name} (${tax.percentage}%): ${tax.amount.toFixed(2)}</p>`
         ).join('');
     } else if (receipt.tax > 0) {
-        taxesHtml = `<p>${t('tax', 'ضريبة') || 'Tax'}: ${receipt.tax.toFixed(2)}</p>`;
+        taxesHtml = `<p>${R('tax', { ar: 'ضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
     }
 
     // Delivery Fee HTML
     let deliveryHtml = '';
     if (receipt.deliveryFee > 0) {
-        deliveryHtml = `<p>${t('delivery_fee', 'التوصيل') || 'Delivery'}: ${receipt.deliveryFee.toFixed(2)}</p>`;
+        deliveryHtml = `<p>${R('delivery_fee', { ar: 'التوصيل', en: 'Delivery' })}: ${receipt.deliveryFee.toFixed(2)}</p>`;
     }
 
     const dateFormatted = new Date(receipt.date).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', {
@@ -631,11 +632,8 @@ window.printStoredReceipt = async function (receiptId) {
     <p class="center">${shopAddress}</p>
     <hr/>
     <p>${t('receipt_no', 'رقم الإيصال') || 'Receipt No'}: #${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</p>
-    <p>${t('cashier', 'الكاشير') || 'Cashier'}: ${receipt.cashier || '-'}</p>
-    <p>${t('waiter', 'النادل') || 'Waiter'}: ${receipt.salesman || '-'}</p>
-
-    ${receipt.tableId ? `<p><strong>${t('table', 'الطاولة') || 'Table'}: ${receipt.tableName || receipt.tableId}</strong></p>` : ''}
-    ${receipt.customer ? `<p><strong>${t('customer', 'العميل') || 'Customer'}: ${receipt.customer.name || ''}</strong></p>` : ''}
+    ${receipt.cashier ? `<p>${t('cashier', 'الكاشير') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
+    ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
 
     <p>${t('date', 'التاريخ') || 'Date'}: ${dateFormatted}</p>
     <p>${t('method', 'طريقة الدفع') || 'Payment Method'}: ${paymentMap[receipt.method] || receipt.method || '-'}</p>
@@ -656,8 +654,8 @@ window.printStoredReceipt = async function (receiptId) {
 </table>
 
     <div class="summary">
-      <p style="display:flex; justify-content:space-between;"><span>${t('subtotal', 'المجموع')}:</span> <span>${subtotal.toFixed(2)}</span></p>
-      ${totalDiscount > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${t('total_discounts', 'إجمالي الخصومات')}:</span> <span>-${totalDiscount.toFixed(2)}</span></p>` : ''}
+      <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${subtotal.toFixed(2)}</span></p>
+      ${totalDiscount > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${R('total_discounts', { ar: 'إجمالي الخصومات', en: 'Total Discounts' })}:</span> <span>-${totalDiscount.toFixed(2)}</span></p>` : ''}
 
       <!-- Taxes -->
       ${taxesHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${taxesHtml}</div>` : ''}
@@ -666,7 +664,7 @@ window.printStoredReceipt = async function (receiptId) {
       ${deliveryHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${deliveryHtml}</div>` : ''}
 
       <p style="display:flex; justify-content:space-between; font-size:16px; margin-top:5px; border-top:2px solid #000; padding-top:2px;">
-         <span>${t('total', 'الإجمالي')}:</span>
+         <span>${R('total', { ar: 'الإجمالي', en: 'Total' })}:</span>
          <span>${(receipt.total || 0).toFixed(2)}</span>
       </p>
     </div>
@@ -686,7 +684,16 @@ window.printStoredReceipt = async function (receiptId) {
     document.body.appendChild(modal);
     const printReceiptSheet = () => {
         const sheet = modal.querySelector('.receipt-sheet') || modal;
-        if (window.printElement) {
+        /* Print the sheet with the styles that make the preview readable: the
+           receipt look lives in #receiptPrintModal rules, so the sheet is
+           printed inside that same wrapper instead of bare. */
+        if (window.printHtml) {
+            window.printHtml(
+                '<!doctype html><html dir="' + dir + '"><head><meta charset="utf-8"><style>' + styles.textContent + '</style></head>' +
+                '<body><div id="receiptPrintModal">' + sheet.outerHTML + '</div></body></html>',
+                { kind: 'receipt', paper: (ps.paperWidth === 58 ? '58mm' : '80mm'), title: 'Receipt' }
+            );
+        } else if (window.printElement) {
             window.printElement(sheet, { kind: 'receipt', paper: (ps.paperWidth === 58 ? '58mm' : '80mm'), title: 'Receipt' });
         } else {
             window.print();

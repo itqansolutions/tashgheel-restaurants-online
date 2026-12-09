@@ -1,0 +1,192 @@
+/* Prints the three order types and checks what each sheet carries.
+ *
+ * Renders the real pages (pos.html and receipts.html), captures the exact HTML
+ * the print helper would send to the printer, then lays that HTML out at 58mm
+ * and 80mm in print media and screenshots it. Screenshots land in
+ * /downloads/fb-receipts/.
+ *
+ * Run: node tests/receipt-order-types.cjs
+ */
+const { chromium } = require('playwright-core');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = process.cwd();
+const OUT = '/downloads/fb-receipts';
+const TYPES = {
+    delivery: {
+        id: 'REC-QA-DELIVERY', receiptNo: '0012', orderType: 'delivery', method: 'cash',
+        date: '2026-12-09T15:40:00.000Z', cashier: 'أحمد', salesman: 'محمود الطيار',
+        customer: { name: 'سارة محمد', mobile: '01001234567', address: { area: 'المعادي', street: 'شارع ٩', building: '٥', floor: '٢', apt: '٣', extra: 'جنب صيدلية العزبي' } },
+        items: [{ name: 'شاورما دجاج (كبير)', qty: 2, price: 60 }],
+        subtotal: 120, discount: 0, tax: 16.8, deliveryFee: 15, total: 151.8
+    },
+    dine_in: {
+        id: 'REC-QA-DINEIN', receiptNo: '0013', orderType: 'dine_in', method: 'cash',
+        date: '2026-12-09T15:45:00.000Z', cashier: 'أحمد', salesman: '', tableId: 'tbl-4', tableName: 'طاولة ٤',
+        items: [{ name: 'مشوي مشكل', qty: 1, price: 210 }],
+        subtotal: 210, discount: 0, tax: 29.4, deliveryFee: 0, total: 239.4
+    },
+    take_away: {
+        id: 'REC-QA-TAKEAWAY', receiptNo: '0014', orderType: 'take_away', method: 'cash',
+        date: '2026-12-09T15:50:00.000Z', cashier: 'أحمد', salesman: '',
+        items: [{ name: 'برجر لحم', qty: 1, price: 95 }],
+        subtotal: 95, discount: 0, tax: 13.3, deliveryFee: 0, total: 108.3
+    }
+};
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+
+function serve() {
+    const server = http.createServer((req, res) => {
+        const url = decodeURIComponent(req.url.split('?')[0]);
+        if (url.startsWith('/api/')) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{}'); }
+        const file = path.join(ROOT, url === '/' ? '/index.html' : url);
+        if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+        fs.createReadStream(file).pipe(res);
+    });
+    return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const results = [];
+function check(name, cond, extra) {
+    results.push({ name, ok: !!cond, extra: cond ? '' : String(extra || '').slice(0, 1200) });
+}
+
+async function newPage(browser, base, paperWidth) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'Africa/Cairo', deviceScaleFactor: 4 });
+    await context.addInitScript(({ paperWidth }) => {
+        localStorage.setItem('pos_language', 'ar');
+        localStorage.setItem('paperWidth', String(paperWidth));
+        localStorage.setItem('shopName', 'مطعم التجربة');
+        localStorage.setItem('shopAddress', '١٢ شارع الجيش - القاهرة');
+        localStorage.setItem('footerMessage', 'شكراً لزيارتكم');
+        window.__printed = null;
+    }, { paperWidth });
+    const page = await context.newPage();
+    page.on('pageerror', () => {});
+    return { context, page };
+}
+
+/* Lay the captured print HTML out in print media and screenshot it. */
+async function render(browser, html, label) {
+    const context = await browser.newContext({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 4 });
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.emulateMedia({ media: 'print' });
+    await page.waitForTimeout(150);
+    const overflow = await page.evaluate(() => {
+        const sheet = document.querySelector('.receipt-sheet') || document.body;
+        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, docScroll: document.documentElement.scrollWidth };
+    });
+    const file = path.join(OUT, label + '.png');
+    await page.screenshot({ path: file, fullPage: true });
+    await context.close();
+    return { file, overflow };
+}
+
+(async () => {
+    fs.mkdirSync(OUT, { recursive: true });
+    const server = await serve();
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const browser = await chromium.launch({ headless: true, executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+
+    for (const paper of [58, 80]) {
+        for (const [type, sale] of Object.entries(TYPES)) {
+            /* ── POS page: the receipt printed when the sale is closed ── */
+            {
+                const { context, page } = await newPage(browser, base, paper);
+                await page.route('**/js/auth.js', r => r.fulfill({ body: '' }));
+                await page.route('**/js/web-adapter.js', r => r.fulfill({ body: '' }));
+                await page.addInitScript(s => { window.localStorage.setItem(s.id, JSON.stringify(s)); window.apiFetch = async () => ({ success: true }); }, sale);
+                await page.goto(base + '/pos.html', { waitUntil: 'domcontentloaded' });
+                await page.waitForTimeout(400);
+                await page.evaluate(() => { window.__printed = null; window.printHtml = (html, opts) => { window.__printed = { html: String(html || ''), opts: opts || {} }; }; });
+                const ok = await page.evaluate(id => typeof window.printStoredReceipt === 'function' && (window.printStoredReceipt(id), true), sale.id);
+                await page.waitForTimeout(200);
+                const printed = await page.evaluate(() => window.__printed);
+                check(`pos.html builds a sheet for ${type} at ${paper}mm`, ok && printed && printed.html, printed ? printed.html.slice(0, 300) : 'no html captured');
+                if (printed && printed.html) {
+                    const { file, overflow } = await render(browser, printed.html, `pos-${type}-${paper}mm`);
+                    check(`pos ${type} ${paper}mm fits the paper width`, overflow.scrollWidth <= overflow.clientWidth + 2, JSON.stringify(overflow));
+                    const text = await (async () => {
+                        const c = await browser.newContext();
+                        const p = await c.newPage();
+                        await p.setContent(printed.html);
+                        const t = await p.evaluate(() => document.body.innerText);
+                        await c.close();
+                        return t;
+                    })();
+                    const expect = {
+                        delivery: ['توصيل', 'سارة محمد', '01001234567', 'المعادي - شارع ٩', 'عمارة ٥', 'دور ٢', 'شقة ٣', 'جنب صيدلية العزبي', 'الطيار', 'محمود الطيار'],
+                        dine_in: ['صالة', 'طاولة ٤'],
+                        take_away: ['تيك أواي']
+                    }[type];
+                    expect.forEach(word => check(`pos ${type} ${paper}mm prints "${word}"`, text.includes(word), text));
+                    const forbidden = {
+                        delivery: ['الطاولة', 'الويتر'],
+                        dine_in: ['الطيار', 'الموبايل', 'العنوان'],
+                        take_away: ['الطاولة', 'الطيار', 'الويتر', 'الموبايل', 'العنوان']
+                    }[type];
+                    forbidden.forEach(word => check(`pos ${type} ${paper}mm does not print "${word}"`, !text.includes(word), text));
+                    fs.writeFileSync(path.join(OUT, `pos-${type}-${paper}mm.txt`), text);
+                    results.push({ name: `screenshot ${file}`, ok: true });
+                }
+                await context.close();
+            }
+
+            /* ── Receipts page: reprinting a saved receipt ── */
+            {
+                const { context, page } = await newPage(browser, base, paper);
+                await page.route('**/js/auth.js', r => r.fulfill({ body: '' }));
+                await page.route('**/js/web-adapter.js', r => r.fulfill({ body: '' }));
+                await page.addInitScript(s => {
+                    window.apiFetch = async url => (String(url).includes('/sales/') ? s : { sales: [s] });
+                }, sale);
+                await page.goto(base + '/receipts.html', { waitUntil: 'domcontentloaded' });
+                await page.waitForTimeout(400);
+                await page.evaluate(() => { window.__printed = null; window.printHtml = (html, opts) => { window.__printed = { html: String(html || ''), opts: opts || {} }; }; });
+                await page.evaluate(id => window.printStoredReceipt(id), sale.id);
+                await page.waitForSelector('#receiptPrintModal .receipt-sheet', { timeout: 5000 });
+                await page.click('#receiptPrintModal .do-print');
+                await page.waitForTimeout(200);
+                const printed = await page.evaluate(() => window.__printed);
+                check(`receipts.html builds a sheet for ${type} at ${paper}mm`, printed && printed.html, printed ? printed.html.slice(0, 300) : 'no html captured');
+                if (printed && printed.html) {
+                    const { file, overflow } = await render(browser, printed.html, `receipts-${type}-${paper}mm`);
+                    check(`receipts ${type} ${paper}mm fits the paper width`, overflow.scrollWidth <= overflow.clientWidth + 2, JSON.stringify(overflow));
+                    const c = await browser.newContext();
+                    const p = await c.newPage();
+                    await p.setContent(printed.html);
+                    const text = await p.evaluate(() => document.body.innerText);
+                    await c.close();
+                    fs.writeFileSync(path.join(OUT, `receipts-${type}-${paper}mm.txt`), text);
+                    const expect = {
+                        delivery: ['توصيل', 'سارة محمد', '01001234567', 'المعادي - شارع ٩', 'الطيار', 'محمود الطيار'],
+                        dine_in: ['صالة', 'طاولة ٤'],
+                        take_away: ['تيك أواي']
+                    }[type];
+                    expect.forEach(word => check(`receipts ${type} ${paper}mm prints "${word}"`, text.includes(word), text));
+                    const forbidden = {
+                        delivery: ['الطاولة'],
+                        dine_in: ['الطيار', 'العنوان'],
+                        take_away: ['الطاولة', 'الطيار', 'الموبايل', 'العنوان']
+                    }[type];
+                    forbidden.forEach(word => check(`receipts ${type} ${paper}mm does not print "${word}"`, !text.includes(word), text));
+                    results.push({ name: `screenshot ${file}`, ok: true });
+                }
+                await context.close();
+            }
+        }
+    }
+
+    await browser.close();
+    await new Promise(r => server.close(r));
+
+    const bad = results.filter(r => !r.ok);
+    results.forEach(r => console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name));
+    console.log('\n' + (results.length - bad.length) + '/' + results.length + ' checks passed');
+    if (bad.length) { console.log('\nFAILED:'); bad.forEach(b => console.log('--- ' + b.name + '\n' + b.extra)); process.exit(1); }
+})().catch(e => { console.error(e); process.exit(1); });

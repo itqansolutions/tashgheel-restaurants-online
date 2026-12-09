@@ -2765,6 +2765,7 @@ function printReceipt(receipt) {
 
 
 window.printStoredReceipt = function (receiptId) {
+  const R = window.ReceiptText || ((key, fallback) => (fallback && fallback.ar) || key);
   const raw = localStorage.getItem(receiptId);
   if (!raw) {
     alert(t('receipt_not_found') + ": " + receiptId);
@@ -2840,14 +2841,14 @@ window.printStoredReceipt = function (receiptId) {
     ).join('');
   } else if (receipt.tax > 0) {
     // Fallback if appliedTaxes detail is missing but tax total exists
-    taxesHtml = `<p>${t('tax') || 'Tax'}: ${receipt.tax.toFixed(2)}</p>`;
+    taxesHtml = `<p>${R('tax', { ar: 'الضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
   }
 
   // Delivery Fee HTML
   let deliveryHtml = '';
   const delFeeNum = parseFloat(receipt.deliveryFee || 0);
   if (delFeeNum > 0) {
-    deliveryHtml = `<p style="display:flex; justify-content:space-between;"><span>${t('delivery_fee') || 'Delivery'}:</span> <span>${delFeeNum.toFixed(2)}</span></p>`;
+    deliveryHtml = `<p style="display:flex; justify-content:space-between;"><span>${R('delivery_fee', { ar: 'التوصيل', en: 'Delivery' })}:</span> <span>${delFeeNum.toFixed(2)}</span></p>`;
   }
 
   const dateFormatted = new Date(receipt.date).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', {
@@ -2963,15 +2964,8 @@ window.printStoredReceipt = function (receiptId) {
     <p class="center">${shopAddress}</p>
     <hr/>
     <p>${t('receipt_no') || 'Receipt No'}: #${receipt.receiptNo || receipt.id}</p>
-    <p>${t('cashier') || 'Cashier'}: ${receipt.cashier || '-'}</p>
-    <p>${t('waiter') || 'Waiter'}: ${receipt.salesman || '-'}</p>
-    
-    ${receipt.tableId ? `<p><strong>${t('table') || 'Table'}: ${receipt.tableName}</strong></p>` : ''}
-    ${receipt.customer ? `
-      <p><strong>${t('customer') || 'Customer'}: ${receipt.customer.name}</strong></p>
-      ${receipt.customer.mobile ? `<p>${t('mobile') || 'Mobile'}: ${receipt.customer.mobile}</p>` : ''}
-      ${receipt.customer.address ? `<p>${t('address') || 'Address'}: ${typeof receipt.customer.address === 'object' ? formatAddress(receipt.customer.address) : receipt.customer.address}</p>` : ''}
-    ` : ''}
+    ${receipt.cashier ? `<p>${t('cashier') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
+    ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
     
     <p>${t('date') || 'Date'}: ${dateFormatted}</p>
     <p>${t('method') || 'Method'}: ${receipt.method === 'split' ? `${t('split') || 'Split'} (${t('cash') || 'Cash'}: ${(parseFloat(receipt.splitCash) || 0).toFixed(2)}, ${t('card') || 'Card'}: ${(parseFloat(receipt.splitCard) || 0).toFixed(2)})` : (paymentMap[receipt.method] || receipt.method || '-')}</p>
@@ -2992,8 +2986,8 @@ window.printStoredReceipt = function (receiptId) {
 </table>
 
     <div class="summary">
-      <p style="display:flex; justify-content:space-between;"><span>${t('subtotal')}:</span> <span>${subtotal.toFixed(2)}</span></p>
-      ${(receipt.isKitchenDraftReceipt ? receipt.discount : totalDiscount) > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${t('total_discounts')}:</span> <span>-${(receipt.isKitchenDraftReceipt ? receipt.discount : totalDiscount).toFixed(2)}</span></p>` : ''}
+      <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${subtotal.toFixed(2)}</span></p>
+      ${(receipt.isKitchenDraftReceipt ? receipt.discount : totalDiscount) > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${R('total_discounts', { ar: 'إجمالي الخصومات', en: 'Total Discounts' })}:</span> <span>-${(receipt.isKitchenDraftReceipt ? receipt.discount : totalDiscount).toFixed(2)}</span></p>` : ''}
       
       <!-- Taxes -->
       ${taxesHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${taxesHtml}</div>` : ''}
@@ -3002,7 +2996,7 @@ window.printStoredReceipt = function (receiptId) {
       ${deliveryHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${deliveryHtml}</div>` : ''}
       
       <p style="display:flex; justify-content:space-between; font-size:16px; margin-top:5px; border-top:2px solid #000; padding-top:2px;">
-         <span>${t('total')}:</span> 
+         <span>${R('total', { ar: 'الإجمالي', en: 'Total' })}:</span> 
          <span>${receipt.total.toFixed(2)}</span>
       </p>
     </div>

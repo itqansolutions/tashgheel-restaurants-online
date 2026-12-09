@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v13-delivery';
+const CACHE_NAME = 'tashgheel-cache-v14-order-details';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -34,6 +34,7 @@ const ASSETS_TO_CACHE = [
   '/js/db.js',
   '/js/backup-system.js',
   '/js/print-agent.js',
+  '/js/order-type-details.js',
   '/js/shared-nav.js',
   '/js/translations.js',
   '/js/pos-app.js',

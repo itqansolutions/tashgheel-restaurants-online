@@ -190,6 +190,7 @@ const translations = {
     role_delivery: { en: "Delivery Man", ar: "طيار" },
     role: { en: "Role", ar: "الوظيفة" },
     delivery_man: { en: "Delivery Man:", ar: "الطيار:" },
+    delivery_fee: { en: "Delivery", ar: "التوصيل" },
 
     // Login & Activation
     // Shift Management

@@ -614,6 +614,16 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         const grandTotal = subtotal + taxTotal;
 
         const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72 });
+        const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+        const L = ar
+            ? { shop: 'فاتورة مبدئية - صالة', date: 'التاريخ', subtotal: 'المجموع', taxes: 'الضرائب', total: 'الإجمالي', draft: '*** فاتورة مبدئية غير مدفوعة ***', settle: 'يرجى التوجه للكاشير للسداد.' }
+            : { shop: 'DINE-IN PRE-BILL', date: 'Date', subtotal: 'Subtotal', taxes: 'Taxes', total: 'TOTAL', draft: '*** Pre-Bill / Unpaid Draft ***', settle: 'Please proceed to cashier to settle.' };
+        const shopName = localStorage.getItem('shopName') || 'TASHGHEEL F&B';
+        /* Order type + table, from the same helper the receipts use. */
+        const details = window.OrderDetailsBlock
+            ? window.OrderDetailsBlock({ orderType: 'dine_in', tableName: activeOrder.tableName }, { lang: ar ? 'ar' : 'en' })
+            : '';
+        const paper = ps.paperWidth === 58 ? '58mm' : '80mm';
         const printWin = window.open('', '_blank', 'width=360,height=600');
         if (printWin) {
             printWin.document.write(`
@@ -630,14 +640,15 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                         .divider { border-top: 1px dashed #000; margin: 8px 0; }
                         .row { display: flex; justify-content: space-between; margin: 4px 0; }
                         .bold { font-weight: bold; }
+                        .order-details p { margin: 3px 0; word-break: break-word; overflow-wrap: anywhere; }
                     </style>
                 </head>
-                <body>
-                    <div class="center bold" style="font-size: 16px;">TASHGHEEL F&B</div>
-                    <div class="center">DINE-IN PRE-BILL</div>
+                <body dir="${ar ? 'rtl' : 'ltr'}">
+                    <div class="center bold" style="font-size: 16px;">${shopName}</div>
+                    <div class="center">${L.shop}</div>
                     <div class="divider"></div>
-                    <div class="row"><span>Table:</span><span class="bold">${activeOrder.tableName || 'Table'}</span></div>
-                    <div class="row"><span>Date:</span><span>${new Date().toLocaleString()}</span></div>
+                    ${details}
+                    <div class="row"><span>${L.date}:</span><span>${new Date().toLocaleString(ar ? 'ar-EG' : 'en-US')}</span></div>
                     <div class="divider"></div>
                     ${validItems.map(i => `
                         <div class="row">
@@ -646,13 +657,13 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                         </div>
                     `).join('')}
                     <div class="divider"></div>
-                    <div class="row"><span>Subtotal:</span><span>${formatCurrency(subtotal)} EGP</span></div>
-                    ${taxTotal > 0 ? `<div class="row"><span>Taxes:</span><span>${formatCurrency(taxTotal)} EGP</span></div>` : ''}
+                    <div class="row"><span>${L.subtotal}:</span><span>${formatCurrency(subtotal)} EGP</span></div>
+                    ${taxTotal > 0 ? `<div class="row"><span>${L.taxes}:</span><span>${formatCurrency(taxTotal)} EGP</span></div>` : ''}
                     <div class="divider"></div>
-                    <div class="row bold" style="font-size: 15px;"><span>TOTAL:</span><span>${formatCurrency(grandTotal)} EGP</span></div>
+                    <div class="row bold" style="font-size: 15px;"><span>${L.total}:</span><span>${formatCurrency(grandTotal)} EGP</span></div>
                     <div class="divider"></div>
-                    <div class="center" style="margin-top: 15px; font-size: 11px;">*** Pre-Bill / Unpaid Draft ***<br>Please proceed to cashier to settle.</div>
-                    <script>window.onload = function() { var w = window.opener || window.parent; if (w && w.printPopup) { w.printPopup(document.documentElement.outerHTML, { kind: 'receipt', paper: '58mm', title: 'Pre-Bill' }); } else { window.print(); } };</script>
+                    <div class="center" style="margin-top: 15px; font-size: 11px;">${L.draft}<br>${L.settle}</div>
+                    <script>window.onload = function() { var w = window.opener || window.parent; if (w && w.printPopup) { w.printPopup(document.documentElement.outerHTML, { kind: 'receipt', paper: '${paper}', title: 'Pre-Bill' }); } else { window.print(); } };</script>
                 </body>
                 </html>
             `);
