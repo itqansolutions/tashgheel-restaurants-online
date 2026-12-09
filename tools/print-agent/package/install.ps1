@@ -52,8 +52,15 @@ try {
 
   Write-Host '[4/5] بشغّل البرنامج...'
   $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
-  Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f (Join-Path $installDir 'launch-tray.vbs')) -WindowStyle Hidden | Out-Null
-  $h = Wait-TashgheelAgent -Port $port -Seconds 40
+  $trayVbs = Join-Path $installDir 'launch-tray.vbs'
+  Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $trayVbs) -WindowStyle Hidden | Out-Null
+  $h = Wait-TashgheelAgent -Port $port -Seconds 30
+  if (-not $h) {
+    # The previous tray may still have held its single-instance lock.
+    Start-Sleep -Seconds 2
+    Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $trayVbs) -WindowStyle Hidden | Out-Null
+    $h = Wait-TashgheelAgent -Port $port -Seconds 30
+  }
   if (-not $h) { throw ('the print agent did not answer on 127.0.0.1:' + $port) }
 
   Write-Host '[5/5] تمام.'
