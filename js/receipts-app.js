@@ -462,7 +462,10 @@ window.printStoredReceipt = async function (receiptId) {
     const shopName = localStorage.getItem('shopName') || 'Tashgheel Restaurant';
     const shopAddress = localStorage.getItem('shopAddress') || '';
     const shopLogo = localStorage.getItem('shopLogo') || '';
-    const receiptFooterMessage = localStorage.getItem('footerMessage') || '';
+    const footerLang = localStorage.getItem('pos_language') || 'en';
+    const receiptFooterMessage = window.ReceiptFooter
+        ? window.ReceiptFooter(localStorage.getItem('footerMessage') || '', footerLang)
+        : (localStorage.getItem('footerMessage') || '');
 
     const lang = localStorage.getItem('pos_language') || 'en';
 
@@ -563,6 +566,16 @@ window.printStoredReceipt = async function (receiptId) {
 
     const dir = lang === 'ar' ? 'rtl' : 'ltr';
     const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
+    /* The summary mirrors the stored sale, so a discount line can never print
+       without the total having deducted it. Recomputed values are the fallback. */
+    const brandFooter = window.ReceiptBrandFooter
+        ? window.ReceiptBrandFooter({ narrow: ps.paperWidth === 58, lang: footerLang })
+        : '';
+    const shownSubtotal = Number(receipt.subtotal) > 0 ? Number(receipt.subtotal) : subtotal;
+    const shownDiscount = (receipt.discount != null && Number(receipt.discount) >= 0)
+        ? Number(receipt.discount)
+        : totalDiscount;
+
     const itemsTable = window.ReceiptItemsTable
         ? window.ReceiptItemsTable(receiptItemRows, { narrow: ps.paperWidth === 58 })
         : `<table><tbody>${itemsHtml}</tbody></table>`;
@@ -648,7 +661,7 @@ window.printStoredReceipt = async function (receiptId) {
     <h2 class="center">${shopName}</h2>
     <p class="center">${shopAddress}</p>
     <hr/>
-    <p>${t('receipt_no', 'رقم الإيصال') || 'Receipt No'}: #${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</p>
+    <p>${t('receipt_no', 'رقم الإيصال') || 'Receipt No'}: <span dir="ltr">#${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</span></p>
     ${receipt.cashier ? `<p>${t('cashier', 'الكاشير') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
     ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
 
@@ -658,8 +671,8 @@ window.printStoredReceipt = async function (receiptId) {
     ${itemsTable}
 
     <div class="summary">
-      <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${subtotal.toFixed(2)}</span></p>
-      ${totalDiscount > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${R('total_discounts', { ar: 'إجمالي الخصومات', en: 'Total Discounts' })}:</span> <span>-${totalDiscount.toFixed(2)}</span></p>` : ''}
+      <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${shownSubtotal.toFixed(2)}</span></p>
+      ${shownDiscount > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${R('total_discounts', { ar: 'إجمالي الخصومات', en: 'Total Discounts' })}:</span> <span>-${shownDiscount.toFixed(2)}</span></p>` : ''}
 
       <!-- Taxes -->
       ${taxesHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${taxesHtml}</div>` : ''}
@@ -675,10 +688,7 @@ window.printStoredReceipt = async function (receiptId) {
 
     <hr/>
     ${receiptFooterMessage ? `<p class="footer" style="font-size:13px; font-weight: bold;">${receiptFooterMessage}</p>` : ''}
-    <p class="footer">
-      <strong>Tashgheel POS &copy; 2025</strong><br>
-      ${t('Powered by <strong>Itqan Solutions</strong>', 'مدعوم من <strong>إتقان سولوشنز</strong>')}
-    </p>
+    ${brandFooter}
   </div>
   <div class="receipt-actions">
     <button type="button" class="do-print">🖨️ ${t('Print', 'طباعة')}</button>

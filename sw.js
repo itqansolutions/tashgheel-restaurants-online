@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v17-item-widths';
+const CACHE_NAME = 'tashgheel-cache-v18-receipt-footer';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

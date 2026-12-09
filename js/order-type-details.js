@@ -182,6 +182,41 @@
         return ' (' + text + ')';
     };
 
+    var DEFAULT_FOOTERS = [
+        'thank you for your visit', 'thank you for your visit!',
+        'thank you for your business', 'thank you for your business!',
+        'شكراً لزيارتكم', 'شكرا لزيارتكم'
+    ];
+
+    /* The shop's footer prints as the shop typed it. When it is one of the built-in
+     * defaults it follows the receipt language instead, so an Arabic sheet never
+     * ends in English just because the setting was seeded in English. */
+    window.ReceiptFooter = function (text, lang) {
+        var value = String(text == null ? '' : text).trim();
+        if (!value) return '';
+        if (DEFAULT_FOOTERS.indexOf(value.toLowerCase()) === -1) return value;
+        return lang === 'ar' ? 'شكراً لزيارتكم' : 'Thank you for your visit';
+    };
+
+    /* Footer QR: the F&B landing page, https://itqansolutions.org/tashgheel-restaurants.html
+     * (the customer-facing Tashgheel F&B page, not the admin app). Generated once as an
+     * SVG data URI so it prints sharp at 58mm and needs no network at print time. */
+    var FOOTER_QR = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMjAwIiB2aWV3Qm94PSIwIDAgMzMgMzMiIHNoYXBlLXJlbmRlcmluZz0iY3Jpc3BFZGdlcyI+PHBhdGggZmlsbD0iI2ZmZmZmZiIgZD0iTTAgMGgzM3YzM0gweiIvPjxwYXRoIHN0cm9rZT0iIzAwMDAwMCIgZD0iTTAgMC41aDdtNCAwaDJtMSAwaDFtMSAwaDJtMSAwaDVtMiAwaDdNMCAxLjVoMW01IDBoMW0yIDBoMW0yIDBoMW0yIDBoMm00IDBoMW0yIDBoMW0xIDBoMW01IDBoMU0wIDIuNWgxbTEgMGgzbTEgMGgxbTEgMGg0bTIgMGgybTIgMGg2bTIgMGgxbTEgMGgzbTEgMGgxTTAgMy41aDFtMSAwaDNtMSAwaDFtMSAwaDFtMiAwaDFtMyAwaDFtMiAwaDJtMiAwaDNtMSAwaDFtMSAwaDNtMSAwaDFNMCA0LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0xIDBoMW0zIDBoM20xIDBoNG0xIDBoMW0yIDBoMW0xIDBoM20xIDBoMU0wIDUuNWgxbTUgMGgxbTEgMGgxbTEgMGgxbTIgMGgxbTMgMGgybTEgMGgxbTMgMGgxbTEgMGgxbTUgMGgxTTAgNi41aDdtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDdNOCA3LjVoM20zIDBoMW0xIDBoMW0zIDBoNU0wIDguNWgxbTEgMGg1bTIgMGgzbTEgMGgybTIgMGgzbTIgMGgxbTEgMGgxbTEgMGg1TTAgOS41aDJtMSAwaDFtNCAwaDFtNCAwaDFtMiAwaDVtMiAwaDFtMiAwaDJtMSAwaDJtMSAwaDFNMSAxMC41aDJtMSAwaDEybTEgMGgxbTIgMGgxbTEgMGgxbTIgMGgxbTIgMGgxbTEgMGgyTTEgMTEuNWgxbTIgMGgxbTIgMGgxbTEgMGgxbTIgMGgybTEgMGg3bTIgMGgybTIgMGgzTTEgMTIuNWgxbTIgMGgxbTEgMGgxbTEgMGgxbTIgMGgybTEgMGgzbTIgMGgxbTIgMGgxbTIgMGgxbTEgMGgzbTIgMGgxTTAgMTMuNWg0bTEgMGgxbTEgMGgzbTIgMGgybTEgMGgxbTEgMGg0bTEgMGgybTEgMGgybTIgMGg0TTAgMTQuNWgxbTEgMGgxbTEgMGgxbTEgMGgxbTUgMGg2bTQgMGgxbTIgMGg3TTEgMTUuNWg0bTIgMGg2bTEgMGgybTIgMGgxbTEgMGgzbTIgMGgzbTEgMGgyTTAgMTYuNWgxbTIgMGgxMW0xIDBoM200IDBoMW0xIDBoMm0xIDBoMm0zIDBoMU0yIDE3LjVoMm00IDBoM20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoNG0xIDBoMW0yIDBoMm0xIDBoMm0xIDBoMU0xIDE4LjVoMW0xIDBoMW0yIDBoMW00IDBoMW0xIDBoMW0xIDBoMm0xIDBoMW0xIDBoM200IDBoMm0xIDBoMk0wIDE5LjVoMW0xIDBoMW0yIDBoMW0xIDBoMm0xIDBoMW0xIDBoMW0xIDBoMW0xIDBoMW00IDBoMW0yIDBoOU0zIDIwLjVoMW0xIDBoMm03IDBoMW0zIDBoM20xIDBoMW0yIDBoMW0yIDBoMm0xIDBoMU0wIDIxLjVoMW0xIDBoMW00IDBoNG0yIDBoMW0xIDBoM20xIDBoMm0xIDBoMm0xIDBoMm0yIDBoMm0xIDBoMU0wIDIyLjVoMW0yIDBoNG0zIDBoMm0xIDBoMm0yIDBoMW0zIDBoMm0zIDBoMW0yIDBoM00wIDIzLjVoMW0yIDBoMW0zIDBoNG0yIDBoMW0yIDBoMW00IDBoMW0yIDBoMm0yIDBoNE0wIDI0LjVoMW0yIDBoMW0yIDBoNW02IDBoMW0xIDBoMW0yIDBoMW0xIDBoNW0yIDBoMU04IDI1LjVoNG0xIDBoMm0yIDBoMW0xIDBoNm0zIDBoMW0xIDBoMW0xIDBoMU0wIDI2LjVoN20yIDBoNW0xIDBoM201IDBoMm0xIDBoMW0xIDBoMW0xIDBoMk0wIDI3LjVoMW01IDBoMW0xIDBoN20xIDBoM20xIDBoNW0zIDBoM00wIDI4LjVoMW0xIDBoM20xIDBoMW0xIDBoMm0xIDBoM20xIDBoMm03IDBoNm0yIDBoMU0wIDI5LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0xIDBoMm0xIDBoM20yIDBoNG0yIDBoMm0yIDBoMm0xIDBoMk0wIDMwLjVoMW0xIDBoM20xIDBoMW0xIDBoNG0yIDBoNW0yIDBoN20yIDBoMU0wIDMxLjVoMW01IDBoMW0yIDBoMm0xIDBoMW0xIDBoMm0yIDBoNW0yIDBoMW0yIDBoMW0xIDBoMU0wIDMyLjVoN20xIDBoM20xIDBoNG0xIDBoMW0xIDBoMm0xIDBoM20yIDBoMW0zIDBoMSIvPjwvc3ZnPgo=';
+
+    window.ReceiptBrandFooter = function (opts) {
+        var options = opts || {};
+        var narrow = options.narrow !== false;
+        var lang = options.lang === 'ar' ? 'ar' : 'en';
+        var mm = narrow ? 15 : 17;
+        var hint = lang === 'ar' ? 'امسح الكود للمزيد' : 'Scan for more';
+        return '<div style="display:flex;align-items:center;justify-content:center;gap:5px;margin:4px 0 3mm;">' +
+            '<img src="' + FOOTER_QR + '" alt="" style="width:' + mm + 'mm;height:' + mm + 'mm;display:block;">' +
+            '<div dir="ltr" style="text-align:left;line-height:1.15;">' +
+            '<div style="font-weight:bold;font-size:1.05em;">Tashgheel F&amp;B</div>' +
+            '<div style="font-size:0.72em;color:#333;">' + hint + '</div>' +
+            '</div></div>';
+    };
+
     window.OrderTypeLabel = function (type) {
         var labels = LABELS[lang()];
         return labels[orderTypeOf({ orderType: type })];

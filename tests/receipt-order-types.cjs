@@ -26,7 +26,7 @@ const TYPES = {
         id: 'REC-QA-DINEIN', receiptNo: '0013', orderType: 'dine_in', method: 'cash',
         date: '2026-12-09T15:45:00.000Z', cashier: 'أحمد', salesman: '', tableId: 'tbl-4', tableName: 'طاولة ٤',
         items: [{ name: 'مشوي مشكل', qty: 1, price: 210, discount: { type: 'value', value: 10 } }],
-        subtotal: 210, discount: 0, tax: 29.4, deliveryFee: 0, total: 239.4
+        subtotal: 210, discount: 10, tax: 28, deliveryFee: 0, total: 228
     },
     take_away: {
         id: 'REC-QA-TAKEAWAY', receiptNo: '0014', orderType: 'take_away', method: 'cash',
@@ -95,7 +95,11 @@ async function render(browser, html, label) {
             const widest = Math.max(...td.innerText.split(/\s+/).filter(Boolean).map(w => meas(w, `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`)));
             return widest > avail + 1 ? td.innerText.trim().split(/\s+/).sort((a, b) => b.length - a.length)[0] : '';
         }).filter(Boolean) : [];
-        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, heads, headHeights, headsSingleLine, nowrap, splitNumbers, nameBreaks, tableText: table ? table.innerText : '' };
+        const qr = sheet.querySelector('img[src^="data:image/svg"]');
+        const qrBox = qr ? qr.getBoundingClientRect() : null;
+        const qrMm = qrBox ? Math.round((qrBox.width / 96 * 25.4) * 10) / 10 : 0;
+        const qrLoaded = qr ? (qr.complete && qr.naturalWidth > 0) : false;
+        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, heads, headHeights, headsSingleLine, nowrap, splitNumbers, nameBreaks, qrMm, qrLoaded, tableText: table ? table.innerText : '' };
     });
     const file = path.join(OUT, label + '.png');
     await page.screenshot({ path: file, fullPage: true });
@@ -104,6 +108,12 @@ async function render(browser, html, label) {
 }
 
 (async () => {
+    /* A sale that does not reconcile would print a sheet that does not reconcile:
+       subtotal - discount + tax + fee must equal the stored total. */
+    for (const [type, sale] of Object.entries(TYPES)) {
+        const sum = Math.round((sale.subtotal - sale.discount + sale.tax + (sale.deliveryFee || 0)) * 100) / 100;
+        check(`fixture ${type} reconciles (${sale.subtotal} - ${sale.discount} + ${sale.tax} + ${sale.deliveryFee || 0} = ${sum})`, Math.abs(sum - sale.total) < 0.01, `total is ${sale.total}`);
+    }
     fs.mkdirSync(OUT, { recursive: true });
     const server = await serve();
     const base = 'http://127.0.0.1:' + server.address().port;
@@ -131,6 +141,7 @@ async function render(browser, html, label) {
                     check(`pos ${type} ${paper}mm numbers never wrap`, overflow.nowrap && !overflow.splitNumbers, JSON.stringify({ nowrap: overflow.nowrap, split: overflow.splitNumbers }));
                     check(`pos ${type} ${paper}mm headers never break mid-word`, overflow.headsSingleLine, JSON.stringify(overflow.headHeights));
                     check(`pos ${type} ${paper}mm item names keep whole words`, overflow.nameBreaks.length === 0, JSON.stringify(overflow.nameBreaks));
+                    check(`pos ${type} ${paper}mm QR renders at ${paper === 58 ? 15 : 17}mm`, overflow.qrLoaded && Math.abs(overflow.qrMm - (paper === 58 ? 15 : 17)) <= 0.6, JSON.stringify({ mm: overflow.qrMm, loaded: overflow.qrLoaded }));
                     if (type === 'dine_in') {
                         check(`pos dine_in ${paper}mm keeps the line discount`, paper === 58 ? overflow.tableText.includes('الخصم: 10.00') : overflow.tableText.includes('10.00'), overflow.tableText);
                     }
@@ -155,6 +166,13 @@ async function render(browser, html, label) {
                     }[type];
                     forbidden.forEach(word => check(`pos ${type} ${paper}mm does not print "${word}"`, !text.includes(word), text));
                     check(`pos ${type} ${paper}mm tax label carries no false rate`, !/[٠0]٪|\(0%\)/.test(text), text);
+                    check(`pos ${type} ${paper}mm prints the receipt number with the hash first`, printed.html.includes('dir="ltr">#' + sale.receiptNo), printed.html.slice(0, 400));
+                    check(`pos ${type} ${paper}mm footer follows the sheet language`, text.includes('شكراً لزيارتكم'), text);
+                    check(`pos ${type} ${paper}mm footer carries the brand and the QR`, text.includes('Tashgheel F&B') && printed.html.includes('data:image/svg+xml;base64'), text);
+                    if (type === 'dine_in') {
+                        check(`pos dine_in ${paper}mm prints the discounted total`, text.includes('228.00') && !text.includes('239.40'), text);
+                        check(`pos dine_in ${paper}mm subtotal minus discount plus tax equals the total`, /210\.00/.test(text) && /-10\.00/.test(text) && /28\.00/.test(text) && /228\.00/.test(text), text);
+                    }
                     fs.writeFileSync(path.join(OUT, `pos-${type}-${paper}mm.txt`), text);
                     results.push({ name: `screenshot ${file}`, ok: true });
                 }
@@ -239,6 +257,35 @@ async function render(browser, html, label) {
             const { file } = await render(browser, printed.html, 'pos-tax-' + label + '-58mm');
             results.push({ name: `screenshot ${file}`, ok: true });
         }
+    }
+
+    /* ── Footer: a built-in default follows the sheet language, custom text does not ── */
+    for (const [label, footer, mustHave, mustNot] of [
+        ['default-en', 'THANK YOU FOR YOUR VISIT', 'شكراً لزيارتكم', 'THANK YOU FOR YOUR VISIT'],
+        ['custom-en', 'Follow us on Instagram', 'Follow us on Instagram', '']
+    ]) {
+        const { context, page } = await newPage(browser, base, 58);
+        await page.route('**/js/auth.js', r => r.fulfill({ body: '' }));
+        await page.route('**/js/web-adapter.js', r => r.fulfill({ body: '' }));
+        await page.addInitScript(({ sale, footer }) => {
+            window.localStorage.setItem(sale.id, JSON.stringify(sale));
+            window.localStorage.setItem('footerMessage', footer);
+            window.apiFetch = async () => ({ success: true });
+        }, { sale: TYPES.take_away, footer });
+        await page.goto(base + '/pos.html', { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(400);
+        await page.evaluate(() => { window.__printed = null; window.printHtml = (html) => { window.__printed = { html: String(html || '') }; }; });
+        await page.evaluate(id => window.printStoredReceipt(id), TYPES.take_away.id);
+        await page.waitForTimeout(200);
+        const printed = await page.evaluate(() => window.__printed);
+        const c = await browser.newContext();
+        const pp = await c.newPage();
+        await pp.setContent(printed ? printed.html : '');
+        const text = await pp.evaluate(() => document.body.innerText);
+        await c.close();
+        await context.close();
+        check(`footer ${label}: prints "${mustHave}"`, text.includes(mustHave), text);
+        if (mustNot) check(`footer ${label}: does not print "${mustNot}"`, !text.includes(mustNot), text);
     }
 
     await browser.close();
