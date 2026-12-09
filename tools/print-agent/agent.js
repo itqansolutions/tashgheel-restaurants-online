@@ -497,7 +497,15 @@ async function handle(req, res) {
     const html = body && typeof body.html === 'string' ? body.html : '';
     if (!html) return json(res, 400, { error: 'html is required' }, origin);
     const title = body && typeof body.title === 'string' ? body.title.trim() : '';
-    const safeTitle = (title || 'report').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'report';
+    // Keep the manager's own words, including Arabic: Windows file names take
+    // them fine, and "تقرير الموردين-2026-12-09-1720.pdf" is readable in the
+    // folder where the app told him to look. Only strip what Windows rejects.
+    const safeTitle = (title || 'report')
+      .replace(/[\\/:*?"<>|\r\n\t]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/[. ]+$/, '')
+      .trim()
+      .slice(0, 60) || 'report';
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
