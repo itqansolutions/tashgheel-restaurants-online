@@ -1076,6 +1076,8 @@ window.toggleOrderType = function () {
       item.basePrice = basePrice;
       let unitPrice = basePrice;
       item.addons.forEach(a => unitPrice += a.price);
+      // Chosen options keep their price delta when the order type re-prices the cart.
+      unitPrice += optionsPrice(item.options);
       item.price = unitPrice;
     });
     updateCartDisplay();
