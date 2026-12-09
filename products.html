@@ -330,21 +330,11 @@
               </div>
               <div class="space-y-2">
                 <label class="block text-sm font-medium text-slate-700" data-en="Image (link or upload)" data-ar="الصورة (لينك أو رفع)">Image (link or upload)</label>
-                <div class="flex gap-2">
-                  <input type="text" id="product-image"
-                    class="flex-1 min-w-0 px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                    data-en-placeholder="Paste an image link" data-ar-placeholder="الصق لينك الصورة" placeholder="https://..."
-                    oninput="previewProductImage()">
-                  <button type="button" id="product-image-upload-btn"
-                    class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700 font-bold flex items-center gap-1"
-                    onclick="document.getElementById('product-image-file').click()">
-                    <span class="material-symbols-outlined text-[18px]">upload</span>
-                    <span data-en="Upload" data-ar="رفع">Upload</span>
-                  </button>
-                  <input type="file" id="product-image-file" accept="image/jpeg,image/png,image/webp" class="hidden"
-                    onchange="uploadProductImage(this)">
-                </div>
-                <div class="flex items-center gap-3">
+                <input type="text" id="product-image"
+                  class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  data-en-placeholder="Paste an image link" data-ar-placeholder="الصق لينك الصورة" placeholder="https://..."
+                  oninput="previewProductImage()">
+                <div class="flex items-center gap-3 flex-wrap">
                   <div id="product-image-preview"
                     class="w-14 h-14 shrink-0 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden text-slate-300">
                     <span class="material-symbols-outlined">image</span>
@@ -354,8 +344,11 @@
                     <button type="button" id="product-image-clear" class="hidden text-xs text-red-600 font-bold text-start"
                       data-en="Remove image" data-ar="شيل الصورة" onclick="clearProductImage()">Remove image</button>
                   </div>
+                  <!-- The app turns this into its own translated "choose file" button -->
+                  <input type="file" id="product-image-file" accept="image/jpeg,image/png,image/webp"
+                    onchange="uploadProductImage(this)">
                 </div>
-                <p class="text-[11px] leading-snug text-slate-400" data-en="JPG, PNG or WEBP up to 12 MB. The photo is resized for the menu automatically." data-ar="JPG أو PNG أو WEBP لحد ١٢ ميجا، والصورة بتتصغر للمنيو أوتوماتيك.">JPG, PNG or WEBP up to 12 MB. The photo is resized for the menu automatically.</p>
+                <p class="text-xs leading-snug text-slate-400" data-en="JPG, PNG or WEBP up to 12 MB. The photo is resized for the menu automatically." data-ar="JPG أو PNG أو WEBP لحد ١٢ ميجا، والصورة بتتصغر للمنيو أوتوماتيك.">JPG, PNG or WEBP up to 12 MB. The photo is resized for the menu automatically.</p>
               </div>
             </div>
           </div>
