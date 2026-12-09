@@ -742,12 +742,51 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // === Kitchen Printers Mappings ===
+  // The menu items live under the 'spare_parts' data key (that is what DB.getParts
+  // reads and what the menu pages write; 'products' is only its legacy fallback).
+  // Reading 'products' straight from storage left this list empty on every
+  // account, however many categories the menu actually had.
+  function mappingCategories() {
+    let products = [];
+    try {
+      products = (window.DB && typeof window.DB.getParts === 'function')
+        ? (window.DB.getParts() || [])
+        : (window.EnhancedSecurity?.getSecureData('products') || []);
+    } catch (e) { products = []; }
+    const seen = {}, out = [];
+    (Array.isArray(products) ? products : []).forEach(function (p) {
+      const cat = String((p && p.category) || '').trim();
+      if (cat && !seen[cat]) { seen[cat] = 1; out.push(cat); }
+    });
+    return out.sort(function (a, b) { return a.localeCompare(b); });
+  }
+
+  // Refills the category list of the rows already on screen without touching
+  // what is picked in them, so a refresh of the menu cannot wipe a choice.
+  function refreshMappingCategoryOptions() {
+    const categories = mappingCategories();
+    document.querySelectorAll('.mapping-category').forEach(function (sel) {
+      const current = sel.value;
+      let html = '<option value="">' + (categories.length ? '-- Select Category --' : '-- No menu categories yet --') + '</option>';
+      categories.forEach(function (cat) {
+        html += '<option value="' + agentEsc(cat) + '"' + (cat === current ? ' selected' : '') + '>' + agentEsc(cat) + '</option>';
+      });
+      if (current && categories.indexOf(current) === -1) {
+        html += '<option value="' + agentEsc(current) + '" selected>' + agentEsc(current) + ' (not in the menu now)</option>';
+      }
+      sel.innerHTML = html;
+    });
+  }
+
+  // The rows are first drawn before the account's menu has arrived from the
+  // server, so remember that build and redo it once the data is in.
+  let printerMappingsBuiltBeforeData = false;
+
   window.addPrinterMappingRow = function(category = '', printer = '') {
     const container = document.getElementById('printer-mappings-list');
     if (!container) return;
 
-    const products = window.EnhancedSecurity?.getSecureData('products') || [];
-    const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
+    const categories = mappingCategories();
 
     const row = document.createElement('div');
     row.className = "flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100 printer-mapping-row";
@@ -756,9 +795,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return '<option value="' + n + '"' + (n === printer ? ' selected' : '') + '>' + n + '</option>';
     }).join('');
 
-    let optionsHtml = `<option value="">-- Select Category --</option>`;
+    let optionsHtml = `<option value="">${categories.length ? '-- Select Category --' : '-- No menu categories yet --'}</option>`;
     categories.forEach(cat => {
-      optionsHtml += `<option value="${cat}" ${cat === category ? 'selected' : ''}>${cat}</option>`;
+      optionsHtml += `<option value="${agentEsc(cat)}" ${cat === category ? 'selected' : ''}>${agentEsc(cat)}</option>`;
     });
 
     row.innerHTML = `
@@ -786,6 +825,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const container = document.getElementById('printer-mappings-list');
     if (!container) return;
     container.innerHTML = '';
+    printerMappingsBuiltBeforeData = !window.SystemReady;
 
     const settings = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
     const printers = settings.printers || {};
@@ -1152,6 +1192,7 @@ document.addEventListener('DOMContentLoaded', () => {
     list.innerHTML = names.length ? '' : '<p class="text-xs text-slate-500">No stations yet. Detect printers above, then add a station for each printer.</p>';
     names.forEach(function (n) { window.addStationRow(n, map[n] || ''); });
     refreshMappingStationOptions();
+    refreshMappingCategoryOptions();
   };
   function refreshMappingStationOptions() {
     const names = stationNamesFromSettings();
@@ -1445,6 +1486,14 @@ document.addEventListener('DOMContentLoaded', () => {
     window.restorePrinterMap();
     if (typeof window.loadStations === 'function') window.loadStations();
     if (typeof window.loadPrintAgent === 'function') window.loadPrintAgent();
+    // A row list drawn before the menu and the settings landed has an empty
+    // category list and cannot show saved mappings; draw it again now.
+    if (printerMappingsBuiltBeforeData) {
+      printerMappingsBuiltBeforeData = false;
+      window.loadPrinterMappings();
+    } else {
+      refreshMappingCategoryOptions();
+    }
   });
 
 });
