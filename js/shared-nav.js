@@ -803,7 +803,7 @@ window.buildKitchenTicketHtml = function (sale, ps) {
         <style>
             ${fontFace}
             @page { size: ${pset.pageWidthMm || paperWidth}mm 297mm; margin: 0; }
-            body { font-family: ${fontFamily}; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; text-align: ${ar ? 'right' : 'left'}; }
+            body { font-family: ${fontFamily}; padding: 4px; width: ${contentWidth}mm; box-sizing: border-box; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; text-align: ${ar ? 'right' : 'left'}; }
             .top { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 6px; margin-bottom: 8px; }
             /* letter-spacing breaks the joins between Arabic letters, so it only applies in English */
             .kind { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: ${ar ? '0' : '2px'}; }

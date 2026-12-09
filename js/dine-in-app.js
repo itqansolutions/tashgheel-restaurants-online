@@ -661,7 +661,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                     <title>Pre-Bill - ${activeOrder.tableName || 'Table'}</title>
                     <style>
                         @page { size: ${ps.pageWidthMm || ps.paperWidth}mm 297mm; margin: 0; }
-                        body { font-family: Arial, "Segoe UI", sans-serif; padding: 6px; width: ${ps.contentWidthMm}mm; margin: 0 auto; font-size: ${ps.paperWidth === 58 ? 10 : 13}px; color: #000; }
+                        body { font-family: Arial, "Segoe UI", sans-serif; padding: 6px; width: ${ps.contentWidthMm}mm; box-sizing: border-box; margin: 0 auto; font-size: ${ps.paperWidth === 58 ? 10 : 13}px; color: #000; }
                         .center { text-align: center; }
                         .right { text-align: right; }
                         .divider { border-top: 1px dashed #000; margin: 8px 0; }
