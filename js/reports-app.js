@@ -373,8 +373,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const { totals, products, aggs } = ctx;
 
     document.getElementById('inv-stock-cost').textContent = totals.stockCost.toFixed(2) + ' EGP';
-    document.getElementById('inv-retail-value').textContent = totals.retailValue.toFixed(2) + ' EGP';
-    setProfitValue('inv-expected-profit', totals.expectedStockProfit, ' EGP');
+    if (totals.retailValue > 0) {
+      document.getElementById('inv-retail-value').textContent = totals.retailValue.toFixed(2) + ' EGP';
+      setProfitValue('inv-expected-profit', totals.expectedStockProfit, ' EGP');
+    } else {
+      // No sellable stocked items (ingredients only): a 0 retail value and a negative "profit" would be wrong.
+      document.getElementById('inv-retail-value').textContent = '—';
+      const ep = document.getElementById('inv-expected-profit');
+      ep.textContent = '—'; ep.style.color = '#64748b';
+    }
     document.getElementById('inv-low-stock').textContent = totals.lowStockCount;
 
     window.ReportCharts.renderStockCategory(aggs.stockCategory);

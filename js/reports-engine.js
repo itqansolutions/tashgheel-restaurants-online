@@ -383,7 +383,9 @@ async function buildReportContext() {
 
     // Inventory Aggregation
     // Inventory Aggregation (Unified Products + Ingredients)
-    const combinedInventory = [...rawProducts];
+    // Made-to-order dishes (recipes) have no stock of their own: their stock is the ingredients.
+    // Counting them showed hundreds of false "low stock" items and negative stock values.
+    const combinedInventory = rawProducts.filter(p => !(p.type === 'composite' || p.itemType === 'recipe'));
 
     // Normalize Ingredients
     if (rawIngredients && Array.isArray(rawIngredients)) {
