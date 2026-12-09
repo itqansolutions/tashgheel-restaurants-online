@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v56-option-price-keep';
+const CACHE_NAME = 'tashgheel-cache-v57-void-order';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

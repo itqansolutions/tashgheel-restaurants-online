@@ -165,6 +165,19 @@ router.post('/:id/revise',async(req,res)=>{try{
  });
  res.json(result);
 }catch(e){res.status(e.status||500).json({error:e.message});}});
+/* Void a kitchen order. Whatever state it is in - open, half sent, already marked
+ * ready on the screen - the cashier can end it without a sale. This is the way out
+ * of an order nobody can complete; it never creates a Sale and never touches stock. */
+router.post('/:id/void',async(req,res)=>{try{
+ const out=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);
+  if(d.status==='closed')fail('This kitchen order was already closed as a sale. Void the bill from the invoices list instead.',409);
+  if(d.status==='voided')return d;
+  d.status='voided';d.voidedAt=new Date().toISOString();d.voidedBy=(req.user&&req.user.username)||req.userId||'staff';d.version=(d.version||1)+1;
+  await save(tx,req,d);
+  await tx.auditLog.create({data:{tenantId:req.tenantId,branchId:req.branchId,userId:req.userId,action:'KITCHEN_DRAFT_VOID',details:{draftId:d.id,orderNo:d.orderNo||'',total:d.total||0,reason:String((req.body&&req.body.reason)||'').slice(0,200)},ipAddress:req.ip}});
+  return d;});
+ res.json({success:true,draft:out});
+}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/status',async(req,res)=>{try{const draft=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);if(d.status!=='open'&&d.status!=='closed')fail('Draft is not open');const status=req.body.status;if(!['preparing','ready'].includes(status))fail('Invalid kitchen status',400);if(d.kitchenStatus==='ready'&&status!=='ready')fail('Cannot move kitchen state backwards');if(d.kitchenStatus!==status){d.kitchenStatus=status;d.version++;await save(tx,req,d);}return d;});res.json({success:true,draft});}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/close',async(req,res)=>{const stockWarnings=[];try{const result=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);
  const tender={method:req.body.method,splitCash:req.body.splitCash??0,splitCard:req.body.splitCard??0};if(!['cash','card','split','mobile','talabat_cash','talabat_visa'].includes(tender.method))fail('Invalid tender',400);money(tender.splitCash,'split cash');money(tender.splitCard,'split card');const closeHash=crypto.createHash('sha256').update(stable(tender)).digest('hex');

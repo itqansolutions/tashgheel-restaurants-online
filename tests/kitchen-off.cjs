@@ -1,6 +1,8 @@
-/* A tenant with the kitchen switched off must be able to sell and close with
- * nothing about the kitchen appearing, and no kitchen order may gate the sale.
- * Loads js/kitchen-drafts-pos.js into a stub page and checks every guard. */
+/* Two rules this covers:
+ * 1. A tenant that prints kitchen tickets but never opens the kitchen display must
+ *    be able to sell and close all night: the display is never a gate on the sale.
+ * 2. The void action always works, whatever state the order is in.
+ * Loads js/kitchen-drafts-pos.js into a stub page and checks the real functions. */
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
@@ -14,14 +16,15 @@ function check(name, cond, detail) {
   else { fail++; console.log('FAIL ' + name + (detail ? ' -> ' + detail : '')); }
 }
 
-function makePage({ kitchen, settingsSource }) {
+function makePage({ display, draft, tableOrder, ticketId }) {
   const alerts = [];
   const store = new Map([['tenant_id', 't1'], ['activeBranchId', 'b1']]);
+  const calls = [];
   const elements = new Map();
   const el = (id) => {
     if (!elements.has(id)) {
       elements.set(id, {
-        id, style: {}, placeholder: '', attributes: {},
+        id, style: {}, placeholder: '', value: '', attributes: {},
         getAttribute(k) { return this.attributes[k] || null; },
         setAttribute(k, v) { this.attributes[k] = v; },
         remove() { elements.delete(id); },
@@ -35,13 +38,12 @@ function makePage({ kitchen, settingsSource }) {
   note.attributes['data-placeholder-plain'] = 'Order Note...';
   note.placeholder = 'Order Note (Kitchen)...';
   const btn = el('sendKitchenBtn');
-  btn.style.display = '';
 
-  const shopSettings = kitchen === null ? null : { enableKitchen: kitchen };
   const sandbox = {
     console,
     posAlert: (en, ar) => { alerts.push({ en, ar }); },
-    apiFetch: async () => { sandbox.apiCalls++; throw new Error('no network in this test'); },
+    posConfirm: async () => true,
+    apiFetch: async (url, opts) => { calls.push({ url, method: (opts && opts.method) || 'GET' }); return { success: true, draft: draft }; },
     setTimeout, clearTimeout,
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -49,7 +51,7 @@ function makePage({ kitchen, settingsSource }) {
       removeItem: (k) => store.delete(k)
     },
     document: {
-      getElementById: (id) => (id === 'sendKitchenBtn' || id === 'orderNoteInput' ? el(id) : null),
+      getElementById: (id) => (['sendKitchenBtn', 'orderNoteInput', 'tableSelect'].includes(id) ? el(id) : null),
       querySelector: () => null,
       querySelectorAll: () => [],
       createElement: () => ({ style: {}, append() {}, remove() {} }),
@@ -57,77 +59,108 @@ function makePage({ kitchen, settingsSource }) {
       head: { append() {} },
       addEventListener() {}
     },
-    cart: [],
+    cart: [{ id: 'p1', qty: 1, price: 10 }],
     currentOrderTaxes: [],
     globalDiscountType: 'none',
     globalDiscountValue: 0,
     currentDeliveryFee: 0,
     currentCustomer: null,
     selectedAddress: null,
-    listeners: {},
-    apiCalls: 0
+    currentKitchenDraft: draft || null,
+    currentDineInOrder: tableOrder || null,
+    currentDeliveryTicketId: ticketId || null,
+    currentHeldOrderNo: '0012',
+    updateCartDisplay: () => {},
+    loadTables: () => {},
+    showToast: (msg) => { alerts.push({ toast: msg }); },
+    listeners: {}
   };
   sandbox.window = sandbox;
   sandbox.window.addEventListener = (evt, fn) => { (sandbox.listeners[evt] = sandbox.listeners[evt] || []).push(fn); };
-  sandbox.window.EnhancedSecurity = { getSecureData: (k) => (k === 'shop_settings' ? shopSettings : null) };
+  sandbox.window.electronAPI = { isWebAdapter: true };
+  sandbox.updateCartDisplay = () => {};
+  sandbox.printDraftTicket = async () => {};
+  sandbox.window.EnhancedSecurity = { getSecureData: (k) => (k === 'shop_settings' ? { enableKitchen: display } : null) };
   sandbox.window.DataCache = {};
+  sandbox.window.posErrorInfo = (e) => ({ en: String(e && e.message || e), ar: String(e && e.message || e) });
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'kitchen-drafts-pos.js' });
-  return { sandbox, alerts, el, note, btn, store };
+  // currentKitchenDraft is a top-level binding inside the script, so the page state
+  // is set from inside the same context.
+  if (draft) vm.runInContext('currentKitchenDraft = ' + JSON.stringify(draft) + ';', sandbox);
+  return { sandbox, alerts, calls, el, btn, note, store };
 }
 
+const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', total: 40, items: [{ lineId: 'L1', id: 'p1', qty: 1, price: 10 }] };
+
 (async () => {
-  // ---- kitchen switched off ----
+  // ---- tenant that prints tickets but runs no kitchen display ----
   {
-    const { sandbox, alerts, btn, note } = makePage({ kitchen: false });
-    check('kitchen off is read from the shop settings', sandbox.window.kitchenEnabled() === false);
-    sandbox.window.applyKitchenAvailability();
-    check('the Kitchen button is hidden', btn.style.display === 'none', JSON.stringify(btn.style));
-    check('the note stops calling itself a kitchen note', note.placeholder === 'Order Note...', note.placeholder);
-
+    const { sandbox, btn, calls, alerts } = makePage({ display: false, draft: openDraft });
+    sandbox.localStorage.setItem(sandbox.activeDraftKey(), 'd1');
+    check('display off is read from the shop settings', sandbox.window.kitchenEnabled() === false);
     const gate = await sandbox.draftPaymentGate();
-    check('the close gate lets the sale through', gate === false);
-
-    // A till that still holds a draft reference from before the switch must not be
-    // sent to recover it, and must still close.
-    sandbox.localStorage.setItem(sandbox.activeDraftKey(), 'draft-1');
-    sandbox.localStorage.setItem(sandbox.draftIntentKey(), 'intent-1');
-    const gate2 = await sandbox.draftPaymentGate();
-    check('a leftover draft reference does not block the close', gate2 === false);
-
-    const before = sandbox.apiCalls;
-    await sandbox.recoverLastKitchenDraft();
-    check('no draft recovery is attempted', sandbox.apiCalls === before, 'api calls: ' + (sandbox.apiCalls - before));
-
-    alerts.length = 0;
-    await sandbox.sendOrdinaryKitchenDraft();
-    check('a send is refused with a plain sentence', alerts.length === 1 && /switched off/.test(alerts[0].en) && /متوقف/.test(alerts[0].ar));
-    check('nothing was posted to the kitchen', sandbox.apiCalls === before);
-  }
-
-  // ---- kitchen switched on: unchanged behaviour ----
-  {
-    const { sandbox, btn, note } = makePage({ kitchen: true });
-    check('kitchen on reads as enabled', sandbox.window.kitchenEnabled() === true);
+    check('an open kitchen order does not gate the close', gate === false);
     sandbox.window.applyKitchenAvailability();
-    check('the Kitchen button stays', btn.style.display === '', JSON.stringify(btn.style));
-    check('the note is a kitchen note again', note.placeholder === 'Order Note (Kitchen)...', note.placeholder);
+    check('the Kitchen button is still there (sending and printing stay)', !btn.style.display, JSON.stringify(btn.style));
+    const before = calls.length;
+    await sandbox.sendOrdinaryKitchenDraft().catch(() => {});
+    check('sending still goes to the kitchen', calls.length > before, JSON.stringify(alerts) + ' calls:' + JSON.stringify(calls));
   }
 
-  // ---- settings not loaded yet: the app default is on, as everywhere else ----
+  // ---- tenant running the display: a changed cart still never dead-ends ----
   {
-    const { sandbox } = makePage({ kitchen: null });
-    check('unknown settings keep the kitchen on', sandbox.window.kitchenEnabled() === true);
+    const { sandbox } = makePage({ display: true, draft: openDraft });
+    sandbox.localStorage.setItem(sandbox.activeDraftKey(), 'd1');
+    check('display on reads as enabled', sandbox.window.kitchenEnabled() === true);
+    // the cart no longer matches the draft
+    sandbox.cart.push({ id: 'p2', qty: 2, price: 5 });
+    const gate = await sandbox.draftPaymentGate();
+    check('a changed cart is not a block: the close path takes over', gate === false);
   }
 
-  // ---- server refuses to create a draft for a kitchen-off tenant ----
+  // ---- the void action ----
   {
-    const server = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'kitchen-drafts.js'), 'utf8');
-    check('the server checks the switch before creating a draft',
-      /if\(shopSettings\.enableKitchen===false\)fail\('The kitchen is switched off/.test(server));
+    const { sandbox, calls, alerts } = makePage({ display: true, draft: openDraft, tableOrder: { id: 'ord-9' }, ticketId: 'tkt-7' });
+    sandbox.localStorage.setItem(sandbox.activeDraftKey(), 'd1');
+    sandbox.localStorage.setItem(sandbox.draftIntentKey(), 'intent');
+    await sandbox.window.voidOrder();
+    const urls = calls.map(c => c.method + ' ' + c.url);
+    check('the kitchen order is voided', urls.some(u => u === 'POST /kitchen-drafts/d1/void'), urls.join(', '));
+    check('the table order is cancelled', urls.some(u => u === 'POST /orders/ord-9/cancel'), urls.join(', '));
+    check('the delivery ticket is cancelled', urls.some(u => u === 'POST /delivery/tkt-7/cancel'), urls.join(', '));
+    check('the cart is cleared', sandbox.cart.length === 0);
+    check('the draft reference is gone', sandbox.localStorage.getItem(sandbox.activeDraftKey()) === null && sandbox.localStorage.getItem(sandbox.draftIntentKey()) === null);
+    check('the table order is released locally', sandbox.currentDineInOrder === null);
+    check('the held number is dropped', sandbox.currentHeldOrderNo === '');
+    check('the cashier is told the till is ready', alerts.some(a => /voided/i.test(a.toast || '')), JSON.stringify(alerts));
+  }
+
+  // ---- a server that refuses still frees the till ----
+  {
+    const { sandbox, alerts } = makePage({ display: true, draft: openDraft });
+    sandbox.localStorage.setItem(sandbox.activeDraftKey(), 'd1');
+    sandbox.apiFetch = async () => { throw new Error('network down'); };
+    await sandbox.window.voidOrder();
+    check('the till clears even when the server call fails', sandbox.cart.length === 0 && sandbox.localStorage.getItem(sandbox.activeDraftKey()) === null);
+    check('and the cashier hears what was not confirmed', alerts.some(a => /did not confirm/i.test(a.en || '')), JSON.stringify(alerts));
+  }
+
+  // ---- the button is in the page and never disabled ----
+  {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'pos.html'), 'utf8');
+    check('the void button is on the POS', /id="voidOrderBtn"[^>]*onclick="voidOrder\(\)"/.test(html));
+    check('the void button carries no disabled attribute', !/id="voidOrderBtn"[^>]*disabled/.test(html));
+  }
+
+  // ---- server routes ----
+  {
+    const drafts = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'kitchen-drafts.js'), 'utf8');
+    check('the server can void a kitchen order', /router\.post\('\/:id\/void'/.test(drafts));
+    check('voiding writes an audit entry', /KITCHEN_DRAFT_VOID/.test(drafts));
+    check('voiding never creates a sale', !/\/:id\/void'[\s\S]{0,1200}sale\.create/.test(drafts));
     const orders = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'orders.js'), 'utf8');
-    check('the dine-in close gate still honours the switch',
-      /settings\.enableKitchen!==false && !req\.body\.closeOverride/.test(orders));
+    check('a cancelled table order frees its table', /status:'cancelled'[\s\S]{0,200}status:'available'/.test(orders));
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

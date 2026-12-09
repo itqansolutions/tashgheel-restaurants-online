@@ -1,8 +1,8 @@
 // Staff-only durable kitchen drafts. They are not sales or stock reservations.
-/* A tenant can run the POS with no kitchen at all (admin switch enableKitchen).
- * Then there is nothing to send, nothing to show, and above all no kitchen order
- * that may stop the cashier from closing, clearing or holding a sale. Every path
- * that touches a draft asks this first. */
+/* enableKitchen says whether this tenant runs the kitchen DISPLAY. Plenty of shops
+ * print a kitchen ticket and never open the kitchen screen; for them the ticket is
+ * the delivery and the display must never be something a sale waits on. Sending and
+ * printing are never gated by this: only the waiting is. */
 window.kitchenEnabled = function(){
  try{
   const asObj = v => (v && typeof v === 'object') ? v : null;
@@ -88,6 +88,7 @@ async function recoverLastKitchenDraft(){if(!window.kitchenEnabled())return;if(w
  const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');const id=localStorage.getItem(activeDraftKey())||pending?.payload?.id;if(!id)return posAlert('لا يوجد مرجع طلب محفوظ.');
  let d;if(pending){const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(pending.payload)});if(!r?.success)throw Error('لم يتأكد الطلب.');d=r.draft;}else d=await apiFetch('/kitchen-drafts/'+id);
  if(recoveryKey!==draftIntentKey()||recoveryBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الاسترجاع. ارجع لفرع الطلب.');
+ if(d.status==='voided'){try{clearDraftReference(d.id);localStorage.removeItem(draftIntentKey());}catch(_){}currentKitchenDraft=null;return posAlert('This kitchen order was voided. The cart is free for a new order.', 'طلب المطبخ ده اتلغى. السلة فاضية لطلب جديد.');}
  if(d.status==='closed'){posAlert('This order is already closed. Invoice reference: '+d.saleId+'. Do not record a second sale for it.', 'الطلب ده اتقفل بالفعل. رقم الفاتورة: '+d.saleId+'. متسجلش بيع تاني عليه.');if(await posConfirm('The order is already closed. Start a new cart?', 'الطلب اتقفل خلاص. تحب تبدأ سلة جديدة؟', {titleAr:'سلة جديدة', titleEn:'New cart', okAr:'ابدأ', okEn:'Start'})){clearDraftReference(d.id);const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(pending?.payload?.id===d.id)localStorage.removeItem(draftIntentKey());currentKitchenDraft=null;cart=[];updateCartDisplay();draftStatusPanel();}return;}
  if(localStorage.getItem(activeDraftKey())&&localStorage.getItem(activeDraftKey())!==id)throw Error('تغير الطلب النشط أثناء الاسترجاع، حدّث القائمة.');localStorage.setItem(activeDraftKey(),d.id);localStorage.removeItem(draftIntentKey());restoreDraft(d);
  }catch(e){
@@ -105,7 +106,9 @@ async function recoverLastKitchenDraft(){if(!window.kitchenEnabled())return;if(w
 async function draftPaymentGate(){
  // No kitchen for this tenant: no kitchen order exists to be checked, so nothing
  // about the kitchen may stand between the cashier and the close button.
- if(!window.kitchenEnabled()){currentKitchenDraft=null;return false;}
+ // No kitchen display for this tenant: the printed ticket is the delivery, so a
+ // kitchen order's screen state is never a reason to hold the bill.
+ if(!window.kitchenEnabled())return false;
  // Closing a bill needs a shift to book the sale against, so it is refused here
  // with the same message and the same open-shift action as the cart and hold.
  if(window.hasOpenShift && !window.hasOpenShift()){ if(window.requireOpenShift)window.requireOpenShift(); return true; }
@@ -120,13 +123,10 @@ async function draftPaymentGate(){
   if(currentKitchenDraft&&currentKitchenDraft.status==='open'){
    if(currentKitchenDraft.branchId&&currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}
    if(!orderChangedSinceSend(currentKitchenDraft))return false;
-   const pending=pendingKitchenLines();
-   if(pending.length)posAlert(pending.length+' new item(s) in the cart were not sent to the kitchen yet. Press "Send to kitchen" first, then close the bill.',
-    'في '+pending.length+' صنف جديد في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول، وبعد كده اقفل الفاتورة.',
-    {titleAr:'لسه فيه أصناف', titleEn:'Items not sent', okAr:'تمام', okEn:'OK'});
-   else posAlert('The order changed after it was sent. Review the recovered order before closing it.',
-    'محتوى الطلب اتغير بعد الإرسال. راجع الطلب المسترجع قبل إغلاقه.',
-    {titleAr:'الطلب اتغير', titleEn:'Order changed', okAr:'رجوع للطلب', okEn:'Back to order'});return true;
+   // Whatever changed, the cashier gets a way through here: the close path sends
+   // the change and prints a MODIFIED ticket. Nothing about the kitchen screen is
+   // allowed to stop the sale, so this is not a block.
+   return false;
   }
   // Nothing came back: the reference was stale, so the cashier is free to close a
   // normal sale instead of being locked out.
@@ -139,7 +139,6 @@ function draftIntentKey(){return draftUserPrefix()+localStorage.getItem('activeB
 function foreignDraftReference(){const prefix=draftUserPrefix();for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(prefix)&&!k.includes(':tender:')&&k!==draftIntentKey()&&k!==activeDraftKey())return k.slice(prefix.length).replace(/:active$/,'');}return null;}
 function draftStatusPanel(){
  if(!document.getElementById('kitchenDraftResponsive')){const style=document.createElement('style');style.id='kitchenDraftResponsive';style.textContent='@media(max-width:767px){html,body{max-width:100vw!important;overflow-x:clip!important}#cartSidebar:not(.hidden){width:100vw!important;max-width:100vw!important;min-width:0!important;left:0!important;right:0!important;box-sizing:border-box}#kitchenDraftStatus{overflow-wrap:anywhere}#kitchenDraftList{box-sizing:border-box}}';document.head.append(style);}
- if(!window.kitchenEnabled()){const off=document.getElementById('kitchenDraftStatus');if(off)off.remove();return;}
  let panel=document.getElementById('kitchenDraftStatus');if(!currentKitchenDraft){if(panel)panel.remove();return;}if(!panel){panel=document.createElement('div');panel.id='kitchenDraftStatus';panel.style.cssText='margin:8px 0;padding:8px 10px;border:1px solid #d97706;background:#fffbeb;color:#78350f;border-radius:8px;font-size:12px;line-height:1.6;display:flex;align-items:center;gap:8px;flex-wrap:wrap';document.getElementById('sendKitchenBtn')?.parentElement.after(panel);}
  const stalePanel=document.getElementById('kitchenDraftStatus');if(stalePanel)stalePanel.remove();if(!currentKitchenDraft)return;
 }
@@ -244,7 +243,6 @@ async function printDraftTicket(draft,items,addition,batchNo){
  }catch(e){console.error('Kitchen ticket print failed',e);}
 }
 async function sendOrdinaryKitchenDraft(){
- if(!window.kitchenEnabled())return posAlert('The kitchen is switched off for this shop, so there is nothing to send. Close the bill normally.', 'المطبخ متوقف في المحل ده، فمفيش حاجة تتبعت. اقفل الفاتورة عادي.');
  if(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')return posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');
  if(currentDineInOrder){
   try{
@@ -296,9 +294,18 @@ async function closeOrdinaryKitchenDraft(method){
  const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
  if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert('أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');
  if(orderChangedSinceSend(d)){const pending=pendingKitchenLines();
-  if(pending.length)return posAlert(pending.length+' new item(s) in the cart were not sent to the kitchen yet. Press "Send to kitchen" first (an additions ticket prints), then close the bill.',
-   'في '+pending.length+' صنف جديد في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول (هيتطبع تيكيت إضافة)، وبعد كده اقفل الفاتورة.',
-   {titleAr:'لسه فيه أصناف', titleEn:'Items not sent', okAr:'تمام', okEn:'OK'});
+  if(pending.length){
+   // New lines never reached the kitchen. Send them now, print the additions ticket,
+   // and carry on closing: the cashier should not have to hunt for a button.
+   const go=await posConfirm(pending.length+' new item(s) were added after the order went to the kitchen.\nSend them now (an additions ticket prints) and close the bill?',
+    'في '+pending.length+' صنف اتضافوا بعد ما الطلب اتبعت للمطبخ.\nأبعتهم دلوقتي (هيتطبع تيكيت إضافة) وأقفل الفاتورة؟',
+    {titleAr:'أصناف جديدة', titleEn:'New items', okAr:'إرسال وإغلاق', okEn:'Send and close', cancelAr:'رجوع', cancelEn:'Back'});
+   if(!go)return;
+   let add;try{add=await apiFetch('/kitchen-drafts/'+d.id+'/items',{method:'POST',body:JSON.stringify({intent:currentDraftIntent(),newLines:pending})});}
+   catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});return posAlert('The new items did not reach the kitchen: '+info.en+'\nNothing was closed.','الأصناف الجديدة مروحتش للمطبخ: '+info.ar+'\nالفاتورة متقفلتش.');}
+   if(!add||!add.success)return posAlert('The new items did not reach the kitchen. Nothing was closed.','الأصناف الجديدة مروحتش للمطبخ. الفاتورة متقفلتش.');
+   if(add.draft)currentKitchenDraft=add.draft;draftStatusPanel();
+  }
   // The order was edited after it went to the kitchen: removals or changed lines.
   // The cashier gets the way out here instead of being told to walk to the kitchen
   // screen, which was a dead end: the additions route only adds, and clear and hold
@@ -340,15 +347,56 @@ async function closeOrdinaryKitchenDraft(method){
 /* The Kitchen button belongs to a shop that has a kitchen. When the switch is off it
  * is removed from the till, and the preview button takes the full row. */
 function applyKitchenAvailability(){
+ // Sending to the kitchen and printing its ticket are always available: a shop that
+ // prints tickets and never opens the kitchen screen is the normal case here. Only
+ // the wording follows the switch.
  const on=window.kitchenEnabled();
- const btn=document.getElementById('sendKitchenBtn');
- if(btn){btn.style.display=on?'':'none';const row=btn.parentElement;if(row)row.style.gridTemplateColumns=on?'':'1fr';}
- // The order note is a kitchen note only in a shop that has a kitchen.
  const note=document.getElementById('orderNoteInput');
  if(note){const ph=on?note.getAttribute('data-placeholder-kitchen'):note.getAttribute('data-placeholder-plain');if(ph)note.placeholder=ph;}
- if(!on){const panel=document.getElementById('kitchenDraftStatus');if(panel)panel.remove();}
 }
 window.applyKitchenAvailability=applyKitchenAvailability;
+/* The way out. Whatever the order is in the middle of - sent to the kitchen, half
+ * sent, marked ready on the screen, a table order, a delivery pre-bill - the cashier
+ * can end it and get the till back. Nothing is charged, and the local state is
+ * cleared even when the server call fails, so no message can leave them stuck. */
+async function voidOrder(){
+ const ar=(localStorage.getItem('pos_language')||'en')==='ar';
+ const draftId=(currentKitchenDraft&&currentKitchenDraft.id)||localStorage.getItem(activeDraftKey())||'';
+ const tableOrder=(typeof currentDineInOrder!=='undefined'&&currentDineInOrder)||null;
+ const ticketId=(typeof currentDeliveryTicketId!=='undefined'&&currentDeliveryTicketId)||'';
+ const ok=await posConfirm(
+  'Void this order?\nThe cart is cleared, the kitchen order is cancelled, the table is released, and nothing is charged.',
+  'تلغي الطلب ده؟\nالسلة هتتفضى، وطلب المطبخ هيتلغي، والطاولة هتتحرر، ومفيش أي حساب.',
+  {titleAr:'إلغاء الطلب', titleEn:'Void order', okAr:'الغِ الطلب', okEn:'Void', cancelAr:'رجوع', cancelEn:'Back', danger:true});
+ if(!ok)return;
+ const problems=[];
+ const note=e=>{const info=window.posErrorInfo?window.posErrorInfo(e):{en:e&&e.message||String(e),ar:e&&e.message||String(e)};problems.push(info);};
+ if(draftId){try{await apiFetch('/kitchen-drafts/'+draftId+'/void',{method:'POST'});}catch(e){note(e);}}
+ if(tableOrder&&tableOrder.id){try{await apiFetch('/orders/'+tableOrder.id+'/cancel',{method:'POST'});}catch(e){note(e);}}
+ if(ticketId){try{await apiFetch('/delivery/'+ticketId+'/cancel',{method:'POST',body:JSON.stringify({reason:'voided at the till'})});}catch(e){note(e);}}
+ // The till is cleared whatever the server said: an order must never trap a cashier.
+ try{clearDraftReference(draftId);localStorage.removeItem(draftIntentKey());}catch(_){}
+ currentKitchenDraft=null;
+ try{localStorage.removeItem('pendingSale');}catch(_){}
+ window.currentHeldOrderNo='';
+ if(typeof currentDeliveryTicketId!=='undefined')currentDeliveryTicketId=null;
+ if(typeof currentDineInOrder!=='undefined')currentDineInOrder=null;
+ if(typeof cart!=='undefined'){cart=[];}
+ if(typeof globalDiscountType!=='undefined')globalDiscountType='none';
+ if(typeof globalDiscountValue!=='undefined')globalDiscountValue=0;
+ const noteEl=document.getElementById('orderNoteInput');if(noteEl)noteEl.value='';
+ const tableSel=document.getElementById('tableSelect');if(tableSel)tableSel.value='';
+ if(typeof updateCartDisplay==='function')updateCartDisplay();
+ draftStatusPanel();
+ if(typeof loadTables==='function')loadTables();
+ if(typeof window.showToast==='function'){
+  if(problems.length)posAlert('The order was cleared here, but the server did not confirm: '+problems[0].en+'\nCheck the kitchen list before you trust it.',
+   'الطلب اتشال من الجهاز، بس السيرفر ما أكدش: '+problems[0].ar+'\nراجع قائمة المطبخ قبل ما تعتمد عليه.');
+  else window.showToast(ar?'الطلب اتلغى. الكاشير جاهز لطلب جديد.':'Order voided. The till is ready for the next sale.', 'success');
+ }
+}
+window.voidOrder=voidOrder;
+
 window.addEventListener('DOMContentLoaded',()=>{applyKitchenAvailability();draftStatusPanel();if(window.kitchenEnabled()&&(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey())))recoverLastKitchenDraft();});
 
 window.addEventListener('SystemDataReady',()=>{applyKitchenAvailability();draftStatusPanel();if(window.kitchenEnabled()&&!currentKitchenDraft&&(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey())))recoverLastKitchenDraft();});
