@@ -1121,7 +1121,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const map = window.PrintAgent ? window.PrintAgent.getMap() : {};
     if (simple && !document.getElementById('setupPrintingBtn')) {
       const row = document.createElement('div');
-      row.className = 'flex flex-wrap items-center gap-2 pt-1';
+      row.className = 'flex flex-wrap items-center gap-2 shrink-0';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = 'setupPrintingBtn';
