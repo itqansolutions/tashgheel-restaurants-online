@@ -771,20 +771,25 @@ window.editProduct = (id) => {
   toggleSizesSection();
   renderSizesTable();
 
-  // Load Single Recipe state
+  // Load Single Recipe state. For a sized recipe item the recipe lives on each
+  // size, so open the first size's recipe instead of an empty table.
   if (type === 'recipe' && !product.hasSizes) {
     currentSingleRecipe = product.recipe || [];
-    renderSingleRecipeTable();
+  } else if (type === 'recipe' && product.hasSizes) {
+    const firstSize = currentSizes[0];
+    currentEditingSizeId = firstSize ? firstSize.id : null;
+    currentSingleRecipe = [...((firstSize && firstSize.recipe) || [])];
   } else {
     currentSingleRecipe = [];
-    renderSingleRecipeTable();
   }
+  renderSingleRecipeTable();
+  renderRecipeSizeButtons();
   // Ensure dropdown loaded
   loadSingleRecipeIngredientsDropdown();
 
-  document.getElementById('productModalTitle').textContent = M('Edit Product', 'تعديل الصنف');
   applyProductModalLanguage();
   if (type === 'recipe' && product.hasSizes) ensureRecipeSizeSelected();
+  document.getElementById('productModalTitle').textContent = M('Edit Product', 'تعديل الصنف');
   document.getElementById('productModal').style.display = 'flex';
   
   // Reset navigation active tab highlight
