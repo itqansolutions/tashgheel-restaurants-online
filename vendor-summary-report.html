@@ -81,30 +81,30 @@
         <!-- Main Content -->
         <main class="main-content">
             <header class="top-bar">
-                <h1>📊 Vendor Summary Report</h1>
+                <h1><span>📊</span> <span data-i18n-key="vendor_summary_title">Vendor Summary Report</span></h1>
             </header>
 
             <section class="content-area">
                 <div class="card">
                     <div class="card-header">
-                        <h2>All Vendors Summary</h2>
-                        <button class="btn btn-primary" onclick="(window.printPopup) ? window.printPopup(document.documentElement.outerHTML, { kind: 'report', paper: 'A4', title: 'Vendor Summary' }) : window.print()">🖨️ Print Report</button>
+                        <h2 data-i18n-key="vendor_summary_heading">All Vendors Summary</h2>
+                        <button class="btn btn-primary" onclick="(window.printPopup) ? window.printPopup(document.documentElement.outerHTML, { kind: 'report', paper: 'A4', title: (localStorage.getItem('pos_language') === 'ar' ? 'ملخص الموردين' : 'Vendor Summary') }) : window.print()"><span>🖨️</span> <span data-i18n-key="vendor_print_report">Print Report</span></button>
                     </div>
                     <div class="card-body">
                         <!-- Summary Cards -->
                         <div class="summary-cards">
                             <div class="summary-card">
-                                <h3>Total Purchases</h3>
+                                <h3 data-i18n-key="vendor_total_purchases">Total Purchases</h3>
                                 <p class="amount" id="totalPurchases">0.00</p>
                             </div>
                             <div class="summary-card"
                                 style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
-                                <h3>Total Payments</h3>
+                                <h3 data-i18n-key="vendor_total_payments">Total Payments</h3>
                                 <p class="amount" id="totalPayments">0.00</p>
                             </div>
                             <div class="summary-card"
                                 style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
-                                <h3>Current Balance</h3>
+                                <h3 data-i18n-key="vendor_current_balance">Current Balance</h3>
                                 <p class="amount" id="currentBalance">0.00</p>
                             </div>
                         </div>
@@ -113,11 +113,11 @@
                         <table class="vendor-table">
                             <thead>
                                 <tr>
-                                    <th>Vendor</th>
-                                    <th>Total Purchases</th>
-                                    <th>Total Payments</th>
-                                    <th>Balance</th>
-                                    <th>Actions</th>
+                                    <th data-i18n-key="vendor_col_vendor">Vendor</th>
+                                    <th data-i18n-key="vendor_total_purchases">Total Purchases</th>
+                                    <th data-i18n-key="vendor_total_payments">Total Payments</th>
+                                    <th data-i18n-key="vendor_col_balance">Balance</th>
+                                    <th data-i18n-key="vendor_col_actions">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="vendorSummaryBody">

@@ -62,39 +62,41 @@
 
         <main class="main-content">
             <header class="top-bar">
-                <h1>📊 Vendor Financial Report</h1>
+                <h1><span>📊</span> <span data-i18n-key="vendor_report_title">Vendor Financial Report</span></h1>
             </header>
 
             <section class="content-area">
+                <div id="vendorFilterBar" style="display:none;"></div>
+
                 <!-- Summary Cards -->
                 <div class="summary-card">
                     <div class="summary-item">
                         <h3 id="totalDebt" class="debt">0.00</h3>
-                        <p>Total We Owe / إجمالي المستحق</p>
+                        <p data-i18n-key="vr_total_owe">Total We Owe / إجمالي المستحق</p>
                     </div>
                     <div class="summary-item">
                         <h3 id="totalPaid" class="paid">0.00</h3>
-                        <p>Total Paid / إجمالي المدفوع</p>
+                        <p data-i18n-key="vr_total_paid">Total Paid / إجمالي المدفوع</p>
                     </div>
                     <div class="summary-item">
                         <h3 id="vendorCount">0</h3>
-                        <p>Active Vendors / الموردين النشطين</p>
+                        <p data-i18n-key="vr_active_vendors">Active Vendors / الموردين النشطين</p>
                     </div>
                 </div>
 
                 <!-- Vendor Details Table -->
                 <div class="card">
-                    <div class="card-header">Vendor Details / تفاصيل الموردين</div>
+                    <div class="card-header" data-i18n-key="vr_details_heading">Vendor Details / تفاصيل الموردين</div>
                     <div class="card-body">
                         <table class="data-table">
                             <thead>
                                 <tr>
-                                    <th>Vendor / المورد</th>
-                                    <th>Mobile / الموبايل</th>
-                                    <th>Total Purchases / المشتريات</th>
-                                    <th>Total Paid / المدفوع</th>
-                                    <th>Balance / الرصيد</th>
-                                    <th>Status / الحالة</th>
+                                    <th data-i18n-key="vr_col_vendor">Vendor / المورد</th>
+                                    <th data-i18n-key="vr_col_mobile">Mobile / الموبايل</th>
+                                    <th data-i18n-key="vr_col_purchases">Total Purchases / المشتريات</th>
+                                    <th data-i18n-key="vr_col_paid">Total Paid / المدفوع</th>
+                                    <th data-i18n-key="vr_col_balance">Balance / الرصيد</th>
+                                    <th data-i18n-key="vr_col_status">Status / الحالة</th>
                                 </tr>
                             </thead>
                             <tbody id="vendorDetailsTable">
@@ -106,15 +108,15 @@
 
                 <!-- Payment History -->
                 <div class="card" style="margin-top: 20px;">
-                    <div class="card-header">Payment History / سجل المدفوعات</div>
+                    <div class="card-header" data-i18n-key="vr_history_heading">Payment History / سجل المدفوعات</div>
                     <div class="card-body">
                         <table class="data-table">
                             <thead>
                                 <tr>
-                                    <th>Date / التاريخ</th>
+                                    <th data-i18n-key="vr_col_date">Date / التاريخ</th>
                                     <th>Vendor / المورد</th>
-                                    <th>Amount / المبلغ</th>
-                                    <th>Notes / ملاحظات</th>
+                                    <th data-i18n-key="vr_col_amount">Amount / المبلغ</th>
+                                    <th data-i18n-key="vr_col_notes">Notes / ملاحظات</th>
                                 </tr>
                             </thead>
                             <tbody id="paymentHistoryTable">

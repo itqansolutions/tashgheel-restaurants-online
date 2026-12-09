@@ -1,31 +1,38 @@
 // Vendor Summary Report Logic
 window.currentPage = 'vendor-summary';
 
-document.addEventListener('DOMContentLoaded', () => {
-    // REMOVED: Legacy session check - auth.js handles this via cookies
-    // if (!window.isSessionValid()) {
-    //     window.location.href = 'index.html';
-    //     return;
-    // }
+function vsLang() { return localStorage.getItem('pos_language') === 'ar' ? 'ar' : 'en'; }
 
-    loadVendorSummary();
-});
+const VS_T = {
+    en: {
+        loading: 'Loading...', loadError: 'Could not load vendors. Try again.', noVendors: 'No vendors found',
+        colVendor: 'Vendor', colPurchases: 'Purchases', colPayments: 'Payments', colBalance: 'Balance', colActions: 'Actions',
+        details: 'Details', mismatch: 'Balance differs from purchases minus payments in the ledger (older entries).',
+        title: 'Vendor Summary Report'
+    },
+    ar: {
+        loading: 'جارٍ التحميل...', loadError: 'تعذر تحميل الموردين. حاول تاني.', noVendors: 'لا يوجد موردين',
+        colVendor: 'المورد', colPurchases: 'المشتريات', colPayments: 'المدفوعات', colBalance: 'الرصيد', colActions: 'إجراءات',
+        details: 'التفاصيل', mismatch: 'الرصيد مختلف عن المشتريات ناقص المدفوعات في السجل (قيود قديمة).',
+        title: 'ملخص الموردين'
+    }
+};
 
 function vsEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 // Reads the live vendor list and each vendor's ledger from the server (the old version read a stale
 // browser cache, so it showed vendors that no longer exist and zero purchases).
 async function loadVendorSummary() {
-    const ar = localStorage.getItem('pos_language') === 'ar';
-    const tr = (en, a) => ar ? a : en;
+    const T = VS_T[vsLang()];
+    document.title = T.title;
     const tbody = document.getElementById('vendorSummaryBody');
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">' + tr('Loading...', 'جارٍ التحميل...') + '</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">' + vsEsc(T.loading) + '</td></tr>';
     let vendors;
     try {
         vendors = await window.apiFetch('/parties/vendors');
         if (!Array.isArray(vendors)) throw new Error('bad response');
     } catch (e) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#b91c1c;">' + tr('Could not load vendors. Try again.', 'تعذر تحميل الموردين. حاول تاني.') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#b91c1c;">' + vsEsc(T.loadError) + '</td></tr>';
         return;
     }
     const ledgers = await Promise.all(vendors.map(async v => {
@@ -46,21 +53,25 @@ async function loadVendorSummary() {
     document.getElementById('totalPayments').textContent = totalPayments.toFixed(2);
     document.getElementById('currentBalance').textContent = totalBalance.toFixed(2);
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">' + tr('No vendors found', 'لا يوجد موردين') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">' + vsEsc(T.noVendors) + '</td></tr>';
         return;
     }
     tbody.innerHTML = rows.map(r => '<tr>' +
-        '<td data-label="Vendor"><strong>' + vsEsc(r.vendor.name) + '</strong></td>' +
-        '<td class="purchase" data-label="Purchases"><span dir="ltr">' + (r.failed ? '?' : '+' + r.purchases.toFixed(2)) + '</span></td>' +
-        '<td class="payment" data-label="Payments"><span dir="ltr">' + (r.failed ? '?' : '-' + r.payments.toFixed(2)) + '</span></td>' +
-        '<td data-label="Balance"><strong dir="ltr">' + r.balance.toFixed(2) + '</strong>' +
-        (r.mismatch ? ' <span title="' + vsEsc(tr('Balance differs from purchases minus payments in the ledger (older entries).', 'الرصيد مختلف عن المشتريات ناقص المدفوعات في السجل (قيود قديمة).')) + '">⚠</span>' : '') + '</td>' +
-        '<td><a class="btn btn-sm btn-info" href="vendors.html">📄 ' + tr('Details', 'التفاصيل') + '</a></td>' +
+        '<td data-label="' + vsEsc(T.colVendor) + '"><strong>' + vsEsc(r.vendor.name) + '</strong></td>' +
+        '<td class="purchase" data-label="' + vsEsc(T.colPurchases) + '"><span dir="ltr">' + (r.failed ? '?' : '+' + r.purchases.toFixed(2)) + '</span></td>' +
+        '<td class="payment" data-label="' + vsEsc(T.colPayments) + '"><span dir="ltr">' + (r.failed ? '?' : '-' + r.payments.toFixed(2)) + '</span></td>' +
+        '<td data-label="' + vsEsc(T.colBalance) + '"><strong dir="ltr">' + r.balance.toFixed(2) + '</strong>' +
+        (r.mismatch ? ' <span title="' + vsEsc(T.mismatch) + '">⚠</span>' : '') + '</td>' +
+        '<td data-label="' + vsEsc(T.colActions) + '"><a class="btn btn-sm btn-info" href="vendor-report.html?vendor=' + encodeURIComponent(r.vendor.id) + '">📄 ' + vsEsc(T.details) + '</a></td>' +
         '</tr>').join('');
 }
 
+document.addEventListener('DOMContentLoaded', loadVendorSummary);
+window.addEventListener('languageChanged', loadVendorSummary);
+
 function handleLogout() {
-    if (confirm('Are you sure you want to logout?')) {
+    const ar = vsLang() === 'ar';
+    if (confirm(ar ? 'متأكد إنك عايز تسجل خروج؟' : 'Are you sure you want to logout?')) {
         if (typeof logout === 'function') {
             logout();
         } else {
