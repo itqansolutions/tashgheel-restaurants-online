@@ -38,7 +38,7 @@ const CODE_FILE = path.join(HOME_DIR, 'pairing-code.txt');
 const LOG_FILE = path.join(HOME_DIR, 'agent.log');
 const OUT_DIR = path.join(HOME_DIR, 'out');
 const MAX_BODY = 2 * 1024 * 1024;
-const PAIR_CODE_TTL_MS = 10 * 60 * 1000;
+const PAIR_CODE_TTL_MS = 60 * 60 * 1000;
 const PRINT_RATE_PER_MIN = 120;
 
 const DEFAULT_ORIGINS = [
