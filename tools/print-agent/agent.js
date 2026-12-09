@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const net = require('net');
 
-const VERSION = '0.3.4';
+const VERSION = '0.3.5';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -417,7 +417,7 @@ async function handle(req, res) {
 
   // Everything below needs the paired token.
   if (!authorised(req)) {
-    return json(res, 401, { error: 'not paired, or the token is wrong' }, origin);
+    return json(res, 401, { error: 'not paired, or the token is wrong', code: 'not-paired' }, origin);
   }
 
   if (req.method === 'GET' && url.pathname === '/printers') {
@@ -428,7 +428,7 @@ async function handle(req, res) {
   if (req.method === 'POST' && url.pathname === '/print') {
     const ctype = String(req.headers['content-type'] || '');
     if (!ctype.includes('application/json')) return json(res, 415, { error: 'application/json required' }, origin);
-    if (!printAllowed()) return json(res, 429, { error: 'printing too fast' }, origin);
+    if (!printAllowed()) return json(res, 429, { error: 'printing too fast', code: 'busy' }, origin);
     const body = await readBody(req);
     const printerName = body && typeof body.printer === 'string' ? body.printer.trim() : '';
     const html = body && typeof body.html === 'string' ? body.html : '';
@@ -447,7 +447,7 @@ async function handle(req, res) {
       }
       const escPrinters = await listPrinters();
       const escMatch = escPrinters.find((p) => p.name.toLowerCase() === printerName.toLowerCase());
-      if (!escMatch) return json(res, 404, { error: `printer not found on this computer: ${printerName}` }, origin);
+      if (!escMatch) return json(res, 404, { error: `printer not found on this computer: ${printerName}`, code: 'printer-not-found', printer: printerName }, origin);
       const rawLocal = await escposWindowsRaw(escMatch.name, rawBuf);
       log(`raw escpos sent to "${escMatch.name}" (${rawBuf.length} bytes)`);
       return json(res, 200, Object.assign({ printed: true, printer: escMatch.name }, rawLocal), origin);
@@ -455,10 +455,23 @@ async function handle(req, res) {
 
     const printers = await listPrinters();
     const match = printers.find((p) => p.name.toLowerCase() === printerName.toLowerCase());
-    if (!match) return json(res, 404, { error: `printer not found on this computer: ${printerName}`, printers: printers.map((p) => p.name) }, origin);
+    if (!match) return json(res, 404, { error: `printer not found on this computer: ${printerName}`, code: 'printer-not-found', printer: printerName, printers: printers.map((p) => p.name) }, origin);
     const started = Date.now();
-    const { pdfPath } = await renderPdf(html, body.title);
-    const result = await sendToPrinter(match.name, pdfPath);
+    let pdfPath = null;
+    try {
+      ({ pdfPath } = await renderPdf(html, body.title));
+    } catch (err) {
+      log(`render failed for "${body.title || 'ticket'}": ${err.message}`);
+      return json(res, 502, { error: err.message, code: 'render-failed' }, origin);
+    }
+    let result;
+    try {
+      result = await sendToPrinter(match.name, pdfPath);
+    } catch (err) {
+      log(`print failed on "${match.name}": ${err.message}`);
+      try { fs.unlinkSync(pdfPath); } catch { /* keep going */ }
+      return json(res, 502, { error: err.message, code: 'print-failed', printer: match.name }, origin);
+    }
     try { fs.unlinkSync(pdfPath); } catch { /* keep going */ }
     let drawer = null;
     if (body.drawer === true) {
