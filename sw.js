@@ -136,6 +136,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // The print agent is a companion program on this same machine, reached at
+  // http://127.0.0.1:17777. Chrome gates that call behind its loopback network
+  // permission, and a service worker cannot ask for the permission because it has
+  // no page attached, so going through here turns a missing permission into a
+  // failure the page can never prompt its way out of. Let the page call the agent
+  // directly.
+  if (requestUrl.hostname === '127.0.0.1' || requestUrl.hostname === 'localhost' ||
+      requestUrl.hostname === '[::1]' || requestUrl.hostname === '::1') {
+    return;
+  }
+
   // Network-First for HTML/page navigation requests to avoid serving stale pages when online
   if (event.request.mode === 'navigate' || requestUrl.pathname.endsWith('.html') || requestUrl.pathname === '/') {
     event.respondWith(
@@ -209,8 +220,11 @@ self.addEventListener('fetch', (event) => {
         });
         return response;
       }).catch((err) => {
-        // Silently catch fetch errors for static assets if offline
+        // A failed fetch must be rethrown, not swallowed: returning nothing here
+        // makes respondWith throw "failed to convert value to Response" instead of
+        // the real network error.
         console.warn('[Service Worker] Fetch failed for:', event.request.url, err);
+        throw err;
       });
     })
   );

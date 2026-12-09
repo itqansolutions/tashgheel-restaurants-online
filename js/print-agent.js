@@ -71,7 +71,12 @@
             signal: ctrl.signal,
             mode: 'cors',
             credentials: 'omit',
-            cache: 'no-store'
+            cache: 'no-store',
+            /* An https page calling http://127.0.0.1 is only exempt from the mixed
+             * content check when the request says it is aiming at loopback, and
+             * Chrome reads this before it resolves anything. Browsers that do not
+             * know the option ignore it. */
+            targetAddressSpace: 'loopback'
         }).then(function (res) {
             clearTimeout(timer);
             return res.json().catch(function () { return {}; }).then(function (data) {
