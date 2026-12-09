@@ -225,7 +225,10 @@ router.post('/:id/close', async (req, res) => {
             if(!shift) fail('No open shift found',403);
             const noDoc=await tx.data.findUnique({where:{key_tenantId:{key:'order_number_v1:'+order.id,tenantId:req.tenantId}}});
             const noRow=noDoc?(typeof noDoc.value==='string'?JSON.parse(noDoc.value):noDoc.value):null;
-            const receiptNo=(noRow&&noRow.orderNo)||await (async()=>{const lastSale=await tx.sale.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId},orderBy:{date:'desc'}});return String((parseInt((lastSale?.receiptNo||'').replace(/\D/g,''))||0)+1).padStart(4,'0');})();
+            // Same rule as the kitchen drafts: the order's own number, else the shift
+            // sequence inside this transaction. "Last sale + 1" handed two closes in
+            // the same second the same number.
+            const receiptNo=(noRow&&noRow.orderNo)||await nextOrderNo(tx,req.tenantId,shift.id);
             const sale=await tx.sale.create({data:{id:'REC-'+crypto.randomUUID(),receiptNo,tenantId:req.tenantId,branchId:req.branchId,cashier:req.user?.username||req.userId||'cashier',orderType:'dine_in',tableId:order.tableId,tableName:order.tableName,subtotal,discount:discountAmt,tax,total,method:req.body.method||'cash',splitCash,splitCard,shiftId:shift.id,status:'finished',source:'pos',date:new Date(),items:{create:items.map(i=>({productId:String(i.id),productCode:i.productCode,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note}))}}});
             const stockWarnings=[];
             const movements=await applyStock(tx,req.tenantId,req.branchId,items,stockWarnings);

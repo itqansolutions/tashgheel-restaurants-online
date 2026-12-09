@@ -3042,8 +3042,11 @@ async function completeSale(method) {
   }
 
   // A held order already has its number: closing it must not take a second one.
+  // The browser counter that minted numbers here is gone: the server issues the
+  // number inside the close transaction, and a local counter could only drift from
+  // it (it reset with every shift and every cleared cache).
   const heldNo = window.currentHeldOrderNo || '';
-  const receiptNo = heldNo || getNextReceiptNumber(); // Ensure this helper exists or use Date.now() fallback if not
+  const receiptNo = heldNo;
 
   const sale = {
     id: "REC-" + Date.now(),
@@ -3714,21 +3717,14 @@ function printDailySummary() {
 /* The number the next sale will really get, without consuming it: the preview
  * receipt shows that number and marks the sheet as a preview instead. */
 function peekNextReceiptNumber() {
-  const counter = parseInt(localStorage.getItem('dailyReceiptCounter') || '0');
-  return String(counter + 1).padStart(3, '0');
+  // The preview shows the number the server would issue next for this shift.
+  return window.nextOrderNoPreview || '';
 }
 
+// Kept for callers that only need a label before the server issues the real number.
+// It never invents one: the number belongs to the tenant's per-shift sequence.
 function getNextReceiptNumber() {
-  let currentShift = localStorage.getItem('currentShiftId');
-  if (!currentShift) {
-    startNewShift(true); // Silent start
-  }
-
-  let counter = parseInt(localStorage.getItem('dailyReceiptCounter') || '0');
-  counter++;
-  localStorage.setItem('dailyReceiptCounter', counter);
-
-  return String(counter).padStart(3, '0');
+  return '';
 }
 
 window.startNewShift = async function (silent = false) {
