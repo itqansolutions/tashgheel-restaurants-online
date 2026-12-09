@@ -18,6 +18,35 @@ const t = (key) => {
 // products-app.js (Menu Management)
 window.currentPage = 'menu';
 
+// -- Modal language helpers -------------------------------------------------
+// The item modal is bilingual in both directions: the Arabic UI shows Arabic
+// only and the English UI shows English only. Static labels carry data-en /
+// data-ar attributes; generated rows are rendered through M(en, ar).
+function menuLangIsAr() {
+  return (localStorage.getItem('pos_language') || 'en') === 'ar';
+}
+function M(en, ar) {
+  return menuLangIsAr() ? ar : en;
+}
+window.applyProductModalLanguage = function () {
+  const modal = document.getElementById('productModal');
+  if (!modal) return;
+  modal.querySelectorAll('[data-en]').forEach(function (el) {
+    const value = menuLangIsAr() ? el.getAttribute('data-ar') : el.getAttribute('data-en');
+    if (value !== null) el.textContent = value;
+  });
+  modal.querySelectorAll('[data-en-placeholder]').forEach(function (el) {
+    const value = menuLangIsAr() ? el.getAttribute('data-ar-placeholder') : el.getAttribute('data-en-placeholder');
+    if (value !== null) el.setAttribute('placeholder', value);
+  });
+  try { renderSizesTable(); } catch (e) {}
+  try { renderRecipeSizeButtons(); } catch (e) {}
+  try { renderSingleRecipeTable(); } catch (e) {}
+  try { renderBundleItems(); } catch (e) {}
+  try { updateItemTypeHint(); } catch (e) {}
+};
+
+
 function showToast(msg) {
   const div = document.createElement('div');
   div.innerText = msg;
@@ -63,12 +92,7 @@ window.setItemType = function(type) {
     bundle: document.getElementById('type-bundle-btn')
   };
   
-  const hints = {
-    service: 'For services (e.g. delivery, setup). No recipe, no stock tracking.',
-    simple: 'For pre-packaged items (e.g. bottled water). Direct stock tracking, manual cost.',
-    recipe: 'For cooked/prepared items (e.g. burgers, coffee). Cost is calculated from recipe ingredients, stock is deduced from raw materials.',
-    bundle: 'عرض/بوكس: أكثر من صنف يتباعوا بسعر واحد تحدده أنت. المخزون بيتخصم من الأصناف اللي جوه العرض.'
-  };
+
 
   Object.keys(btns).forEach(k => {
     if (!btns[k]) return;
@@ -79,8 +103,7 @@ window.setItemType = function(type) {
     }
   });
 
-  const hintEl = document.getElementById('item-type-hint');
-  if (hintEl) hintEl.textContent = hints[type] || '';
+  updateItemTypeHint();
 
   // Show/Hide sections and update navigation tabs
   const inventorySection = document.getElementById('section-inventory');
@@ -97,12 +120,47 @@ window.setItemType = function(type) {
 
   const bundleSection = document.getElementById('bundle-section');
   if (bundleSection) bundleSection.style.display = type === 'bundle' ? 'block' : 'none';
+  const recipeSizeStep = document.getElementById('recipe-size-step');
+  if (recipeSizeStep) recipeSizeStep.style.display = (type === 'recipe' && document.getElementById('product-has-sizes').checked) ? 'block' : 'none';
+  if (type === 'recipe') ensureRecipeSizeSelected();
   if (type === 'bundle') {
     const sizesCheck = document.getElementById('product-has-sizes');
     if (sizesCheck && sizesCheck.checked) { sizesCheck.checked = false; toggleSizesSection(); }
     loadBundleItemDropdown();
     renderBundleItems();
   }
+}
+
+function updateItemTypeHint() {
+  const hintEl = document.getElementById('item-type-hint');
+  if (!hintEl) return;
+  const type = (document.getElementById('product-type') || {}).value || 'simple';
+  const hints = {
+    service: M('For services (e.g. delivery, setup). No recipe, no stock tracking.',
+      'للخدمات (زي التوصيل أو التجهيز). مفيش وصفة ومفيش متابعة مخزون.'),
+    simple: M('For pre-packaged items (e.g. bottled water). Direct stock tracking, manual cost.',
+      'للأصناف الجاهزة (زي المياه). بيتابع مخزونها مباشرة، والتكلفة بتتكتب بإيدك.'),
+    recipe: M('For cooked/prepared items (e.g. burgers, coffee). Cost comes from the recipe ingredients and stock is deducted from the raw materials.',
+      'للأصناف اللي بتتحضر (زي البرجر والقهوة). التكلفة بتتحسب من مكونات الوصفة، والمخزون بيتخصم من الخامات.'),
+    bundle: M('An offer/box: several items sold together at one price you set. Stock is deducted from the items inside the offer.',
+      'عرض/بوكس: أكتر من صنف يتباعوا بسعر واحد تحدده أنت. المخزون بيتخصم من الأصناف اللي جوه العرض.')
+  };
+  hintEl.textContent = hints[type] || '';
+}
+
+// Keep a size selected whenever the item has sizes, so the recipe step always
+// shows which size's recipe is being edited instead of a dead-end message.
+function ensureRecipeSizeSelected() {
+  const sizesToggle = document.getElementById('product-has-sizes');
+  const hasSizes = !!(sizesToggle && sizesToggle.checked);
+  if (!hasSizes || !currentSizes.length) { currentEditingSizeId = null; return; }
+  const stillThere = currentSizes.some(function (s) { return String(s.id) === String(currentEditingSizeId); });
+  if (!stillThere) {
+    currentEditingSizeId = currentSizes[0].id;
+    currentSingleRecipe = [...(currentSizes[0].recipe || [])];
+  }
+  renderRecipeSizeButtons();
+  renderSingleRecipeTable();
 }
 
 window.editRecipeForSize = function (sizeId) {
@@ -320,8 +378,10 @@ function openProductModal() {
   loadSingleRecipeIngredientsDropdown();
   renderSingleRecipeTable();
 
+  document.getElementById('productModalTitle').textContent = M('Add Product', 'إضافة صنف');
+  applyProductModalLanguage();
   document.getElementById('productModal').style.display = 'flex';
-  
+
   // Reset navigation active tab highlight
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.remove('active', 'text-blue-600', 'border-blue-600');
@@ -335,53 +395,47 @@ function openProductModal() {
 }
 
 function toggleSizesSection() {
-  const hasSizes = document.getElementById('product-has-sizes').checked;
+  const sizesToggle = document.getElementById('product-has-sizes');
+  const hasSizes = !!(sizesToggle && sizesToggle.checked);
   const sizeMode = document.getElementById('pricing-sizes-mode');
   const singleMode = document.getElementById('pricing-single-mode');
   const recipeSelector = document.getElementById('recipe-size-selector-container');
+  const recipeSizeStep = document.getElementById('recipe-size-step');
+  const itemType = (document.getElementById('product-type') || {}).value || 'simple';
+  const msgDiv = document.getElementById('recipe-context-msg');
 
   if (sizeMode) sizeMode.style.display = hasSizes ? 'block' : 'none';
   if (singleMode) singleMode.style.display = hasSizes ? 'none' : 'block';
 
-  // Recipe Tab logic
-  if (recipeSelector) {
-    if (hasSizes) {
-      // If editing a size, update that size's cost immediately in memory?
-      if (currentEditingSizeId) {
-        // We can't update cost here without recalculating. 
-        // Reliance on renderSingleRecipeTable is better.
-      }
-
-      // Update UI Indicator
-      const msgDiv = document.getElementById('recipe-context-msg');
-      if (msgDiv) {
-        if (currentEditingSizeId) {
-          const sz = currentSizes.find(x => x.id == currentEditingSizeId);
-          msgDiv.textContent = `Editing Recipe for Size: ${sz ? sz.name : 'Unknown'}`;
-          msgDiv.style.display = 'block';
-        } else {
-          msgDiv.textContent = 'Please select a size above to edit its recipe.';
-          msgDiv.style.display = 'block';
-        }
-      }
-
-      // Show selector (will be populated on open or edit)
-      recipeSelector.style.display = 'block';
-      // If we are just toggling on, we might need to render tabs
-      if (currentSizes.length > 0) renderRecipeSizeButtons();
-    } else {
-      // Single Product Mode
-      const msgDiv = document.getElementById('recipe-context-msg');
-      if (msgDiv) {
-        msgDiv.textContent = 'Editing Recipe for Main Product';
+  if (hasSizes) {
+    // Each size carries its own recipe. Pick the first one straight away so the
+    // manager never lands on an empty table wondering where the recipe went.
+    if (itemType === 'recipe') ensureRecipeSizeSelected();
+    if (recipeSelector) recipeSelector.style.display = 'flex';
+    if (recipeSizeStep) recipeSizeStep.style.display = itemType === 'recipe' ? 'block' : 'none';
+    if (msgDiv) {
+      if (itemType !== 'recipe') {
+        msgDiv.style.display = 'none';
+      } else {
+        const sz = currentSizes.find(function (x) { return String(x.id) === String(currentEditingSizeId); });
+        msgDiv.textContent = sz
+          ? M('Editing the recipe of: ' + sz.name, 'بتعدل وصفة مقاس: ' + sz.name)
+          : M('Add a size first, then give each size its own recipe.', 'ضيف مقاس الأول، وبعدها اكتب وصفة لكل مقاس.');
         msgDiv.style.display = 'block';
       }
-
-      // Override openProductModal to reset recipe state
-      const originalOpen = window.openProductModal;
-
-      recipeSelector.style.display = 'none';
-      currentEditingSizeId = null;
+    }
+    if (currentSizes.length) renderRecipeSizeButtons();
+  } else {
+    currentEditingSizeId = null;
+    if (recipeSelector) recipeSelector.style.display = 'none';
+    if (recipeSizeStep) recipeSizeStep.style.display = 'none';
+    if (msgDiv) {
+      if (itemType === 'recipe') {
+        msgDiv.textContent = M('Editing the recipe of the item itself (no sizes).', 'بتعدل وصفة الصنف نفسه (من غير مقاسات).');
+        msgDiv.style.display = 'block';
+      } else {
+        msgDiv.style.display = 'none';
+      }
     }
   }
 }
@@ -393,11 +447,11 @@ function addSizeVariant() {
   const priceDineIn = parseFloat(document.getElementById('size-price-dinein').value) || undefined;
   const priceDelivery = parseFloat(document.getElementById('size-price-delivery').value) || undefined;
 
-  if (!name || isNaN(price)) return alert('Enter size name, code, and price');
+  if (!name || isNaN(price)) return alert(M('Enter the size name and price', 'اكتب اسم المقاس والسعر'));
 
   // Check for duplicate code
   const codeExists = currentSizes.some(s => s.code === code) || (window.DB.getParts().some(p => p.partNumber === code && p.id != document.getElementById('product-id').value));
-  if (code && codeExists) return alert('Code already exists!');
+  if (code && codeExists) return alert(M('This code is already used by another item', 'الكود ده مستخدم في صنف تاني'));
 
   currentSizes.push({
     id: Date.now(),
@@ -416,34 +470,51 @@ function addSizeVariant() {
   document.getElementById('size-price-dinein').value = '';
   document.getElementById('size-price-delivery').value = '';
   renderSizesTable();
+  if ((document.getElementById('product-type') || {}).value === 'recipe') ensureRecipeSizeSelected();
 }
 
 function removeSizeVariant(index) {
+  const removed = currentSizes[index];
   currentSizes.splice(index, 1);
+  if (removed && String(removed.id) === String(currentEditingSizeId)) {
+    currentEditingSizeId = null;
+    currentSingleRecipe = [];
+  }
   renderSizesTable();
+  renderRecipeSizeButtons();
+  if ((document.getElementById('product-type') || {}).value === 'recipe') ensureRecipeSizeSelected();
 }
 
 function renderSizesTable() {
   const tbody = document.getElementById('sizes-table-body');
   if (!tbody) return;
   tbody.innerHTML = '';
+  const isRecipe = (document.getElementById('product-type') || {}).value === 'recipe';
+
+  if (!currentSizes.length) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td colspan="8" class="px-4 py-6 text-center text-sm text-slate-400">' +
+      M('No sizes yet. Type the size name and price in the last row, then press Add.', 'لسه مفيش مقاسات. اكتب اسم المقاس والسعر في السطر الأخير واضغط إضافة.') +
+      '</td>';
+    tbody.appendChild(tr);
+    return;
+  }
 
   currentSizes.forEach((s, idx) => {
     const tr = document.createElement('tr');
     const recipeCount = (s.recipe || []).length;
+    const recipeCell = isRecipe
+      ? `<button type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${recipeCount ? 'bg-blue-50 text-blue-700 hover:bg-blue-100' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}" onclick="editRecipeForSize('${s.id}')">${recipeCount ? M('Recipe', 'الوصفة') + ' (' + recipeCount + ')' : M('Add recipe', 'أضف وصفة')}</button>`
+      : '<span class="text-xs text-slate-400">-</span>';
     tr.innerHTML = `
       <td class="px-4 py-3 font-medium text-slate-800">${s.name}</td>
       <td class="px-4 py-3 text-slate-600">${s.code || '-'}</td>
-      <td class="px-4 py-3 font-semibold text-slate-800">${s.price.toFixed(2)}</td>
-      <td class="px-4 py-3 text-slate-600">${(s.priceDineIn !== undefined && s.priceDineIn !== null) ? s.priceDineIn.toFixed(2) : '-'}</td>
-      <td class="px-4 py-3 text-slate-600">${(s.priceDelivery !== undefined && s.priceDelivery !== null) ? s.priceDelivery.toFixed(2) : '-'}</td>
-      <td class="px-4 py-3 text-slate-600" id="size-cost-${s.id}">${(s.cost || 0).toFixed(2)}</td>
-      <td class="px-4 py-3">
-        <button type="button" class="px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded text-xs font-semibold transition-colors" onclick="editRecipeForSize('${s.id}')">
-          Edit Recipe${recipeCount > 0 ? ` (${recipeCount})` : ''}
-        </button>
-      </td>
-      <td class="px-4 py-3"><button type="button" onclick="removeSizeVariant(${idx})" class="text-red-500 hover:text-red-700 font-bold transition-colors">✕</button></td>
+      <td class="px-4 py-3 font-semibold text-slate-800">${Number(s.price || 0).toFixed(2)}</td>
+      <td class="px-4 py-3 text-slate-600">${(s.priceDineIn !== undefined && s.priceDineIn !== null) ? Number(s.priceDineIn).toFixed(2) : '-'}</td>
+      <td class="px-4 py-3 text-slate-600">${(s.priceDelivery !== undefined && s.priceDelivery !== null) ? Number(s.priceDelivery).toFixed(2) : '-'}</td>
+      <td class="px-4 py-3 text-slate-600" id="size-cost-${s.id}">${Number(s.cost || 0).toFixed(2)}</td>
+      <td class="px-4 py-3">${recipeCell}</td>
+      <td class="px-4 py-3"><button type="button" onclick="removeSizeVariant(${idx})" class="text-red-500 hover:text-red-700 font-bold transition-colors">x</button></td>
     `;
     tbody.appendChild(tr);
   });
@@ -527,8 +598,8 @@ async function handleAddProduct(e) {
   const hasSizes = document.getElementById('product-has-sizes').checked;
   const itemType = document.getElementById('product-type').value || 'simple';
 
-  if (!name) return alert(t('fill_required_fields'));
-  if (itemType === 'bundle' && (!Array.isArray(currentBundleItems) || currentBundleItems.length < 2)) return alert('العرض لازم يكون فيه صنفين على الأقل');
+  if (!name) return alert(M('Item name is required', 'اسم الصنف مطلوب'));
+  if (itemType === 'bundle' && (!Array.isArray(currentBundleItems) || currentBundleItems.length < 2)) return alert(M('An offer needs at least two items', 'العرض لازم يكون فيه صنفين على الأقل'));
 
   // 💾 Flush any in-progress size recipe edit before saving
   if (hasSizes && currentEditingSizeId) {
@@ -543,7 +614,7 @@ async function handleAddProduct(e) {
   let cost = 0;
 
   if (hasSizes) {
-    if (currentSizes.length === 0) return alert('Please add at least one Size Variant.');
+    if (currentSizes.length === 0) return alert(M('Add at least one size first', 'ضيف مقاس واحد على الأقل'));
     price = Math.min(...currentSizes.map(s => s.price));
     // Use the lowest size cost (from recipe calculation or sizes themselves)
     cost = Math.min(...currentSizes.map(s => s.cost || 0));
@@ -573,7 +644,7 @@ async function handleAddProduct(e) {
       cost = 0;
     }
 
-    if (isNaN(price)) return alert('Please enter Price.');
+    if (isNaN(price)) return alert(M('Enter the price', 'اكتب السعر'));
   }
 
   if(itemType==='recipe') {
@@ -581,7 +652,7 @@ async function handleAddProduct(e) {
       const calculate=recipe=>(recipe||[]).reduce((sum,line)=>sum+window.recipeLineCost(line,window.DB.getIngredient(line.ingredientId)),0);
       if(hasSizes){const ids=currentSizes.map(size=>size.id);if(ids.some(id=>id===null||id===undefined||String(id).trim()==='')||new Set(ids.map(String)).size!==ids.length)throw new Error('Recipe sizes need unique identifiers');currentSizes=currentSizes.map(size=>({...size,cost:calculate(size.recipe)}));cost=Math.min(...currentSizes.map(size=>size.cost));}
       else cost=calculate(currentSingleRecipe);
-    }catch(err){alert('Recipe needs review: '+err.message);return;}
+    }catch(err){alert(M('Recipe needs review: ', 'الوصفة محتاجة مراجعة: ')+err.message);return;}
   }
   const allowAllAddons = document.getElementById('allow-all-addons').checked;
   const pDineIn = (!hasSizes) ? (parseFloat(document.getElementById("product-price-dinein").value) || undefined) : undefined;
@@ -637,7 +708,7 @@ async function handleAddProduct(e) {
       if (index >= 0) products[index] = { ...products[index], ...savedProduct }; else products.push(savedProduct);
       window.DataCache.spare_parts = products;
     } else if (!await window.DB.savePart(newProduct)) throw new Error('Menu item was not saved');
-  } catch (err) { alert('Save failed: ' + err.message); return; }
+  } catch (err) { alert(M('Save failed: ', 'الحفظ فشل: ') + err.message); return; }
 
   e.target.reset();
 
@@ -711,7 +782,9 @@ window.editProduct = (id) => {
   // Ensure dropdown loaded
   loadSingleRecipeIngredientsDropdown();
 
-  document.getElementById('productModalTitle').textContent = 'Edit Product';
+  document.getElementById('productModalTitle').textContent = M('Edit Product', 'تعديل الصنف');
+  applyProductModalLanguage();
+  if (type === 'recipe' && product.hasSizes) ensureRecipeSizeSelected();
   document.getElementById('productModal').style.display = 'flex';
   
   // Reset navigation active tab highlight
@@ -1138,34 +1211,68 @@ function unitLabel(u) {
 function renderRecipeSizeButtons() {
   const container = document.getElementById('recipe-size-selector-container');
   if (!container) return;
-  container.innerHTML = '<strong>Select Size: </strong>';
+  container.innerHTML = '';
+  const isRecipe = (document.getElementById('product-type') || {}).value === 'recipe';
 
-  currentSizes.forEach(s => {
+  if (!currentSizes.length) {
+    const empty = document.createElement('span');
+    empty.className = 'text-xs text-slate-500';
+    empty.textContent = M('This item has no sizes yet. Add sizes in the Pricing tab, then come back here to give each size its recipe.',
+      'الصنف لسه من غير مقاسات. ضيف المقاسات من تبويب الأسعار، وارجع هنا تكتب وصفة كل مقاس.');
+    container.appendChild(empty);
+    return;
+  }
+
+  currentSizes.forEach(function (s) {
+    const active = String(currentEditingSizeId) === String(s.id);
+    const count = (s.recipe || []).length;
     const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 12px;border-radius:10px;border:1px solid ' +
+      (active ? '#2563eb' : '#cbd5e1') + ';background:' + (active ? '#2563eb' : '#ffffff') + ';color:' + (active ? '#ffffff' : '#334155') + ';font-weight:600;font-size:13px;cursor:pointer';
+    const sub = document.createElement('span');
+    sub.style.cssText = 'font-size:11px;font-weight:500;opacity:.85';
+    sub.textContent = count
+      ? (isRecipe ? M(count + ' material(s) - cost ' + Number(s.cost || 0).toFixed(2), count + ' خامة - تكلفة ' + Number(s.cost || 0).toFixed(2)) : '')
+      : M('no recipe yet', 'من غير وصفة');
     btn.textContent = s.name;
-    btn.className = `btn btn-sm ${(currentEditingSizeId == s.id) ? 'btn-primary' : 'btn-secondary'}`;
-    btn.style.margin = '0 5px';
-    btn.onclick = (e) => {
-      e.preventDefault(); // prevent form submit
-
-      // 💾 Save current recipe back to the currently-editing size before switching
-      if (currentEditingSizeId) {
-        const prevSize = currentSizes.find(sz => sz.id == currentEditingSizeId);
-        if (prevSize) {
-          prevSize.recipe = [...currentSingleRecipe];
-          // cost is already kept in sync by renderSingleRecipeTable
-        }
+    btn.appendChild(sub);
+    btn.onclick = function (e) {
+      e.preventDefault();
+      if (currentEditingSizeId && String(currentEditingSizeId) !== String(s.id)) {
+        const prev = currentSizes.find(function (sz) { return String(sz.id) === String(currentEditingSizeId); });
+        if (prev) prev.recipe = [...currentSingleRecipe];
       }
-
-      // Switch to new size
       currentEditingSizeId = s.id;
       currentSingleRecipe = [...(s.recipe || [])];
-      renderRecipeSizeButtons(); // update active class
-      renderSingleRecipeTable(); // render table for new size
+      renderRecipeSizeButtons();
+      renderSingleRecipeTable();
+      const msgDiv = document.getElementById('recipe-context-msg');
+      if (msgDiv) {
+        msgDiv.textContent = M('Editing the recipe of: ' + s.name, 'بتعدل وصفة مقاس: ' + s.name);
+        msgDiv.style.display = 'block';
+      }
     };
     container.appendChild(btn);
   });
 }
+
+window.copyRecipeToAllSizes = function () {
+  if (!currentSizes.length) return alert(M('This item has no sizes yet.', 'الصنف لسه من غير مقاسات.'));
+  if (!currentEditingSizeId) return alert(M('Choose the size you just finished first.', 'اختار المقاس اللي خلصت وصفته الأول.'));
+  const source = currentSizes.find(function (s) { return String(s.id) === String(currentEditingSizeId); });
+  if (!source) return;
+  const recipe = JSON.parse(JSON.stringify(currentSingleRecipe));
+  const cost = Number(source.cost || 0);
+  currentSizes.forEach(function (s) {
+    if (String(s.id) === String(currentEditingSizeId)) return;
+    s.recipe = JSON.parse(JSON.stringify(recipe));
+    s.cost = cost;
+  });
+  renderSizesTable();
+  renderRecipeSizeButtons();
+  showToast(M('Recipe copied to all ' + currentSizes.length + ' sizes', 'الوصفة اتنسخت على ' + currentSizes.length + ' مقاسات'));
+};
 
 // Updating renderSingleRecipeTable to update Total Cost Display
 
@@ -1228,7 +1335,7 @@ window.addIngredientToSingleRecipe = function () {
   const wasteVal = parseFloat(document.getElementById('single-recipe-waste').value) || 0;
   const wasteType = document.getElementById('single-recipe-waste-type').value;
 
-  if (!ingredientId || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(wasteVal) || wasteVal<0 || (wasteType!=='fixed'&&wasteVal>=100) || !usageUnit) return alert('Select ingredient, unit, and valid quantity');
+  if (!ingredientId || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(wasteVal) || wasteVal<0 || (wasteType!=='fixed'&&wasteVal>=100) || !usageUnit) return alert(M('Choose the raw material, the unit and a valid quantity', 'اختار الخامة والوحدة وكمية صحيحة'));
 
   const ingredient = window.DB.getIngredient(ingredientId);
   const baseUnit = ingredient.unit;
@@ -1290,9 +1397,18 @@ function renderSingleRecipeTable() {
   tbody.innerHTML = '';
   let totalCost = 0;
 
+  if (!currentSingleRecipe.length) {
+    const empty = document.createElement('tr');
+    empty.innerHTML = '<td colspan="6" class="px-4 py-6 text-center text-sm text-slate-400">' +
+      M('No raw materials in this recipe yet. Add them above.', 'لسه مفيش خامات في الوصفة. ضيفها من فوق.') + '</td>';
+    tbody.appendChild(empty);
+    const totalElEmpty = document.getElementById('display-total-cost');
+    if (totalElEmpty) totalElEmpty.textContent = '0.00';
+    return;
+  }
+
   currentSingleRecipe.forEach((item, index) => {
     const ingredient = window.DB.getIngredient(item.ingredientId);
-    // Use stored costPerUnit first (calculated with conversion factor at add-time)
     const convFactor = item.conversionFactor || 1;
     const unitCost = parseFloat(item.costPerUnit || (ingredient ? ingredient.cost * convFactor : 0));
     const netQty = parseFloat(item.qty);
@@ -1311,41 +1427,36 @@ function renderSingleRecipeTable() {
     }
 
     let lineCost;
-    try {lineCost=window.recipeLineCost(item,ingredient);}catch(e){lineCost=NaN;}
+    try { lineCost = window.recipeLineCost(item, ingredient); } catch (e) { lineCost = NaN; }
     totalCost += lineCost;
 
-    const row = document.createElement('tr');
-    let wasteDisplay = wasteType === 'fixed' ? `${wasteVal} (Fix)` : `${wasteVal}%`;
+    const wasteDisplay = (wasteType === 'fixed' ? wasteVal + ' ' + M('fixed', 'ثابت') : wasteVal + '%') +
+      ' <span class="text-xs text-slate-400">(' + grossQty.toFixed(3) + ' ' + unitLabel(item.unit || '') + ')</span>';
 
+    const row = document.createElement('tr');
     row.innerHTML = `
-      <td>${item.name}</td>
-      <td>${netQty}</td>
-      <td>${unitLabel(item.unit || '')}</td>
-      <td>${wasteDisplay}</td>
-      <td>${grossQty.toFixed(3)}</td>
-      <td>${Number.isFinite(lineCost)?lineCost.toFixed(2):"Needs review"}</td>
-      <td><button type="button" class="btn btn-sm btn-danger" onclick="removeSingleRecipeItem(${index})" style="padding:0 5px;">x</button></td>
+      <td class="px-4 py-3 font-medium text-slate-700">${item.name}</td>
+      <td class="px-4 py-3 text-slate-700">${netQty}</td>
+      <td class="px-4 py-3 text-slate-500">${unitLabel(item.unit || '')}</td>
+      <td class="px-4 py-3 text-slate-500">${wasteDisplay}</td>
+      <td class="px-4 py-3 text-slate-700">${Number.isFinite(lineCost) ? lineCost.toFixed(2) : M('Needs review', 'محتاج مراجعة')}</td>
+      <td class="px-4 py-3"><button type="button" class="px-2 py-1 bg-red-50 text-red-600 rounded text-xs font-bold hover:bg-red-100" onclick="removeSingleRecipeItem(${index})">x</button></td>
     `;
     tbody.appendChild(row);
   });
 
-  const totalEl = document.getElementById('single-recipe-total');
-  if (totalEl) totalEl.textContent = (Number.isFinite(totalCost)?totalCost.toFixed(2):"Needs review");
-
-  // Also update the display-total-cost used by the save logic
   const displayTotal = document.getElementById('display-total-cost');
-  if (displayTotal) displayTotal.textContent = (Number.isFinite(totalCost)?totalCost.toFixed(2):"Needs review");
+  if (displayTotal) displayTotal.textContent = Number.isFinite(totalCost) ? totalCost.toFixed(2) : M('Needs review', 'محتاج مراجعة');
 
   const costInput = document.getElementById('product-cost');
-  if (costInput && document.getElementById('product-type').value === 'recipe') costInput.value = Number.isFinite(totalCost)?totalCost.toFixed(2):"";
+  if (costInput && (document.getElementById('product-type') || {}).value === 'recipe') costInput.value = Number.isFinite(totalCost) ? totalCost.toFixed(2) : '';
 
-  // Update size cost in memory + refresh the live cost cell in sizes table
-  if (currentEditingSizeId && document.getElementById('product-type').value === 'recipe') {
-    const s = currentSizes.find(sz => sz.id == currentEditingSizeId);
+  if (currentEditingSizeId && (document.getElementById('product-type') || {}).value === 'recipe') {
+    const s = currentSizes.find(function (sz) { return String(sz.id) === String(currentEditingSizeId); });
     if (s) {
       s.cost = totalCost;
-      const costCell = document.getElementById(`size-cost-${s.id}`);
-      if (costCell) costCell.textContent = (Number.isFinite(totalCost)?totalCost.toFixed(2):"Needs review");
+      const costCell = document.getElementById('size-cost-' + s.id);
+      if (costCell) costCell.textContent = Number.isFinite(totalCost) ? totalCost.toFixed(2) : '-';
     }
   }
 }
@@ -1404,7 +1515,7 @@ window.loadBundleItemDropdown = function () {
   const select = document.getElementById('bundle-item-select');
   if (!select) return;
   const previous = select.value;
-  select.innerHTML = '<option value="">-- اختر صنف --</option>';
+  select.innerHTML = '<option value="">' + M('-- Choose an item --', '-- اختر صنف --') + '</option>';
   window.bundleComponentProducts().forEach(p => {
     const opt = document.createElement('option');
     opt.value = p.id;
@@ -1438,12 +1549,12 @@ window.addBundleItem = function () {
   const select = document.getElementById('bundle-item-select');
   const sizeSelect = document.getElementById('bundle-item-size');
   const qtyInput = document.getElementById('bundle-item-qty');
-  if (!select || !select.value) return alert('اختار صنف');
+  if (!select || !select.value) return alert(M('Choose an item', 'اختار صنف'));
   const product = window.DB.getPart(select.value);
-  if (!product) return alert('الصنف مش موجود');
+  if (!product) return alert(M('That item is not in the menu', 'الصنف مش موجود'));
   const qty = Math.max(1, Math.floor(Number(qtyInput && qtyInput.value) || 1));
   const size = product.hasSizes ? (product.sizes || []).find(s => String(s.id) === String(sizeSelect && sizeSelect.value)) : null;
-  if (product.hasSizes && !size) return alert('اختار حجم للصنف');
+  if (product.hasSizes && !size) return alert(M('Choose a size for this item', 'اختار مقاس للصنف'));
   currentBundleItems.push({ productId: String(product.id), qty, sizeId: size ? String(size.id) : null, sizeName: size ? size.name : '' });
   if (qtyInput) qtyInput.value = 1;
   renderBundleItems();
@@ -1465,11 +1576,11 @@ window.renderBundleItems = function () {
     const tr = document.createElement('tr');
     tr.className = 'border-b border-slate-100';
     tr.innerHTML = `
-      <td class="px-3 py-2 font-medium text-slate-700">${product ? product.name : '(محذوف)'}</td>
+      <td class="px-3 py-2 font-medium text-slate-700">${product ? product.name : M('(deleted)', '(محذوف)')}</td>
       <td class="px-3 py-2 text-slate-500">${size ? size.name : '-'}</td>
       <td class="px-3 py-2 text-slate-700">${line.qty}</td>
       <td class="px-3 py-2 text-slate-500">${unitPrice.toFixed(2)}</td>
-      <td class="px-3 py-2 text-right"><button type="button" onclick="removeBundleItem(${index})" class="text-red-600 text-xs font-bold">حذف</button></td>
+      <td class="px-3 py-2 text-right"><button type="button" onclick="removeBundleItem(${index})" class="text-red-600 text-xs font-bold">${M('Remove', 'حذف')}</button></td>
     `;
     body.appendChild(tr);
   });
@@ -1481,7 +1592,8 @@ window.renderBundleItems = function () {
       return sum + Number((size ? size.price : product && product.price) || 0) * Number(line.qty || 0);
     }, 0);
     totalEl.textContent = currentBundleItems.length
-      ? `مجموع أسعار الأصناف لو اتباعوا لوحدهم: ${total.toFixed(2)} - للمراجعة فقط، سعر العرض اللي فوق هو اللي هيتباع.`
-      : 'لسه مفيش أصناف في العرض.';
+      ? M('Item prices if sold separately: ' + total.toFixed(2) + ' - for reference only, the offer price above is what sells.',
+          'مجموع أسعار الأصناف لو اتباعوا لوحدهم: ' + total.toFixed(2) + ' - للمراجعة فقط، سعر العرض اللي فوق هو اللي هيتباع.')
+      : M('No items in the offer yet.', 'لسه مفيش أصناف في العرض.');
   }
 };

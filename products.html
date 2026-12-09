@@ -243,7 +243,7 @@
     <div class="modal-content w-full max-w-4xl p-0 flex flex-col h-[90vh]">
       <!-- Header -->
       <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 rounded-t-xl">
-        <h3 id="productModalTitle" class="text-xl font-bold text-slate-800">Add Product</h3>
+        <h3 id="productModalTitle" class="text-xl font-bold text-slate-800" data-en="Add Product" data-ar="إضافة صنف">Add Product</h3>
         <button onclick="closeProductModal()"
           class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-200 text-slate-500 transition-colors">
           <span class="material-symbols-outlined">close</span>
@@ -252,11 +252,11 @@
 
       <!-- Sticky Navigation Bar -->
       <div class="px-6 py-3 border-b border-slate-100 flex gap-4 sticky top-0 bg-slate-50 z-10">
-        <button type="button" onclick="switchTab('basic')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all active">Basic Info</button>
-        <button type="button" id="tab-nav-inventory" onclick="switchTab('inventory')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all">Inventory</button>
-        <button type="button" onclick="switchTab('pricing')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all">Pricing & Sizes</button>
-        <button type="button" id="tab-nav-recipe" onclick="switchTab('recipe')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all">Recipe Ingredients</button>
-        <button type="button" onclick="switchTab('addons')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all">Add-ons</button>
+        <button type="button" onclick="switchTab('basic')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all active" data-en="Basic Info" data-ar="البيانات الأساسية">Basic Info</button>
+        <button type="button" id="tab-nav-inventory" onclick="switchTab('inventory')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all" data-en="Inventory" data-ar="المخزون">Inventory</button>
+        <button type="button" onclick="switchTab('pricing')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all" data-en="Pricing &amp; Sizes" data-ar="الأسعار والمقاسات">Pricing &amp; Sizes</button>
+        <button type="button" id="tab-nav-recipe" onclick="switchTab('recipe')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all" data-en="Recipe Ingredients" data-ar="مكونات الوصفة">Recipe Ingredients</button>
+        <button type="button" onclick="switchTab('addons')" class="tab-btn pb-1 px-2 text-xs font-semibold text-slate-500 hover:text-blue-600 border-b-2 border-transparent transition-all" data-en="Add-ons" data-ar="الإضافات">Add-ons</button>
       </div>
 
       <!-- Scrollable Body -->
@@ -266,27 +266,27 @@
 
           <!-- SECTION 1: BASIC INFO -->
           <div id="section-basic" class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
-            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2">1. Basic Information</h4>
-            
+            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2" data-en="1. Basic Information" data-ar="1. البيانات الأساسية">1. Basic Information</h4>
+
             <!-- Item Type Segmented Control -->
             <div class="space-y-2">
-              <label class="block text-sm font-semibold text-slate-700">Item Type</label>
+              <label class="block text-sm font-semibold text-slate-700" data-en="Item Type" data-ar="نوع الصنف">Item Type</label>
               <div class="grid grid-cols-2 md:grid-cols-4 gap-2 p-1 bg-slate-100 rounded-lg">
                 <button type="button" id="type-service-btn" onclick="setItemType('service')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
                   <span class="material-symbols-outlined text-lg">dry_cleaning</span>
-                  <span>Service</span>
+                  <span data-en="Service" data-ar="خدمة">Service</span>
                 </button>
                 <button type="button" id="type-simple-btn" onclick="setItemType('simple')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
                   <span class="material-symbols-outlined text-lg">package_2</span>
-                  <span>Simple Product</span>
+                  <span data-en="Simple" data-ar="صنف بسيط">Simple</span>
                 </button>
                 <button type="button" id="type-recipe-btn" onclick="setItemType('recipe')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
                   <span class="material-symbols-outlined text-lg">restaurant</span>
-                  <span>Recipe Product</span>
+                  <span data-en="Recipe" data-ar="صنف بوصفة">Recipe</span>
                 </button>
                 <button type="button" id="type-bundle-btn" onclick="setItemType('bundle')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
                   <span class="material-symbols-outlined text-lg">inventory_2</span>
-                  <span>Bundle / عرض</span>
+                  <span data-en="Offer / Box" data-ar="عرض / بوكس">Offer / Box</span>
                 </button>
               </div>
               <p id="item-type-hint" class="text-xs text-slate-500 mt-1"></p>
@@ -295,22 +295,22 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div class="space-y-2">
-                <label class="block text-sm font-medium text-slate-700">Product Name <span class="text-red-500">*</span></label>
+                <label class="block text-sm font-medium text-slate-700"><span data-en="Product Name" data-ar="اسم الصنف">Product Name</span> <span class="text-red-500">*</span></label>
                 <input type="text" id="product-name" required
                   class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  placeholder="e.g. Cheese Burger">
+                  data-en-placeholder="e.g. Cheese Burger" data-ar-placeholder="مثال: تشيز برجر" placeholder="e.g. Cheese Burger">
               </div>
               <div class="space-y-2">
-                <label class="block text-sm font-medium text-slate-700">Code / Barcode</label>
+                <label class="block text-sm font-medium text-slate-700" data-en="Code / Barcode" data-ar="الكود / الباركود">Code / Barcode</label>
                 <input type="text" id="product-code"
                   class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  placeholder="Scan or type code">
+                  data-en-placeholder="Scan or type code" data-ar-placeholder="امسح أو اكتب الكود" placeholder="Scan or type code">
               </div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div class="space-y-2">
-                <label class="block text-sm font-medium text-slate-700">Category</label>
+                <label class="block text-sm font-medium text-slate-700" data-en="Category" data-ar="القسم">Category</label>
                 <div class="flex gap-2">
                   <select id="product-category"
                     class="flex-1 px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"></select>
@@ -321,7 +321,7 @@
                 <!-- Inline Category Adder -->
                 <div id="new-category-container" style="display:none;" class="flex gap-2 mt-2">
                   <input type="text" id="new-category-input"
-                    class="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-sm" placeholder="New Category">
+                    class="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-sm" data-en-placeholder="New Category" data-ar-placeholder="قسم جديد" placeholder="New Category">
                   <button type="button" class="px-3 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg text-sm"
                     onclick="saveNewCategory()">✓</button>
                   <button type="button" class="px-3 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm"
@@ -329,7 +329,7 @@
                 </div>
               </div>
               <div class="space-y-2">
-                <label class="block text-sm font-medium text-slate-700">Image URL</label>
+                <label class="block text-sm font-medium text-slate-700" data-en="Image URL" data-ar="رابط الصورة">Image URL</label>
                 <input type="text" id="product-image"
                   class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   placeholder="https://...">
@@ -339,16 +339,16 @@
 
           <!-- SECTION 2: INVENTORY & STOCK -->
           <div id="section-inventory" class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
-            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2">2. Inventory & Cost</h4>
+            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2" data-en="2. Inventory &amp; Cost" data-ar="2. المخزون والتكلفة">2. Inventory &amp; Cost</h4>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div class="space-y-2">
-                <label class="block text-sm font-medium text-slate-700">Stock Qty (Direct Sales)</label>
+                <label class="block text-sm font-medium text-slate-700" data-en="Stock Qty (Direct Sales)" data-ar="كمية المخزون (بيع مباشر)">Stock Qty (Direct Sales)</label>
                 <input type="number" id="product-stock"
                   class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   placeholder="0">
               </div>
               <div class="space-y-2">
-                <label class="block text-sm font-medium text-slate-700">Direct Cost</label>
+                <label class="block text-sm font-medium text-slate-700" data-en="Direct Cost" data-ar="التكلفة المباشرة">Direct Cost</label>
                 <input type="number" id="product-cost" step="0.01"
                   class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   placeholder="0.00">
@@ -358,32 +358,32 @@
 
           <!-- SECTION 3: PRICING & SIZES -->
           <div id="section-pricing" class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
-            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2">3. Pricing & Sizes</h4>
-            
+            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2" data-en="3. Pricing &amp; Sizes" data-ar="3. الأسعار والمقاسات">3. Pricing &amp; Sizes</h4>
+
             <div class="bg-blue-50 p-4 rounded-xl border border-blue-100 flex items-center gap-3">
               <input type="checkbox" id="product-has-sizes" onchange="toggleSizesSection()"
                 class="w-5 h-5 text-blue-600 rounded focus:ring-blue-500">
-              <label for="product-has-sizes" class="font-semibold text-slate-700">Has Multiple Sizes / Variants?</label>
+              <label for="product-has-sizes" class="font-semibold text-slate-700" data-en="Has Multiple Sizes / Variants?" data-ar="له أكتر من مقاس؟">Has Multiple Sizes / Variants?</label>
             </div>
 
             <!-- Single Price Mode -->
             <div id="pricing-single-mode">
               <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div class="space-y-2">
-                  <label class="block text-sm font-medium text-slate-700">Standard Price</label>
+                  <label class="block text-sm font-medium text-slate-700" data-en="Standard Price" data-ar="السعر العادي">Standard Price</label>
                   <input type="number" id="product-price" step="0.01"
                     class="w-full px-4 py-2 border border-slate-200 rounded-lg text-lg font-bold text-slate-800"
                     placeholder="0.00">
                 </div>
                 <div class="space-y-2">
-                  <label class="block text-sm font-medium text-slate-700">Dine-In Price (Opt)</label>
+                  <label class="block text-sm font-medium text-slate-700" data-en="Dine-In Price (optional)" data-ar="سعر الصالة (اختياري)">Dine-In Price (optional)</label>
                   <input type="number" id="product-price-dinein" step="0.01"
-                    class="w-full px-4 py-2 border border-slate-200 rounded-lg" placeholder="Same">
+                    class="w-full px-4 py-2 border border-slate-200 rounded-lg" data-en-placeholder="Same" data-ar-placeholder="نفس السعر" placeholder="Same">
                 </div>
                 <div class="space-y-2">
-                  <label class="block text-sm font-medium text-slate-700">Delivery Price (Opt)</label>
+                  <label class="block text-sm font-medium text-slate-700" data-en="Delivery Price (optional)" data-ar="سعر التوصيل (اختياري)">Delivery Price (optional)</label>
                   <input type="number" id="product-price-delivery" step="0.01"
-                    class="w-full px-4 py-2 border border-slate-200 rounded-lg" placeholder="Same">
+                    class="w-full px-4 py-2 border border-slate-200 rounded-lg" data-en-placeholder="Same" data-ar-placeholder="نفس السعر" placeholder="Same">
                 </div>
               </div>
             </div>
@@ -391,29 +391,29 @@
             <!-- Bundle / Box Mode -->
             <div id="bundle-section" style="display:none;" class="space-y-4 border border-indigo-200 bg-indigo-50/40 rounded-xl p-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="text-sm font-bold text-slate-800">أصناف العرض / Box items</h4>
-                <span class="text-xs text-slate-500">سعر العرض حر: اكتبه كما تريد، ولا يُحسب من مجموع أسعار الأصناف.</span>
+                <h4 class="text-sm font-bold text-slate-800" data-en="Offer items" data-ar="أصناف العرض">Offer items</h4>
+                <span class="text-xs text-slate-500" data-en="The offer price is free: type it yourself, it is not calculated from the item prices." data-ar="سعر العرض حر: اكتبه كما تريد، ولا يُحسب من مجموع أسعار الأصناف.">The offer price is free: type it yourself.</span>
               </div>
               <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <div class="md:col-span-2 space-y-1">
-                  <label class="block text-xs font-medium text-slate-600">الصنف</label>
+                  <label class="block text-xs font-medium text-slate-600" data-en="Item" data-ar="الصنف">Item</label>
                   <select id="bundle-item-select" onchange="onBundleItemSelected()" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"></select>
                 </div>
                 <div class="space-y-1">
-                  <label class="block text-xs font-medium text-slate-600">الحجم</label>
+                  <label class="block text-xs font-medium text-slate-600" data-en="Size" data-ar="المقاس">Size</label>
                   <select id="bundle-item-size" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"></select>
                 </div>
                 <div class="space-y-1">
-                  <label class="block text-xs font-medium text-slate-600">الكمية</label>
+                  <label class="block text-xs font-medium text-slate-600" data-en="Qty" data-ar="الكمية">Qty</label>
                   <div class="flex gap-2">
                     <input type="number" id="bundle-item-qty" value="1" min="1" step="1" class="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                    <button type="button" onclick="addBundleItem()" class="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold whitespace-nowrap">إضافة</button>
+                    <button type="button" onclick="addBundleItem()" class="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold whitespace-nowrap" data-en="Add" data-ar="إضافة">Add</button>
                   </div>
                 </div>
               </div>
               <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
                 <table class="w-full text-sm text-left">
-                  <thead class="bg-slate-50 text-slate-500 border-b border-slate-200"><tr><th class="px-3 py-2">الصنف</th><th class="px-3 py-2">الحجم</th><th class="px-3 py-2">الكمية</th><th class="px-3 py-2">سعر المفرد (مرجع)</th><th class="px-3 py-2"></th></tr></thead>
+                  <thead class="bg-slate-50 text-slate-500 border-b border-slate-200"><tr><th class="px-3 py-2" data-en="Item" data-ar="الصنف">Item</th><th class="px-3 py-2" data-en="Size" data-ar="المقاس">Size</th><th class="px-3 py-2" data-en="Qty" data-ar="الكمية">Qty</th><th class="px-3 py-2" data-en="Unit price (reference)" data-ar="سعر المفرد (مرجع)">Unit price (reference)</th><th class="px-3 py-2"></th></tr></thead>
                   <tbody id="bundle-items-body"></tbody>
                 </table>
               </div>
@@ -426,28 +426,28 @@
                 <table class="w-full text-left text-sm min-w-[600px]">
                   <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>
-                      <th class="px-4 py-3">Size Name</th>
-                      <th class="px-4 py-3">Code</th>
-                      <th class="px-4 py-3">Price</th>
-                      <th class="px-4 py-3">Dine-In</th>
-                      <th class="px-4 py-3">Delivery</th>
-                      <th class="px-4 py-3">Cost</th>
-                      <th class="px-4 py-3">Recipe</th>
-                      <th class="px-4 py-3">Actions</th>
+                      <th class="px-4 py-3" data-en="Size Name" data-ar="اسم المقاس">Size Name</th>
+                      <th class="px-4 py-3" data-en="Code" data-ar="الكود">Code</th>
+                      <th class="px-4 py-3" data-en="Price" data-ar="السعر">Price</th>
+                      <th class="px-4 py-3" data-en="Dine-In" data-ar="الصالة">Dine-In</th>
+                      <th class="px-4 py-3" data-en="Delivery" data-ar="توصيل">Delivery</th>
+                      <th class="px-4 py-3" data-en="Cost" data-ar="التكلفة">Cost</th>
+                      <th class="px-4 py-3" data-en="Recipe" data-ar="الوصفة">Recipe</th>
+                      <th class="px-4 py-3" data-en="Actions" data-ar="إجراءات">Actions</th>
                     </tr>
                   </thead>
                   <tbody id="sizes-table-body" class="divide-y divide-slate-100"></tbody>
                   <tfoot class="bg-slate-50 border-t border-slate-200">
                     <tr>
-                      <td class="p-2"><input type="text" id="size-name" class="w-full p-2 border rounded text-xs" placeholder="Name"></td>
-                      <td class="p-2"><input type="text" id="size-code" class="w-full p-2 border rounded text-xs" placeholder="Code"></td>
-                      <td class="p-2"><input type="number" id="size-price" step="0.01" class="w-full p-2 border rounded text-xs" placeholder="Price"></td>
-                      <td class="p-2"><input type="number" id="size-price-dinein" step="0.01" class="w-full p-2 border rounded text-xs" placeholder="Dine-In"></td>
-                      <td class="p-2"><input type="number" id="size-price-delivery" step="0.01" class="w-full p-2 border rounded text-xs" placeholder="Delivery"></td>
+                      <td class="p-2"><input type="text" id="size-name" class="w-full p-2 border rounded text-xs" data-en-placeholder="Name" data-ar-placeholder="الاسم" placeholder="Name"></td>
+                      <td class="p-2"><input type="text" id="size-code" class="w-full p-2 border rounded text-xs" data-en-placeholder="Code" data-ar-placeholder="الكود" placeholder="Code"></td>
+                      <td class="p-2"><input type="number" id="size-price" step="0.01" class="w-full p-2 border rounded text-xs" data-en-placeholder="Price" data-ar-placeholder="السعر" placeholder="Price"></td>
+                      <td class="p-2"><input type="number" id="size-price-dinein" step="0.01" class="w-full p-2 border rounded text-xs" data-en-placeholder="Dine-In" data-ar-placeholder="الصالة" placeholder="Dine-In"></td>
+                      <td class="p-2"><input type="number" id="size-price-delivery" step="0.01" class="w-full p-2 border rounded text-xs" data-en-placeholder="Delivery" data-ar-placeholder="توصيل" placeholder="Delivery"></td>
                       <td class="p-2 text-slate-400 text-xs text-center">-</td>
                       <td class="p-2 text-slate-400 text-xs text-center">-</td>
                       <td class="p-2 text-center">
-                        <button type="button" onclick="addSizeVariant()" class="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold transition-colors">Add</button>
+                        <button type="button" onclick="addSizeVariant()" class="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold transition-colors" data-en="Add" data-ar="إضافة">Add</button>
                       </td>
                     </tr>
                   </tfoot>
@@ -458,76 +458,89 @@
 
           <!-- SECTION 4: RECIPE & COST -->
           <div id="section-recipe" class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
-            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2">4. Recipe & Ingredient Costing</h4>
-            
-            <div id="recipe-context-msg"
-              class="p-4 bg-yellow-50 text-yellow-800 border-l-4 border-yellow-400 rounded-r font-medium"
-              style="display:none;"></div>
-
-            <div class="flex justify-between items-center p-4 bg-slate-50 border border-slate-200 rounded-xl">
-              <span class="text-slate-600 font-medium">Total Cost: <span id="display-total-cost"
-                  class="text-2xl font-bold text-slate-900 ml-2">0.00</span></span>
-              <small class="text-slate-400">Calculated automatically</small>
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
+              <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider" data-en="4. Recipe &amp; Ingredient Costing" data-ar="4. الوصفة وتكلفة المكونات">4. Recipe &amp; Ingredient Costing</h4>
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-slate-500" data-en="Recipe cost" data-ar="تكلفة الوصفة">Recipe cost</span>
+                <span id="display-total-cost" class="text-lg font-bold text-slate-900">0.00</span>
+              </div>
             </div>
 
-            <div id="recipe-size-selector-container" class="flex flex-wrap gap-2"></div>
+            <!-- Step 1: which recipe (size) am I editing -->
+            <div id="recipe-size-step" class="space-y-2">
+              <p class="text-xs font-semibold text-slate-500 uppercase" data-en="Step 1 - Choose the size this recipe belongs to" data-ar="خطوة 1 - اختار المقاس اللي الوصفة دي بتاعته">Step 1 - Choose the size this recipe belongs to</p>
+              <div id="recipe-size-selector-container" class="flex flex-wrap gap-2"></div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="copyRecipeToAllSizes()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors" data-en="Copy this recipe to all sizes" data-ar="انسخ الوصفة دي لكل المقاسات">Copy this recipe to all sizes</button>
+              </div>
+            </div>
 
-            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
-              <div class="flex flex-wrap items-end gap-4">
+            <div id="recipe-context-msg"
+              class="p-3 bg-blue-50 text-blue-800 border-s-4 border-blue-400 rounded font-medium text-sm"
+              style="display:none;"></div>
+
+            <!-- Step 2: add raw materials -->
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+              <p class="text-xs font-semibold text-slate-500 uppercase" data-en="Step 2 - Add raw materials" data-ar="خطوة 2 - ضيف الخامات">Step 2 - Add raw materials</p>
+              <div class="flex flex-wrap items-end gap-3">
                 <div class="flex-1 min-w-[200px]">
-                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Raw Material</label>
+                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1" data-en="Raw Material" data-ar="الخامة">Raw Material</label>
                   <select id="single-recipe-ingredient" class="w-full p-2 border border-slate-300 rounded-lg bg-white"></select>
                 </div>
                 <div class="w-24">
-                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Qty</label>
+                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1" data-en="Qty" data-ar="الكمية">Qty</label>
                   <input type="number" id="single-recipe-qty" placeholder="0"
                     class="w-full p-2 border border-slate-300 rounded-lg bg-white">
                 </div>
                 <div class="w-24">
-                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Unit</label>
+                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1" data-en="Unit" data-ar="الوحدة">Unit</label>
                   <select id="single-recipe-unit" class="w-full p-2 border border-slate-300 rounded-lg bg-slate-100"
                     disabled></select>
                 </div>
                 <div class="w-24">
-                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Waste %</label>
+                  <label class="block text-xs font-semibold text-slate-500 uppercase mb-1" data-en="Waste %" data-ar="الهالك %">Waste %</label>
                   <input type="number" id="single-recipe-waste" placeholder="0"
                     class="w-full p-2 border border-slate-300 rounded-lg bg-white">
                   <input type="hidden" id="single-recipe-waste-type" value="percent">
                 </div>
                 <button type="button" onclick="addIngredientToSingleRecipe()"
-                  class="h-[42px] px-4 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-medium transition-colors">Add</button>
+                  class="h-[42px] px-4 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-medium transition-colors" data-en="Add to recipe" data-ar="أضف للوصفة">Add to recipe</button>
               </div>
             </div>
 
-            <div class="overflow-hidden border border-slate-200 rounded-lg">
-              <table class="w-full text-left text-sm">
-                <thead class="bg-slate-50 font-semibold text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th class="px-4 py-3">Material</th>
-                    <th class="px-4 py-3">Qty</th>
-                    <th class="px-4 py-3">Unit</th>
-                    <th class="px-4 py-3">Waste</th>
-                    <th class="px-4 py-3">Cost</th>
-                    <th class="px-4 py-3">Action</th>
-                  </tr>
-                </thead>
-                <tbody id="single-recipe-body" class="divide-y divide-slate-100 bg-white"></tbody>
-              </table>
+            <!-- Step 3: the recipe lines -->
+            <div class="space-y-2">
+              <p class="text-xs font-semibold text-slate-500 uppercase" data-en="Step 3 - Review the recipe" data-ar="خطوة 3 - راجع الوصفة">Step 3 - Review the recipe</p>
+              <div class="overflow-hidden border border-slate-200 rounded-lg">
+                <table class="w-full text-left text-sm">
+                  <thead class="bg-slate-50 font-semibold text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th class="px-4 py-3" data-en="Material" data-ar="الخامة">Material</th>
+                      <th class="px-4 py-3" data-en="Qty" data-ar="الكمية">Qty</th>
+                      <th class="px-4 py-3" data-en="Unit" data-ar="الوحدة">Unit</th>
+                      <th class="px-4 py-3" data-en="Waste" data-ar="الهالك">Waste</th>
+                      <th class="px-4 py-3" data-en="Cost" data-ar="التكلفة">Cost</th>
+                      <th class="px-4 py-3" data-en="Action" data-ar="إجراء">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="single-recipe-body" class="divide-y divide-slate-100 bg-white"></tbody>
+                </table>
+              </div>
             </div>
           </div>
 
           <!-- SECTION 5: ADDONS -->
           <div id="section-addons" class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
-            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2">5. Add-ons</h4>
-            
+            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b pb-2" data-en="5. Add-ons" data-ar="5. الإضافات">5. Add-ons</h4>
+
             <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center gap-3">
               <input type="checkbox" id="allow-all-addons" onchange="toggleAddonsContainer()"
                 class="w-5 h-5 text-blue-600 rounded">
-              <label for="allow-all-addons" class="font-semibold text-slate-700">Allow All Add-ons (No restriction)</label>
+              <label for="allow-all-addons" class="font-semibold text-slate-700" data-en="Allow All Add-ons (No restriction)" data-ar="السماح بكل الإضافات (بدون قيود)">Allow All Add-ons (No restriction)</label>
             </div>
 
             <div id="specific-addons-container" class="space-y-3">
-              <label class="block text-sm font-medium text-slate-700">Select Specific Add-ons:</label>
+              <label class="block text-sm font-medium text-slate-700" data-en="Select Specific Add-ons:" data-ar="اختر إضافات محددة:">Select Specific Add-ons:</label>
               <div class="flex gap-2">
                 <select id="addon-select" class="flex-1 p-2 border border-slate-300 rounded-lg bg-white"></select>
                 <button type="button" onclick="addAllowedAddon()"
@@ -546,7 +559,7 @@
         <button type="button" onclick="document.getElementById('product-form').dispatchEvent(new Event('submit'))"
           class="px-6 py-3 bg-green-500 hover:bg-green-600 text-white font-bold rounded-lg shadow-sm hover:shadow-md transition-all active:scale-95 flex items-center gap-2">
           <span class="material-symbols-outlined">save</span>
-          <span>Save Menu Item</span>
+          <span data-en="Save Menu Item" data-ar="حفظ الصنف">Save Menu Item</span>
         </button>
       </div>
     </div>
