@@ -967,6 +967,16 @@ document.addEventListener('DOMContentLoaded', () => {
           'الكمبيوتر ده لسه مش مربوط ببرنامج الطباعة، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
         return;
       }
+      // The agent knows it is paired, but this browser still needs its own token:
+      // without it every printer call comes back 401 while the status line would
+      // happily say printing works.
+      if (!window.PrintAgent.isPaired()) {
+        setAgentStatus(agentT('One step left: press "Set up printing".',
+          'فاضل خطوة واحدة: اضغط "ظبط الطباعة".'), false);
+        showSavedChoices(agentT('This browser is not paired with the print program yet, so the printer list cannot be read. Press "Set up printing".',
+          'المتصفح ده لسه مش مربوط ببرنامج الطباعة، فمش قادر أقرأ قائمة الطابعات. اضغط "ظبط الطباعة".'));
+        return;
+      }
       window.statusFromPrintMap();
       // A refresh used to empty the card: the printer list was only ever built by
       // the detect button. Load it here so the saved printer is on screen again.
@@ -1090,8 +1100,14 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       printers = await window.PrintAgent.printers();
     } catch (e) {
-      window.renderPrinterMapping([], agentT('The print program is not running on this computer, so the printer list cannot be read. The saved choices are below.',
-        'برنامج الطباعة مش شغال على الكمبيوتر ده، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
+      // 401 means the program is running but this browser lost its pairing token:
+      // saying "not running" there sends the operator hunting for the wrong fault.
+      const unpaired = !!(e && (e.status === 401 || (e.data && e.data.code === 'not-paired')));
+      window.renderPrinterMapping([], unpaired
+        ? agentT('This browser is not paired with the print program, so the printer list cannot be read. Press "Set up printing". The saved choices are below.',
+          'المتصفح ده مش مربوط ببرنامج الطباعة، فمش قادر أقرأ قائمة الطابعات. اضغط "ظبط الطباعة". اختياراتك المحفوظة تحت.')
+        : agentT('The print program is not running on this computer, so the printer list cannot be read. The saved choices are below.',
+          'برنامج الطباعة مش شغال على الكمبيوتر ده، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
       return;
     }
     if (!printers.length) {
