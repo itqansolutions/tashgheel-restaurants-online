@@ -129,8 +129,9 @@
         var options = opts || {};
         var narrow = !!options.narrow;
         var labels = LABELS[options.lang === 'ar' || options.lang === 'en' ? options.lang : lang()];
-        // 58mm: the qty column needs room for "الكمية" on one line, so the name column gives some up.
-        var widths = narrow ? ['30%', '20%', '25%', '25%'] : ['34%', '12%', '18%', '18%', '18%'];
+        // 58mm: wide enough for "الكمية" on one line and for the numbers not to wrap,
+        // leaving the name column room for a whole word (a longer single word still breaks).
+        var widths = narrow ? ['34%', '17%', '24%', '25%'] : ['34%', '12%', '18%', '18%', '18%'];
         var columns = ['name', 'qty', 'price', 'total'];
         if (!narrow) columns.push('discount');
 

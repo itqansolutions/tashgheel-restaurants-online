@@ -19,7 +19,7 @@ const TYPES = {
         id: 'REC-QA-DELIVERY', receiptNo: '0012', orderType: 'delivery', method: 'cash',
         date: '2026-12-09T15:40:00.000Z', cashier: 'أحمد', salesman: 'محمود الطيار',
         customer: { name: 'سارة محمد', mobile: '01001234567', address: { area: 'المعادي', street: 'شارع ٩', building: '٥', floor: '٢', apt: '٣', extra: 'جنب صيدلية العزبي' } },
-        items: [{ name: 'شاورما دجاج (كبير)', qty: 2, price: 60 }],
+        items: [{ name: 'CHICKEN SHISH TAWOUK', qty: 2, price: 60 }],
         subtotal: 120, discount: 0, tax: 16.8, deliveryFee: 15, total: 151.8
     },
     dine_in: {
@@ -88,7 +88,14 @@ async function render(browser, html, label) {
         const nowrap = numeric.every(cells => cells.every(td => getComputedStyle(td).whiteSpace === 'nowrap'));
         const cellTexts = numeric.map(cells => cells.map(td => td.innerText.trim()));
         const splitNumbers = cellTexts.some(cells => cells.some(t => /\n/.test(t)));
-        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, heads, headHeights, headsSingleLine, nowrap, splitNumbers, tableText: table ? table.innerText : '' };
+        const meas = (text, font) => { const c = document.createElement('canvas').getContext('2d'); c.font = font; return c.measureText(text).width; };
+        const nameBreaks = table ? [...table.querySelectorAll('tbody td:first-child')].map(td => {
+            const cs = getComputedStyle(td);
+            const avail = td.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            const widest = Math.max(...td.innerText.split(/\s+/).filter(Boolean).map(w => meas(w, `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`)));
+            return widest > avail + 1 ? td.innerText.trim().split(/\s+/).sort((a, b) => b.length - a.length)[0] : '';
+        }).filter(Boolean) : [];
+        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, heads, headHeights, headsSingleLine, nowrap, splitNumbers, nameBreaks, tableText: table ? table.innerText : '' };
     });
     const file = path.join(OUT, label + '.png');
     await page.screenshot({ path: file, fullPage: true });
@@ -123,6 +130,7 @@ async function render(browser, html, label) {
                     check(`pos ${type} ${paper}mm table has ${paper === 58 ? 4 : 5} columns`, overflow.heads.length === (paper === 58 ? 4 : 5), JSON.stringify(overflow.heads));
                     check(`pos ${type} ${paper}mm numbers never wrap`, overflow.nowrap && !overflow.splitNumbers, JSON.stringify({ nowrap: overflow.nowrap, split: overflow.splitNumbers }));
                     check(`pos ${type} ${paper}mm headers never break mid-word`, overflow.headsSingleLine, JSON.stringify(overflow.headHeights));
+                    check(`pos ${type} ${paper}mm item names keep whole words`, overflow.nameBreaks.length === 0, JSON.stringify(overflow.nameBreaks));
                     if (type === 'dine_in') {
                         check(`pos dine_in ${paper}mm keeps the line discount`, paper === 58 ? overflow.tableText.includes('الخصم: 10.00') : overflow.tableText.includes('10.00'), overflow.tableText);
                     }
@@ -176,6 +184,7 @@ async function render(browser, html, label) {
                     check(`receipts ${type} ${paper}mm table has ${paper === 58 ? 4 : 5} columns`, overflow.heads.length === (paper === 58 ? 4 : 5), JSON.stringify(overflow.heads));
                     check(`receipts ${type} ${paper}mm numbers never wrap`, overflow.nowrap && !overflow.splitNumbers, JSON.stringify({ nowrap: overflow.nowrap, split: overflow.splitNumbers }));
                     check(`receipts ${type} ${paper}mm headers never break mid-word`, overflow.headsSingleLine, JSON.stringify(overflow.headHeights));
+                    check(`receipts ${type} ${paper}mm item names keep whole words`, overflow.nameBreaks.length === 0, JSON.stringify(overflow.nameBreaks));
                     const c = await browser.newContext();
                     const p = await c.newPage();
                     await p.setContent(printed.html);
