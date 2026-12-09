@@ -572,6 +572,19 @@
     </div>
   </div>
 
+  <!-- No-shift lock: with no open shift the till is closed from the start, so the
+       cashier never builds an order and only finds out at close that there is no
+       shift to book it against. Removed the moment a shift is open. -->
+  <div id="noShiftLock" dir="rtl" style="display:flex;position:fixed;inset:0;z-index:2147480000;background:rgba(15,23,42,0.94);color:#fff;align-items:center;justify-content:center;padding:24px;text-align:center">
+    <div style="max-width:440px">
+      <div data-noshift-title style="font-size:24px;font-weight:800;margin-bottom:10px">مفيش وردية مفتوحة</div>
+      <div data-noshift-body style="font-size:15px;line-height:1.9;opacity:.92;margin-bottom:20px">الكاشير مقفول لحد ما تفتح وردية. مفيش إضافة للسلة ولا تعليق ولا دفع ولا إغلاق قبل كده.</div>
+      <button type="button" onclick="promptOpenShift()" data-noshift-action
+        style="background:#16a34a;color:#fff;font-weight:800;font-size:17px;padding:14px 26px;border:0;border-radius:12px;cursor:pointer">فتح وردية</button>
+      <div data-noshift-hint style="font-size:12.5px;opacity:.7;margin-top:14px">هيطلب منك عهدة البداية (النقدية اللي في الدرج) — اكتبها أو سيبها صفر.</div>
+    </div>
+  </div>
+
   <!-- Open Shift Modal -->
   <div id="openShiftModal" class="modal">
     <div class="modal-content">

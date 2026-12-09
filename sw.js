@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v31-plain-errors';
+const CACHE_NAME = 'tashgheel-cache-v32-no-shift-lock';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

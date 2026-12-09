@@ -316,7 +316,47 @@ window.closeDay = function () {
 // ===================== SHIFT MANAGEMENT =====================
 
 window.promptOpenShift = function() {
+  const lock = document.getElementById('noShiftLock');
+  if (lock) lock.style.display = 'none'; // the shift dialog sits above the lock
   document.getElementById('openShiftModal').style.display = 'flex';
+};
+
+// Is the till looking at an Arabic screen? Same evidence the dialogs use.
+function posUiArabic() {
+  try {
+    const dir = (document.body && document.body.dir) || document.documentElement.dir;
+    if (dir === 'rtl') return true;
+    if ((document.documentElement.lang || '').toLowerCase().indexOf('ar') === 0) return true;
+    if (localStorage.getItem('pos_language') === 'ar') return true;
+    if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
+    if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
+  } catch (e) {}
+  return false;
+}
+window.posUiArabic = posUiArabic;
+
+const hasOpenShift = () => !!(currentShift && (currentShift.id || currentShift._id));
+
+// With no open shift the POS is locked from the start: no cart, no hold, no pay,
+// no close. One Arabic state says what is missing and names the action.
+window.syncShiftLock = function () {
+  const el = document.getElementById('noShiftLock');
+  if (!el) return;
+  const open = hasOpenShift();
+  el.style.display = open ? 'none' : 'flex';
+  document.body.classList.toggle('no-shift-locked', !open);
+  if (open) return;
+  const ar = posUiArabic();
+  el.setAttribute('dir', ar ? 'rtl' : 'ltr');
+  const put = (sel, text) => { const n = el.querySelector(sel); if (n) n.textContent = text; };
+  put('[data-noshift-title]', ar ? 'مفيش وردية مفتوحة' : 'No shift is open');
+  put('[data-noshift-body]', ar
+    ? 'الكاشير مقفول لحد ما تفتح وردية. مفيش إضافة للسلة ولا تعليق ولا دفع ولا إغلاق قبل كده.'
+    : 'The till is locked until a shift is open. No cart, no holding, no payment and no closing before that.');
+  put('[data-noshift-action]', ar ? 'فتح وردية' : 'Open shift');
+  put('[data-noshift-hint]', ar
+    ? 'هيطلب منك عهدة البداية (النقدية اللي في الدرج) — اكتبها أو سيبها صفر.'
+    : 'It asks for the opening cash in the drawer — type it, or leave it at zero.');
 };
 
 async function checkShift() {
@@ -340,6 +380,7 @@ async function checkShift() {
   if (result && result.shift) {
     currentShift = result.shift;
     updateShiftUI();
+    window.syncShiftLock();
   } else {
     // If user is admin, allow bypass (do not show openShiftModal/joinShift prompting)
     if (userRole === 'admin') {
@@ -359,6 +400,7 @@ async function checkShift() {
         `;
         banner.style.display = 'block';
       }
+      window.syncShiftLock();
       return;
     }
 
@@ -374,6 +416,7 @@ async function checkShift() {
       document.getElementById('openShiftModal').style.display = 'flex';
     }
   }
+  window.syncShiftLock();
 }
 
 function promptDiffShift(activeShifts) {
@@ -436,8 +479,10 @@ window.joinExistingShift = async function (shiftId) {
     currentShift = result.shift;
     document.getElementById('openShiftModal').style.display = 'none';
     updateShiftUI();
+    window.syncShiftLock();
   } else {
-    posAlert(result?.error || 'The shift could not be joined. Try again.', result?.error || 'مقدرناش ننضم للوردية. حاول تاني.');
+    posAlert(result?.error || 'The shift could not be joined. Try again.', result?.error || 'مقدرناش ننضم للوردية. حاول تاني.')
+      .then(() => window.syncShiftLock());
   }
 }
 
@@ -462,7 +507,10 @@ function updateShiftUI() {
 // Keep the shift badge in the UI language when the user switches language.
 window.addEventListener('languageChanged', () => {
   if (currentShift) updateShiftUI();
+  if (window.syncShiftLock) window.syncShiftLock();
 });
+document.addEventListener('DOMContentLoaded', () => { if (window.syncShiftLock) window.syncShiftLock(); });
+window.addEventListener('SystemDataReady', () => { if (window.syncShiftLock) window.syncShiftLock(); });
 
 function updateShiftCashDisplay() {
   const cashEl = document.getElementById('shiftCashDisplay');
@@ -481,8 +529,12 @@ async function confirmOpenShift() {
     currentShift = result.shift;
     document.getElementById('openShiftModal').style.display = 'none';
     updateShiftUI();
+    window.syncShiftLock();
   } else {
-    posAlert(result?.error || 'The shift could not be opened. Try again.', result?.error || 'مقدرناش نفتح الوردية. حاول تاني.');
+    const info = window.posErrorInfo ? window.posErrorInfo(result) : { en: result?.error, ar: result?.error };
+    posAlert('The shift was not opened: ' + info.en, 'الوردية ماتفتحتش: ' + info.ar,
+      { titleAr: 'الوردية ماتفتحتش', titleEn: 'Shift not opened', okAr: 'رجوع', okEn: 'Back' })
+      .then(() => window.syncShiftLock());
   }
 }
 
@@ -2000,6 +2052,14 @@ let selectedAddons = [];
 let selectedSize = null; // {id, name, price}
 
 function addToCart(product) {
+  if (!hasOpenShift()) {
+    if (window.syncShiftLock) window.syncShiftLock();
+    posAlert('No shift is open, so the till is locked. Open a shift first, then add items.',
+      'مفيش وردية مفتوحة، فالكاشير مقفول. افتح وردية الأول وبعدها ضيف الأصناف.',
+      { titleAr: 'مفيش وردية مفتوحة', titleEn: 'No shift open', okAr: 'فتح وردية', okEn: 'Open shift' })
+      .then(() => window.promptOpenShift());
+    return;
+  }
   const isBundleProduct = product.itemType === 'bundle' || product.type === 'bundle';
   if (isBundleProduct) {
     if (product.isActive === false) { posAlert('This offer is stopped, so it cannot be sold.', 'العرض موقوف، فمش ينفع يتباع.'); return; }
