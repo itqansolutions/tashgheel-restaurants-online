@@ -268,7 +268,12 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
    return true;
   }catch(e){posAlert('لم يتأكد الإرسال: '+e.message);return false;}
  }
- if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){await recoverLastKitchenDraft();posAlert('Review the recovered order before sending again.', 'راجع الطلب المسترجع قبل أي إرسال جديد.');}
+ if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){
+  if(window.kitchenEnabled()){await recoverLastKitchenDraft();posAlert('Review the recovered order before sending again.', 'راجع الطلب المسترجع قبل أي إرسال جديد.');}
+  // No kitchen display: a stored reference is not something to recover on a screen
+  // this shop never opens. Drop it and send the cart as it stands.
+  else {try{localStorage.removeItem(activeDraftKey());localStorage.removeItem(draftIntentKey());}catch(_){}}
+ }
  if(!cart.length){posAlert('The cart is empty.', 'السلة فاضية.');return false;}
  if(foreignDraftReference()){posAlert('Settle the open kitchen order in the other branch first.', 'راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');return false;}
  if(window.kitchenDraftSending)return false;window.kitchenDraftSending=true;
