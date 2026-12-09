@@ -626,7 +626,7 @@ function renderProducts() {
 
   filteredProducts.forEach(product => {
     const card = document.createElement("div");
-    card.className = "bg-white dark:bg-slate-800 p-2.5 rounded-xl shadow-sm border border-transparent hover:border-primary transition-all group cursor-pointer h-full flex flex-col";
+    card.className = "bg-white dark:bg-slate-800 p-3 rounded-2xl shadow-sm border border-slate-100 hover:border-primary hover:shadow-md transition-all group cursor-pointer h-full flex flex-col";
 
     // Determine Price Display
     let priceDisplay = product.price;
@@ -641,20 +641,23 @@ function renderProducts() {
       : `<span class="material-symbols-outlined text-4xl text-slate-300">restaurant</span>`;
 
     const unavailable=product.isActive===false || product.recipeAvailable===false;
-    if(unavailable) {card.classList.add('opacity-50');card.setAttribute('aria-disabled','true');}
+    const isBundle=(product.itemType === 'bundle' || product.type === 'bundle');
+    const lowStock=(product.stock || 0) <= 5 && !product.hasSizes && !isBundle;
+    if(unavailable) {card.classList.add('opacity-60');card.setAttribute('aria-disabled','true');}
+    const badge=(text,bg)=>`<span class="absolute top-2 start-2 text-white font-bold px-2 py-0.5 rounded-full" style="background:${bg};font-size:11px;line-height:1.4">${text}</span>`;
     card.innerHTML = `
-      ${unavailable?'<p class="text-xs text-red-600">غير متاح، راجع الريسبي</p>':''}
-      <div class="aspect-square bg-slate-100 dark:bg-slate-700 rounded-lg mb-2.5 overflow-hidden flex items-center justify-center relative">
+      <div class="aspect-square bg-slate-100 dark:bg-slate-700 rounded-xl mb-3 overflow-hidden flex items-center justify-center relative">
         ${imgHtml}
-        ${(product.itemType === 'bundle' || product.type === 'bundle') ? `<span class="absolute top-1 left-1 bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">عرض</span>` : ''}
-        ${(product.stock || 0) <= 5 && !product.hasSizes && !(product.itemType === 'bundle' || product.type === 'bundle') ? `<span class="absolute top-1 right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">Low</span>` : ''}
+        ${isBundle ? badge('عرض', '#4f46e5') : ''}
+        ${lowStock ? badge((localStorage.getItem('pos_language') === 'ar' ? 'منخفض' : 'Low'), '#dc2626') : ''}
+        ${unavailable ? `<span class="absolute bottom-2 start-2 bg-white/95 text-red-600 font-bold px-2 py-0.5 rounded-full shadow-sm" style="font-size:11px" title="غير متاح، راجع الريسبي">غير متاح</span>` : ''}
       </div>
-      <div class="px-1 flex-1 flex flex-col justify-between">
-        <h3 class="text-xs font-bold mb-1 truncate text-slate-800 dark:text-slate-100 uppercase tracking-tight" title="${product.name}">${product.name}</h3>
-        <div class="flex items-center justify-between mt-auto">
-          <span class="text-xs font-black text-primary dark:text-slate-400">${product.hasSizes ? priceDisplay : parseFloat(priceDisplay || 0).toFixed(2)}</span>
-          <button type="button" class="add-to-cart-btn w-7 h-7 bg-slate-100 dark:bg-slate-700 rounded-lg flex items-center justify-center text-primary dark:text-slate-200 group-hover:bg-primary group-hover:text-white transition-colors">
-            <span class="material-symbols-outlined text-sm font-bold">add</span>
+      <div class="flex-1 flex flex-col">
+        <h3 class="text-xs sm:text-sm font-semibold leading-snug text-slate-800 dark:text-slate-100 line-clamp-2" style="min-height:2.5em" title="${product.name}">${product.name}</h3>
+        <div class="flex items-center justify-between mt-auto pt-2 gap-2">
+          <span class="text-sm sm:text-base font-bold text-primary dark:text-slate-200">${product.hasSizes ? priceDisplay : parseFloat(priceDisplay || 0).toFixed(2)}</span>
+          <button type="button" class="add-to-cart-btn shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform">
+            <span class="material-symbols-outlined text-base font-bold">add</span>
           </button>
         </div>
       </div>

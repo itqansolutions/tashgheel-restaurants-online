@@ -750,6 +750,9 @@ input:where([type='file']):focus {
 .relative {
   position: relative;
 }
+.sticky {
+  position: sticky;
+}
 .inset-0 {
   inset: 0px;
 }
@@ -763,6 +766,9 @@ input:where([type='file']):focus {
 .-top-2 {
   top: -0.5rem;
 }
+.bottom-2 {
+  bottom: 0.5rem;
+}
 .bottom-3 {
   bottom: 0.75rem;
 }
@@ -774,9 +780,6 @@ input:where([type='file']):focus {
 }
 .left-3 {
   left: 0.75rem;
-}
-.right-1 {
-  right: 0.25rem;
 }
 .right-2 {
   right: 0.5rem;
@@ -790,8 +793,8 @@ input:where([type='file']):focus {
 .right-5 {
   right: 1.25rem;
 }
-.top-1 {
-  top: 0.25rem;
+.start-2 {
+  inset-inline-start: 0.5rem;
 }
 .top-1\/2 {
   top: 50%;
@@ -858,9 +861,6 @@ input:where([type='file']):focus {
 .mb-2 {
   margin-bottom: 0.5rem;
 }
-.mb-2\.5 {
-  margin-bottom: 0.625rem;
-}
 .mb-3 {
   margin-bottom: 0.75rem;
 }
@@ -875,6 +875,9 @@ input:where([type='file']):focus {
 }
 .ml-2 {
   margin-left: 0.5rem;
+}
+.mr-1 {
+  margin-right: 0.25rem;
 }
 .mr-2 {
   margin-right: 0.5rem;
@@ -1268,6 +1271,14 @@ input:where([type='file']):focus {
   margin-top: calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));
   margin-bottom: calc(1.5rem * var(--tw-space-y-reverse));
 }
+.divide-y > :not([hidden]) ~ :not([hidden]) {
+  --tw-divide-y-reverse: 0;
+  border-top-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
+  border-bottom-width: calc(1px * var(--tw-divide-y-reverse));
+}
+.divide-slate-700\/50 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgb(51 65 85 / 0.5);
+}
 .overflow-hidden {
   overflow: hidden;
 }
@@ -1393,6 +1404,9 @@ input:where([type='file']):focus {
   --tw-border-opacity: 1;
   border-color: rgb(16 185 129 / var(--tw-border-opacity, 1));
 }
+.border-emerald-500\/40 {
+  border-color: rgb(16 185 129 / 0.4);
+}
 .border-emerald-500\/80 {
   border-color: rgb(16 185 129 / 0.8);
 }
@@ -1467,6 +1481,12 @@ input:where([type='file']):focus {
   --tw-border-opacity: 1;
   border-color: rgb(153 27 27 / var(--tw-border-opacity, 1));
 }
+.border-rose-500\/40 {
+  border-color: rgb(244 63 94 / 0.4);
+}
+.border-rose-500\/50 {
+  border-color: rgb(244 63 94 / 0.5);
+}
 .border-rose-500\/70 {
   border-color: rgb(244 63 94 / 0.7);
 }
@@ -1490,15 +1510,25 @@ input:where([type='file']):focus {
   --tw-border-opacity: 1;
   border-color: rgb(100 116 139 / var(--tw-border-opacity, 1));
 }
+.border-slate-600 {
+  --tw-border-opacity: 1;
+  border-color: rgb(71 85 105 / var(--tw-border-opacity, 1));
+}
 .border-slate-700 {
   --tw-border-opacity: 1;
   border-color: rgb(51 65 85 / var(--tw-border-opacity, 1));
+}
+.border-slate-700\/40 {
+  border-color: rgb(51 65 85 / 0.4);
 }
 .border-slate-700\/50 {
   border-color: rgb(51 65 85 / 0.5);
 }
 .border-slate-700\/60 {
   border-color: rgb(51 65 85 / 0.6);
+}
+.border-slate-700\/70 {
+  border-color: rgb(51 65 85 / 0.7);
 }
 .border-slate-700\/80 {
   border-color: rgb(51 65 85 / 0.8);
@@ -1593,6 +1623,9 @@ input:where([type='file']):focus {
   --tw-bg-opacity: 1;
   background-color: rgb(16 185 129 / var(--tw-bg-opacity, 1));
 }
+.bg-emerald-500\/15 {
+  background-color: rgb(16 185 129 / 0.15);
+}
 .bg-emerald-500\/20 {
   background-color: rgb(16 185 129 / 0.2);
 }
@@ -1628,6 +1661,10 @@ input:where([type='file']):focus {
 }
 .bg-green-600\/30 {
   background-color: rgb(22 163 74 / 0.3);
+}
+.bg-indigo-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(224 231 255 / var(--tw-bg-opacity, 1));
 }
 .bg-indigo-50 {
   --tw-bg-opacity: 1;
@@ -1708,6 +1745,9 @@ input:where([type='file']):focus {
   --tw-bg-opacity: 1;
   background-color: rgb(244 63 94 / var(--tw-bg-opacity, 1));
 }
+.bg-rose-500\/15 {
+  background-color: rgb(244 63 94 / 0.15);
+}
 .bg-rose-500\/20 {
   background-color: rgb(244 63 94 / 0.2);
 }
@@ -1740,6 +1780,9 @@ input:where([type='file']):focus {
 .bg-slate-800 {
   --tw-bg-opacity: 1;
   background-color: rgb(30 41 59 / var(--tw-bg-opacity, 1));
+}
+.bg-slate-800\/60 {
+  background-color: rgb(30 41 59 / 0.6);
 }
 .bg-slate-800\/80 {
   background-color: rgb(30 41 59 / 0.8);
@@ -1776,6 +1819,9 @@ input:where([type='file']):focus {
 }
 .bg-white\/90 {
   background-color: rgb(255 255 255 / 0.9);
+}
+.bg-white\/95 {
+  background-color: rgb(255 255 255 / 0.95);
 }
 .bg-yellow-600 {
   --tw-bg-opacity: 1;
@@ -1899,6 +1945,10 @@ input:where([type='file']):focus {
 .py-4 {
   padding-top: 1rem;
   padding-bottom: 1rem;
+}
+.py-6 {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
 }
 .py-8 {
   padding-top: 2rem;
@@ -2040,6 +2090,9 @@ input:where([type='file']):focus {
 .leading-relaxed {
   line-height: 1.625;
 }
+.leading-snug {
+  line-height: 1.375;
+}
 .leading-tight {
   line-height: 1.25;
 }
@@ -2146,6 +2199,10 @@ input:where([type='file']):focus {
   --tw-text-opacity: 1;
   color: rgb(21 128 61 / var(--tw-text-opacity, 1));
 }
+.text-indigo-500 {
+  --tw-text-opacity: 1;
+  color: rgb(99 102 241 / var(--tw-text-opacity, 1));
+}
 .text-indigo-700 {
   --tw-text-opacity: 1;
   color: rgb(67 56 202 / var(--tw-text-opacity, 1));
@@ -2222,6 +2279,10 @@ input:where([type='file']):focus {
   --tw-text-opacity: 1;
   color: rgb(244 63 94 / var(--tw-text-opacity, 1));
 }
+.text-rose-600 {
+  --tw-text-opacity: 1;
+  color: rgb(225 29 72 / var(--tw-text-opacity, 1));
+}
 .text-slate-100 {
   --tw-text-opacity: 1;
   color: rgb(241 245 249 / var(--tw-text-opacity, 1));
@@ -2290,6 +2351,9 @@ input:where([type='file']):focus {
 }
 .opacity-50 {
   opacity: 0.5;
+}
+.opacity-60 {
+  opacity: 0.6;
 }
 .opacity-80 {
   opacity: 0.8;
@@ -2516,6 +2580,9 @@ input:where([type='file']):focus {
     .hover\:bg-amber-500\/10:hover {
   background-color: rgb(245 158 11 / 0.1);
 }
+    .hover\:bg-amber-500\/20:hover {
+  background-color: rgb(245 158 11 / 0.2);
+}
     .hover\:bg-amber-950\/30:hover {
   background-color: rgb(69 26 3 / 0.3);
 }
@@ -2591,6 +2658,9 @@ input:where([type='file']):focus {
     .hover\:bg-rose-50:hover {
   --tw-bg-opacity: 1;
   background-color: rgb(255 241 242 / var(--tw-bg-opacity, 1));
+}
+    .hover\:bg-rose-500\/10:hover {
+  background-color: rgb(244 63 94 / 0.1);
 }
     .hover\:bg-rose-500\/20:hover {
   background-color: rgb(244 63 94 / 0.2);
@@ -2777,10 +2847,6 @@ input:where([type='file']):focus {
   --tw-scale-y: 1.1;
   transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
 }
-    .group:hover .group-hover\:bg-primary {
-  --tw-bg-opacity: 1;
-  background-color: rgb(30 41 59 / var(--tw-bg-opacity, 1));
-}
     .group:hover .group-hover\:text-blue-500 {
   --tw-text-opacity: 1;
   color: rgb(59 130 246 / var(--tw-text-opacity, 1));
@@ -2796,10 +2862,6 @@ input:where([type='file']):focus {
     .group:hover .group-hover\:text-slate-400 {
   --tw-text-opacity: 1;
   color: rgb(148 163 184 / var(--tw-text-opacity, 1));
-}
-    .group:hover .group-hover\:text-white {
-  --tw-text-opacity: 1;
-  color: rgb(255 255 255 / var(--tw-text-opacity, 1));
 }
     .group:hover .group-hover\:opacity-100 {
   opacity: 1;
@@ -3012,12 +3074,38 @@ input:where([type='file']):focus {
     display: inline;
   }
 
+  .sm\:h-9 {
+    height: 2.25rem;
+  }
+
+  .sm\:w-9 {
+    width: 2.25rem;
+  }
+
+  .sm\:grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .sm\:grid-cols-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .sm\:gap-4 {
+    gap: 1rem;
+  }
+
   .sm\:p-8 {
     padding: 2rem;
+  }
+
+  .sm\:text-base {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  .sm\:text-sm {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
   }
 }
     @media (min-width: 768px) {
@@ -3038,6 +3126,10 @@ input:where([type='file']):focus {
     display: none;
   }
 
+  .md\:w-64 {
+    width: 16rem;
+  }
+
   .md\:translate-x-0 {
     --tw-translate-x: 0px;
     transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
@@ -3049,6 +3141,10 @@ input:where([type='file']):focus {
 
   .md\:grid-cols-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
     @media (min-width: 1024px) {
@@ -3063,8 +3159,8 @@ input:where([type='file']):focus {
 }
     @media (min-width: 1280px) {
 
-  .xl\:grid-cols-5 {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+  .xl\:grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
   
