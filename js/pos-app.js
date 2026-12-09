@@ -3214,9 +3214,15 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   }
 
   img.logo {
-    max-height: 70px;
     display: block;
     margin: 0 auto 5px;
+    /* Both caps, aspect ratio kept: a wide logo is limited by the column, a tall
+       one by the height, so the artwork can never run off the paper edge. */
+    max-width: 100%;
+    max-height: 70px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
   }
 
   h2 {
@@ -3279,11 +3285,11 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   }
 
   /* Paper width (58mm / 80mm) — set in admin > Printing */
-  @page { size: ${ps.paperWidth}mm 297mm; margin: 0; }
+  @page { size: ${ps.pageWidthMm || ps.paperWidth}mm 297mm; margin: 0; }
   html, body { margin: 0; padding: 0; }
   body { font-size: ${ps.baseFontPx}px; }
   .receipt-container { width: ${ps.contentWidthMm}mm; }
-  img.logo { max-height: ${ps.logoMaxHeightPx}px; }
+  img.logo { max-height: ${ps.logoMaxHeightPx}px; max-width: 100%; width: auto; height: auto; }
   h2 { font-size: ${ps.headingFontPx}px; }
   th, td { font-size: ${ps.cellFontPx}px; }
   .summary { font-size: ${ps.summaryFontPx}px; }

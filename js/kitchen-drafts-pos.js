@@ -11,6 +11,35 @@ function currentDraftIntent(){
  const tax=currentOrderTaxes.reduce((s,t)=>s+(subtotal-discount)*Number(t.percentage||0)/100,0);
  return {orderType:type,items:cart.map(i=>({id:String(i.product_id),name:i.name,code:i.code||'',qty:i.qty,price:i.price,sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:i.note||'',discount:i.discount||{type:'none',value:0},lineId:i.lineId||null})),discount,tax,deliveryFee:type==='delivery'?Number(currentDeliveryFee||0):0,customer:currentCustomer?{...currentCustomer,address:type==='delivery'?selectedAddress:null}:null,salesman:document.getElementById('salesmanSelect')?.value||'',note:document.getElementById('orderNoteInput')?.value||'',pricing:{globalDiscountType,globalDiscountValue,currentOrderTaxes}};
 }
+// "Did the order change since it was sent?" compares what the cashier can actually
+// change - the lines and the money - instead of a serialized snapshot. The old check
+// compared JSON.stringify of a freshly built intent against the string the server
+// stored from the original post. Those two strings differ after a reload even when
+// nothing changed, because the server rebuilds every line from the catalog (addon
+// key order, extra size/addon fields, numbers vs strings), so an untouched order
+// looked "changed" and could never be closed. The check itself stays: a line whose
+// quantity, price, discount or note changed is still caught, and a line that was
+// never sent is caught by pendingKitchenLines().
+function normLine(i){
+ return [String(i.lineId||''),String(i.id||i.product_id||''),Number(i.qty||0).toFixed(3),
+  Number(i.price||0).toFixed(2),String((i.discount&&i.discount.type)||'none'),
+  Number((i.discount&&i.discount.value)||0).toFixed(2),String(i.note||'').trim()].join('|');
+}
+function linesSignature(list){return (list||[]).map(normLine).sort().join('~');}
+function sameMoney(a,b){return Math.abs(Math.round((Number(a||0)-Number(b||0))*100))<1;}
+function orderChangedSinceSend(d){
+ if(!d)return true;
+ const intent=currentDraftIntent();
+ if(linesSignature(cart)!==linesSignature(d.items))return true;
+ if(!sameMoney(intent.discount,d.discount))return true;
+ if(!sameMoney(intent.tax,d.tax))return true;
+ if(!sameMoney(intent.deliveryFee,d.deliveryFee))return true;
+ if(String(intent.orderType||'')!==String(d.orderType||''))return true;
+ if(String(intent.note||'').trim()!==String(d.note||'').trim())return true;
+ const a=(intent.customer&&intent.customer.id)||'',b=(d.customer&&d.customer.id)||'';
+ if(String(a)!==String(b))return true;
+ return false;
+}
 function restoreDraft(d){
  d=JSON.parse(JSON.stringify(d));currentKitchenDraft=d;currentDineInOrder=null;currentOnlineOrderId=null;cart=JSON.parse(JSON.stringify(d.items)).map(i=>({...i,product_id:i.id}));
  const radio=document.querySelector('input[name="orderType"][value="'+d.orderType+'"]');if(radio)radio.checked=true;
@@ -49,9 +78,14 @@ async function draftPaymentGate(){
   await recoverLastKitchenDraft();
   if(currentKitchenDraft&&currentKitchenDraft.status==='open'){
    if(currentKitchenDraft.branchId&&currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}
-   if(JSON.stringify(currentDraftIntent())===currentKitchenDraft.intentFingerprint)return false;
+   if(!orderChangedSinceSend(currentKitchenDraft))return false;
    const pending=pendingKitchenLines();
-   posAlert(pending.length?'في أصناف جديدة في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول، وبعد كده اقفل الفاتورة.':'محتوى الطلب تغير بعد الإرسال. راجع الطلب المسترجع قبل إغلاقه.');return true;
+   if(pending.length)posAlert(pending.length+' new item(s) in the cart were not sent to the kitchen yet. Press "Send to kitchen" first, then close the bill.',
+    'في '+pending.length+' صنف جديد في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول، وبعد كده اقفل الفاتورة.',
+    {titleAr:'لسه فيه أصناف', titleEn:'Items not sent', okAr:'تمام', okEn:'OK'});
+   else posAlert('The order changed after it was sent. Review the recovered order before closing it.',
+    'محتوى الطلب اتغير بعد الإرسال. راجع الطلب المسترجع قبل إغلاقه.',
+    {titleAr:'الطلب اتغير', titleEn:'Order changed', okAr:'رجوع للطلب', okEn:'Back to order'});return true;
   }
   // Nothing came back: the reference was stale, so the cashier is free to close a
   // normal sale instead of being locked out.
@@ -218,7 +252,13 @@ async function sendOrdinaryKitchenDraft(){
 async function closeOrdinaryKitchenDraft(method){
  const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
  if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert('أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');
- const intent=currentDraftIntent();if(JSON.stringify(intent)!==d.intentFingerprint){const pending=pendingKitchenLines();return posAlert(pending.length?'في أصناف جديدة في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول (هيتطبع تيكيت إضافة بالأصناف الجديدة)، وبعد كده اقفل الفاتورة.':'محتوى الطلب أو الخصم أو الضريبة أو التوصيل تغير بعد الإرسال. استرجع الطلب قبل إغلاقه، لم يُحفظ أي تغيير.');}
+ if(orderChangedSinceSend(d)){const pending=pendingKitchenLines();
+  if(pending.length)return posAlert(pending.length+' new item(s) in the cart were not sent to the kitchen yet. Press "Send to kitchen" first (an additions ticket prints), then close the bill.',
+   'في '+pending.length+' صنف جديد في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول (هيتطبع تيكيت إضافة)، وبعد كده اقفل الفاتورة.',
+   {titleAr:'لسه فيه أصناف', titleEn:'Items not sent', okAr:'تمام', okEn:'OK'});
+  return posAlert('The order, discount, tax or delivery changed after it was sent. Review the order before closing it. Nothing was saved.',
+   'الطلب أو الخصم أو الضريبة أو التوصيل اتغير بعد الإرسال. راجع الطلب قبل ما تقفله. مفيش أي حاجة اتحفظت.',
+   {titleAr:'الطلب اتغير', titleEn:'Order changed', okAr:'رجوع للطلب', okEn:'Back to order'});}
  const closeNo=d.orderNo||d.receiptNo||d.orderNumber||d.number||'';
  if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+d.total.toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+d.total.toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
  try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-d.total)>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}

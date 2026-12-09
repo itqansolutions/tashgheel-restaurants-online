@@ -340,7 +340,7 @@ async function sendToPrinter(printerName, pdfPath) {
   }
   const sumatra = findSumatra();
   if (!sumatra) throw Object.assign(new Error('SumatraPDF.exe is missing next to the agent'), { status: 503 });
-  await execFileP(sumatra, ['-print-to', printerName, '-silent', '-exit-when-done', '-print-settings', 'fit', pdfPath], 60000);
+  await execFileP(sumatra, ['-print-to', printerName, '-silent', '-exit-when-done', '-print-settings', 'noscale', pdfPath], 60000);
   return { dryRun: false };
 }
 

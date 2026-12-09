@@ -559,7 +559,7 @@ window.printHtml = function (html, opts) {
    A4 office printer; 'receipt' keeps the thermal printer. */
 window.printPopup = function (docHtml, opts) {
     var o = opts || {};
-    var paper = o.paper === '80mm' ? '80mm 297mm' : o.paper === '58mm' ? '58mm 297mm' : 'A4';
+    var paper = o.paper === '80mm' ? '72mm 297mm' : o.paper === '58mm' ? '48mm 297mm' : 'A4';
     var margin = paper === 'A4' ? '10mm' : '0';
     var css = '<style>@page { size: ' + paper + '; margin: ' + margin + '; }</style>';
     var html = String(docHtml || '');
@@ -573,7 +573,7 @@ window.printElement = function (el, opts) {
     if (!el) return;
     var clone = el.cloneNode(true);
     clone.querySelectorAll('button, .receipt-actions, script').forEach(function (n) { n.remove(); });
-    var paper = o.paper === '80mm' ? '80mm 297mm' : o.paper === '58mm' ? '58mm 297mm' : 'A4';
+    var paper = o.paper === '80mm' ? '72mm 297mm' : o.paper === '58mm' ? '48mm 297mm' : 'A4';
     var margin = paper === 'A4' ? '10mm' : '0';
     var dir = (localStorage.getItem('pos_language') === 'ar') ? 'rtl' : 'ltr';
     var html = '<!doctype html><html dir="' + dir + '"><head><meta charset="utf-8">' +
@@ -622,7 +622,12 @@ window.getPrintSettings = function () {
     var small = paperWidth === 58;
     return {
         paperWidth: paperWidth,
-        contentWidthMm: small ? 48 : 72,
+        /* The page must be the head's printable width, not the roll's nominal
+           width: a 58mm head prints 48mm (384 dots at 203dpi) and an 80mm head
+           72mm (576 dots). Printing a 58mm page on a 48mm head makes the driver
+           scale it down and throw away resolution before the 1-bit conversion. */
+        pageWidthMm: small ? 48 : 72,
+        contentWidthMm: small ? 46 : 70,
         baseFontPx: small ? 9.5 : 11.5,
         cellFontPx: small ? 8.5 : 11,
         headingFontPx: small ? 12 : 15,
@@ -797,7 +802,7 @@ window.buildKitchenTicketHtml = function (sale, ps) {
         <title>${esc(headline)}</title>
         <style>
             ${fontFace}
-            @page { size: ${paperWidth}mm 297mm; margin: 0; }
+            @page { size: ${pset.pageWidthMm || paperWidth}mm 297mm; margin: 0; }
             body { font-family: ${fontFamily}; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; text-align: ${ar ? 'right' : 'left'}; }
             .top { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 6px; margin-bottom: 8px; }
             /* letter-spacing breaks the joins between Arabic letters, so it only applies in English */
@@ -959,7 +964,7 @@ window.printPageCss = function (ps) {
     var p = ps || window.getPrintSettings();
     // "auto" is not a valid second length in @page size, so the rule was dropped by
     // every browser and the dialog fell back to A4. A roll is 297mm tall.
-    return '@page { size: ' + p.paperWidth + 'mm 297mm; margin: 0; }';
+    return '@page { size: ' + (p.pageWidthMm || p.paperWidth) + 'mm 297mm; margin: 0; }';
 };
 
 // Category of an order line, looked up from the local product list.
