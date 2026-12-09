@@ -525,9 +525,16 @@ window.printHtml = function (html, opts) {
     // Local print agent on this PC: print silently to the mapped printer.
     // Anything that goes wrong falls through to the browser dialog below.
     if (window.PrintAgent && window.PrintAgent.isPaired() && agentPrinter) {
-        window.PrintAgent.printDocument(html, { printer: agentPrinter, kind: kind, title: o.title || 'Receipt' })
+        window.PrintAgent.printDocument(html, { printer: agentPrinter, kind: kind, title: o.title || 'Receipt', drawer: o.drawer })
             .then(function (res) {
-                if (res && res.printed) return;
+                if (res && res.printed) {
+                    // The receipt is out; a drawer that did not open must still be said out loud.
+                    if (res.drawer && res.drawer.ok === false) {
+                        var whyDrawer = window.PrintAgent.explainDrawer ? window.PrintAgent.explainDrawer(res.drawer) : '';
+                        if (whyDrawer) window.PrintAgent.showBanner(whyDrawer);
+                    }
+                    return;
+                }
                 var why = window.PrintAgent.explain(res);
                 if (why) window.PrintAgent.showBanner(why);
                 window.printViaFrame(html);
@@ -605,6 +612,11 @@ window.getPrintSettings = function () {
     try {
         shop = (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData('shop_settings')) || {};
     } catch (e) { shop = {}; }
+    // The printer choices and the drawer setting live in the account too, so a
+    // till that never opened Admin > Printing still picks them up.
+    if (window.PrintAgent && window.PrintAgent.seedFromSettings && shop.agentPrinters) {
+        window.PrintAgent.seedFromSettings(shop.agentPrinters);
+    }
     var raw = String(shop.paperWidth || localStorage.getItem('paperWidth') || '80');
     var paperWidth = raw === '58' ? 58 : 80;
     var small = paperWidth === 58;

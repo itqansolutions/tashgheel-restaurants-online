@@ -2769,7 +2769,7 @@ function printReceipt(receipt) {
 
 
 
-window.printStoredReceipt = function (receiptId) {
+window.printStoredReceipt = function (receiptId, printOpts) {
   const R = window.ReceiptText || ((key, fallback) => (fallback && fallback.ar) || key);
   const raw = localStorage.getItem(receiptId);
   if (!raw) {
@@ -3033,7 +3033,7 @@ window.printStoredReceipt = function (receiptId) {
     </html>
   `;
 
-  window.printHtml(html);
+  window.printHtml(html, printOpts || {});
 };
 
 function confirmLogout() {
@@ -3439,7 +3439,8 @@ async function printReceiptPreview() {
     localStorage.setItem(tempId, JSON.stringify(previewSale));
     
     if (typeof window.printStoredReceipt === 'function') {
-        window.printStoredReceipt(tempId);
+        // A pre-bill is not a sale: it prints, but it must not open the cash drawer.
+        window.printStoredReceipt(tempId, { drawer: false });
     } else {
         alert('Print engine not found.');
     }

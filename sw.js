@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v18-vendor-menu';
+const CACHE_NAME = 'tashgheel-cache-v19-cash-drawer';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

@@ -107,7 +107,10 @@ and the printers, and can open the log folder, restart the agent, turn
 start-with-Windows on or off, and quit. UNINSTALL.bat removes the shortcut,
 the processes and every file it made.
 
-Nothing changed in printing, rendering, the cash drawer or pairing.
+The cash drawer has its own test now: Admin > Printing opens it with one press.
+The pulse goes straight to the printer's network address when that is known, so
+it no longer depends on the Windows driver passing raw ESC/POS bytes through,
+and the app says out loud when a pulse did not go out.
 "@
 $notesFile = Join-Path $buildRoot 'release-notes.txt'
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding($false)))

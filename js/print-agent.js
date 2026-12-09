@@ -24,10 +24,38 @@
             if (!m || typeof m !== 'object') m = {};
             if (!m.stations || typeof m.stations !== 'object') m.stations = {};
             if (typeof m.drawerOnPrint !== 'boolean') m.drawerOnPrint = true;
+            if (m.drawerPin !== 5) m.drawerPin = 2;
+            if (typeof m.drawerHost !== 'string') m.drawerHost = '';
+            if (!m.drawerPort) m.drawerPort = 9100;
             return m;
-        } catch (e) { return { stations: {} }; }
+        } catch (e) { return { stations: {}, drawerOnPrint: true, drawerPin: 2, drawerHost: '', drawerPort: 9100 }; }
     }
     function setMap(m) { try { localStorage.setItem(MAP_KEY, JSON.stringify(m || { stations: {} })); } catch (e) {} }
+
+    /* The account keeps a copy of the printer choices (shop_settings.agentPrinters)
+     * so a till that never opened the admin page still knows the cashier printer
+     * and the drawer setting. Seed the local map only when this browser has no
+     * choice of its own, so a local pick is never overwritten. */
+    function seedFromSettings(saved) {
+        if (!saved || typeof saved !== 'object') return null;
+        var map = getMap();
+        var hasChoice = !!(map.receipt || map.reportPrinter || Object.keys(map.stations || {}).length);
+        if (hasChoice) return map;
+        if (!saved.receipt && !saved.reportPrinter && !Object.keys(saved.stations || {}).length) return map;
+        var next = {};
+        for (var k in map) next[k] = map[k];
+        if (saved.receipt) next.receipt = saved.receipt;
+        if (saved.reportPrinter) next.reportPrinter = saved.reportPrinter;
+        if (saved.reportMode) next.reportMode = saved.reportMode;
+        if (typeof saved.drawerOnPrint === 'boolean') next.drawerOnPrint = saved.drawerOnPrint;
+        if (saved.drawerPin === 5 || saved.drawerPin === 2) next.drawerPin = saved.drawerPin;
+        if (typeof saved.drawerHost === 'string') next.drawerHost = saved.drawerHost;
+        next.stations = {};
+        var st = saved.stations && typeof saved.stations === 'object' ? saved.stations : {};
+        for (var s in st) next.stations[s] = st[s];
+        setMap(next);
+        return next;
+    }
 
     function request(path, opts) {
         opts = opts || {};
@@ -111,6 +139,7 @@
         clearToken: clearToken,
         getMap: getMap,
         setMap: setMap,
+        seedFromSettings: seedFromSettings,
         printerFor: printerFor,
         showBanner: showBanner,
         hideBanner: hideBanner,
@@ -123,6 +152,57 @@
             var m = getMap();
             m.drawerOnPrint = !!on;
             setMap(m);
+        },
+
+        /* Open the drawer once, without printing anything, so the setup can be
+         * proved in a shop instead of guessed at. Never throws. */
+        testDrawer: function (opts) {
+            opts = opts || {};
+            var m = getMap();
+            var printer = opts.printer || m.receipt || '';
+            if (!printer && !m.drawerHost) {
+                return Promise.resolve({ ok: false, reason: 'no-printer' });
+            }
+            if (!getToken()) return Promise.resolve({ ok: false, reason: 'not-paired' });
+            return request('/drawer', {
+                method: 'POST',
+                body: {
+                    printer: printer,
+                    host: opts.host != null ? opts.host : (m.drawerHost || ''),
+                    port: m.drawerPort || 9100,
+                    pin: m.drawerPin === 5 ? 5 : 2
+                },
+                timeout: 25000
+            }).then(function (res) {
+                return { ok: !!(res && res.ok !== false), transport: res && res.transport, bytes: res && res.bytes, host: res && res.host, printer: printer, result: res };
+            }, function (err) {
+                if (err && err.offline) return { ok: false, reason: 'offline' };
+                return { ok: false, reason: 'error', error: err && err.message, printer: printer };
+            });
+        },
+
+        /* What went wrong with the drawer pulse, in one sentence the operator can act on. */
+        explainDrawer: function (d) {
+            var ar = false;
+            try { ar = (localStorage.getItem('pos_language') || 'en') === 'ar'; } catch (e) {}
+            if (!d) return '';
+            if (d.reason === 'offline') {
+                return ar ? 'برنامج الطباعة مش شغال، فالدرج مش هيفتح.' : 'The print program is not running, so the drawer cannot open.';
+            }
+            if (d.reason === 'not-paired') {
+                return ar ? 'الكمبيوتر مش مربوط ببرنامج الطباعة، فالدرج مش هيفتح.' : 'This computer is not paired with the print program, so the drawer cannot open.';
+            }
+            if (d.reason === 'no-printer') {
+                return ar ? 'مفيش طابعة كاشير مختارة، فالدرج مش هيفتح.' : 'No cashier printer is chosen, so the drawer cannot open.';
+            }
+            if (d.reason === 'agent-too-old') {
+                return ar
+                    ? 'الإيصال طبع، بس برنامج الطباعة على الكمبيوتر ده قديم ومابيعرفش يفتح الدرج. نزّل أحدث نسخة من Admin > Printing وثبّتها.'
+                    : 'The receipt printed, but the print program on this computer is too old to open the drawer. Download the latest version from Admin > Printing.';
+            }
+            return ar
+                ? 'الإيصال طبع، بس أمر فتح الدرج مابقاش يوصل للطابعة: ' + (d.error || 'سبب غير معروف') + '. اتأكد إن كابل الدرج في بورت DK في ضهر الطابعة، وإن IP الطابعة صح في Admin > Printing.'
+                : 'The receipt printed, but the drawer pulse did not reach the printer: ' + (d.error || 'unknown reason') + '. Check the drawer cable in the printer DK port and the printer IP in Admin > Printing.';
         },
 
         health: function () {
@@ -175,7 +255,10 @@
         printDocument: function (html, opts) {
             opts = opts || {};
             var kind = opts.kind || 'receipt';
+            var map = getMap();
             var printer = opts.printer || printerFor(kind, opts.station);
+            // only a receipt kicks the drawer, never a kitchen ticket or a pre-bill
+            var wantsDrawer = opts.drawer === false ? false : (kind === 'receipt' && map.drawerOnPrint !== false);
             if (!getToken()) return Promise.resolve({ printed: false, reason: 'not-paired' });
             if (!printer) return Promise.resolve({ printed: false, reason: 'no-printer', kind: kind });
             return PrintAgent.health().then(function (h) {
@@ -187,13 +270,24 @@
                         printer: printer,
                         html: String(html || ''),
                         title: opts.title || '',
-                        // only a receipt kicks the drawer, never a kitchen ticket
-                        drawer: opts.drawer === false ? false : (kind === 'receipt' && PrintAgent.drawerOnPrint())
+                        drawer: wantsDrawer,
+                        drawerPin: map.drawerPin === 5 ? 5 : 2,
+                        drawerHost: map.drawerHost || '',
+                        drawerPort: map.drawerPort || 9100
                     },
                     timeout: 30000
                 }).then(function (res) {
                     hideBanner();
-                    return { printed: true, printer: printer, result: res };
+                    var out = { printed: true, printer: printer, result: res };
+                    if (wantsDrawer) {
+                        var d = res && res.drawer;
+                        // No drawer field at all means the helper on this PC predates
+                        // the drawer, which is not the same fault as a pulse that failed.
+                        if (!d) out.drawer = { ok: false, reason: 'agent-too-old' };
+                        else if (d.ok === false || d.error) out.drawer = { ok: false, reason: 'error', error: d.error || 'the pulse was not sent' };
+                        else out.drawer = { ok: true, transport: d.transport, bytes: d.bytes, host: d.host };
+                    }
+                    return out;
                 }, function (err) {
                     if (err.offline) return { printed: false, reason: 'offline' };
                     var code = (err.data && err.data.code) || (err.status === 401 ? 'not-paired' : '');

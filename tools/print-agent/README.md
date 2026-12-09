@@ -95,6 +95,29 @@ Ship `TashgheelPrintAgent.exe` and `SumatraPDF.exe` in the same folder.
     TashgheelPrintAgent.exe --diagnose   environment, printers, last log lines
     TashgheelPrintAgent.exe --selftest   end-to-end loop against a temp copy
     TashgheelPrintAgent.exe --export-test <printer>   print a test page
+    TashgheelPrintAgent.exe --open-drawer [printer|ip] [--drawer-pin 2|5]
+
+## Cash drawer
+
+The drawer hangs off the printer's DK (RJ11) port and opens on `ESC p`. It is
+a separate 19-byte job from the receipt, which goes out as a PDF through
+SumatraPDF, so the pulse has two possible routes:
+
+1. **TCP straight to the printer** (`<ip>:9100`) when the printer has a network
+   address: taken from the admin page's printer IP, or read from the Windows
+   queue port (`Get-PrinterPort`). This route does not care which driver the
+   queue uses, so it still works with Generic / Text Only or a WSD port.
+2. **Through the Windows queue as a RAW job** when no address is known. This
+   one needs the queue to pass raw ESC/POS bytes through untouched.
+
+The agent waits for the receipt to leave the spooler before it pulses (a RAW
+job queued while the page is still streaming is dropped by most printers), and
+it returns `drawer: { ok, transport, bytes }` or `drawer: { ok: false, error }`
+so the app can say out loud that the drawer did not open instead of failing
+silently. `POST /drawer` opens it once with nothing printed; that is what the
+"Open the drawer now" button in Admin > Printing calls.
+
+Pin 2 (`ESC p 0 25 250`) is the default; pin 5 (`ESC p 1 25 250`) is a setting.
 
 ## Known limitation: the download link in Admin > Printing
 

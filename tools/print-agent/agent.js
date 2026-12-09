@@ -25,7 +25,7 @@ const { execFile } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.8';
+const VERSION = '0.3.9';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -184,15 +184,26 @@ async function listPrinters() {
     '$ErrorActionPreference="Stop";',
     '$def = (Get-CimInstance Win32_Printer | Where-Object { $_.Default } | Select-Object -First 1).Name;',
     '$list = Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus;',
-    '[pscustomobject]@{ default = $def; printers = @($list) } | ConvertTo-Json -Compress -Depth 4',
+    // The port address lets a network receipt printer be kicked straight over TCP,
+    // which does not depend on the Windows driver understanding ESC/POS.
+    '$ports = Get-PrinterPort | Select-Object Name,PrinterHostAddress;',
+    '[pscustomobject]@{ default = $def; printers = @($list); ports = @($ports) } | ConvertTo-Json -Compress -Depth 4',
   ].join(' ');
   const out = await execFileP('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], 20000);
   const parsed = JSON.parse(out || '{}');
   const raw = Array.isArray(parsed.printers) ? parsed.printers : parsed.printers ? [parsed.printers] : [];
+  const ports = Array.isArray(parsed.ports) ? parsed.ports : parsed.ports ? [parsed.ports] : [];
+  const hostFor = {};
+  for (const p of ports) {
+    const addr = String(p.PrinterHostAddress || '').trim();
+    // Only a real IP/hostname. A USB or local port reports nothing here.
+    if (addr && /^[A-Za-z0-9.\-:]+$/.test(addr)) hostFor[String(p.Name)] = addr;
+  }
   return raw.map((p) => ({
     name: p.Name,
     driver: p.DriverName,
     port: p.PortName,
+    host: hostFor[String(p.PortName)] || '',
     status: p.PrinterStatus,
     default: parsed.default ? p.Name === parsed.default : false,
   }));
@@ -425,6 +436,7 @@ async function handle(req, res) {
       {
         status: 'ok',
         version: VERSION,
+        features: ['drawer', 'drawer-tcp', 'save-pdf'],
         paired: !!currentTokenHash(),
         platform: process.platform,
         dryRun: DRY_RUN,
@@ -574,11 +586,21 @@ async function handle(req, res) {
     try { fs.unlinkSync(pdfPath); } catch { /* keep going */ }
     let drawer = null;
     if (body.drawer === true) {
+      const pin = body.drawerPin === 5 ? 5 : 2;
       try {
-        drawer = await escposWindowsRaw(match.name, escposDoc({ lines: [], cut: false, drawer: true, drawerPin: body.drawerPin }));
-        log(`drawer pulse after the receipt to "${match.name}"`);
+        // SumatraPDF hands the receipt to the spooler and returns; the RAW pulse
+        // must not race the receipt stream, so wait until the queue is empty.
+        const waited = await waitForQueueIdle(match.name, 20000);
+        if (waited) log(`drawer pulse waited ${waited}ms for the receipt to leave the queue`);
+        const askedHost = typeof body.drawerHost === 'string' ? body.drawerHost.trim() : '';
+        drawer = await pulseDrawer({
+          printer: match.name,
+          host: askedHost || match.host || '',
+          port: body.drawerPort,
+          pin: pin,
+        });
       } catch (err) {
-        drawer = { error: err.message };
+        drawer = { ok: false, error: err.message };
         log(`drawer pulse failed on "${match.name}": ${err.message}`);
       }
     }
@@ -591,20 +613,21 @@ async function handle(req, res) {
     if (!ctype.includes('application/json')) return json(res, 415, { error: 'application/json required' }, origin);
     const body = await readBody(req);
     const drawerPrinter = body && typeof body.printer === 'string' ? body.printer.trim() : '';
-    const drawerHost = body && typeof body.host === 'string' ? body.host.trim() : '';
-    const kick = escposDoc({ lines: [], cut: false, drawer: true, drawerPin: body && body.pin === 5 ? 5 : 2 });
-    if (drawerHost) {
-      const tcp = await escposTcp(drawerHost, Number(body.port) || 9100, kick);
-      log('drawer pulse sent to ' + drawerHost);
-      return json(res, 200, Object.assign({ opened: true, transport: 'escpos-tcp' }, tcp), origin);
+    let drawerHost = body && typeof body.host === 'string' ? body.host.trim() : '';
+    if (!drawerPrinter && !drawerHost) return json(res, 400, { error: 'printer is required' }, origin);
+    if (drawerPrinter) {
+      const drawerPrinters = await listPrinters();
+      const drawerMatch = drawerPrinters.find((p) => p.name.toLowerCase() === drawerPrinter.toLowerCase());
+      if (!drawerMatch) return json(res, 404, { error: `printer not found on this computer: ${drawerPrinter}`, printers: drawerPrinters.map((p) => p.name) }, origin);
+      if (!drawerHost) drawerHost = drawerMatch.host || '';
     }
-    if (!drawerPrinter) return json(res, 400, { error: 'printer is required' }, origin);
-    const drawerPrinters = await listPrinters();
-    const drawerMatch = drawerPrinters.find((p) => p.name.toLowerCase() === drawerPrinter.toLowerCase());
-    if (!drawerMatch) return json(res, 404, { error: `printer not found on this computer: ${drawerPrinter}`, printers: drawerPrinters.map((p) => p.name) }, origin);
-    const raw = await escposWindowsRaw(drawerMatch.name, kick);
-    log(`drawer pulse sent to "${drawerMatch.name}"`);
-    return json(res, 200, Object.assign({ opened: true, printer: drawerMatch.name }, raw), origin);
+    try {
+      const opened = await pulseDrawer({ printer: drawerPrinter, host: drawerHost, port: body && body.port, pin: body && body.pin });
+      return json(res, 200, opened, origin);
+    } catch (err) {
+      log(`drawer pulse failed on "${drawerPrinter || drawerHost}": ${err.message}`);
+      return json(res, 502, { ok: false, error: err.message, printer: drawerPrinter, host: drawerHost }, origin);
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/render-pdf') {
@@ -755,6 +778,12 @@ function escposDoc(doc) {
 
 function escposTcp(host, port, buf, timeoutMs) {
   const p = port || 9100;
+  if (DRY_RUN) {
+    const dest = path.join(OUT_DIR, 'raw-tcp-' + Date.now() + '.bin');
+    fs.writeFileSync(dest, buf);
+    log(`dry-run drawer tcp pulse to ${host}:${p} (${buf.length} bytes) -> ${dest}`);
+    return Promise.resolve({ transport: 'escpos-tcp', host: host, port: p, bytes: buf.length, dryRun: true, file: dest });
+  }
   return new Promise((resolve, reject) => {
     const sock = net.connect({ host: host, port: p });
     let settled = false;
@@ -830,6 +859,71 @@ async function escposWindowsRaw(printerName, buf) {
   const line = String(out).trim().split('\n').pop().trim();
   if (!/^sent /.test(line)) throw Object.assign(new Error(line || 'raw print failed'), { status: 502 });
   return { transport: 'escpos-raw', printer: printerName, bytes: buf.length, detail: line };
+}
+
+/* ------------------------------------------------------ cash drawer pulse */
+
+/* The drawer hangs off the printer's DK (RJ11) port and opens on ESC p. Two
+ * ways to deliver those five bytes:
+ *   - TCP straight to the printer's own address:9100, which works whatever
+ *     Windows driver or port type the queue uses;
+ *   - through the Windows queue as a RAW job, which needs the queue to pass
+ *     raw ESC/POS bytes through untouched.
+ * The TCP route is preferred when the printer has a network address. */
+function drawerKick(pin) {
+  return escposDoc({ lines: [], cut: false, drawer: true, drawerPin: pin === 5 ? 5 : 2 });
+}
+
+async function pulseDrawer(opts) {
+  const o = opts || {};
+  const pin = o.pin === 5 ? 5 : 2;
+  const kick = drawerKick(pin);
+  const host = String(o.host || '').trim();
+  const port = Number(o.port) || 9100;
+  if (host) {
+    const res = await escposTcp(host, port, kick);
+    log(`drawer pulse (pin ${pin}, ${kick.length} bytes) sent over TCP to ${host}:${port}`);
+    return Object.assign({ ok: true, transport: 'escpos-tcp', pin: pin, bytes: kick.length }, res);
+  }
+  if (!o.printer) throw new Error('no printer and no network address to send the drawer pulse to');
+  const res = await escposWindowsRaw(o.printer, kick);
+  log(`drawer pulse (pin ${pin}, ${kick.length} bytes) sent to the Windows queue "${o.printer}"`);
+  return Object.assign({ ok: true, transport: 'escpos-raw', pin: pin, bytes: kick.length }, res);
+}
+
+const QUEUE_PS = [
+  'param([Parameter(Mandatory=$true)][string]$Printer)',
+  '$ErrorActionPreference = "SilentlyContinue"',
+  '$jobs = @(Get-PrintJob -PrinterName $Printer)',
+  'Write-Output $jobs.Count',
+].join('\r\n');
+
+/* SumatraPDF returns once the job is in the spooler, not when the paper is out.
+ * A RAW pulse queued at that moment can land in the middle of the receipt, and
+ * a printer that is still receiving a page drops it. So wait for the queue to
+ * drain first. Best effort: a failure here never blocks the print. */
+async function waitForQueueIdle(printerName, timeoutMs) {
+  if (DRY_RUN || process.platform !== 'win32' || !printerName) return 0;
+  const started = Date.now();
+  const deadline = started + (timeoutMs || 20000);
+  ensureHome();
+  const psPath = path.join(HOME_DIR, 'queuecount.ps1');
+  try { fs.writeFileSync(psPath, QUEUE_PS, 'utf8'); } catch { return 0; }
+  let last = -1;
+  while (Date.now() < deadline) {
+    let count = -1;
+    try {
+      const out = await execFileP('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psPath, '-Printer', printerName], 15000);
+      count = Number(String(out).trim().split('\n').pop().trim());
+    } catch {
+      return 0;
+    }
+    if (count === 0) return Date.now() - started;
+    if (count !== last) { log(`queue "${printerName}" still has ${count === -1 ? '?' : count} job(s); waiting before the drawer pulse`); last = count; }
+    await sleepMs(700);
+  }
+  log(`queue "${printerName}" did not empty in ${timeoutMs}ms; sending the drawer pulse anyway`);
+  return Date.now() - started;
 }
 function sampleSettings(paperWidth) {
   const small = paperWidth === 58;
@@ -1092,7 +1186,7 @@ async function cliDiagnostics() {
   try {
     const printers = await listPrinters();
     if (!printers.length) push('no printers found (normal on a machine with no printer attached)');
-    for (const p of printers) push(`${p.default ? '* ' : '  '}${p.name} | driver: ${p.driver} | port: ${p.port} | status: ${p.status}`);
+    for (const p of printers) push(`${p.default ? '* ' : '  '}${p.name} | driver: ${p.driver} | port: ${p.port}${p.host ? ` (${p.host})` : ''} | status: ${p.status}`);
   } catch (e) {
     push(`printer listing failed: ${e.message}`);
   }
@@ -1129,17 +1223,25 @@ async function cliListPrinters() {
   return 0;
 }
 
-async function cliOpenDrawer(nameArg) {
+async function cliOpenDrawer(nameArg, pinArg) {
+  const pin = Number(pinArg) === 5 ? 5 : 2;
+  // "192.168.1.50" or "192.168.1.50:9100" kicks the printer directly.
+  if (nameArg && /^[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?$/.test(nameArg)) {
+    const bits = nameArg.split(':');
+    const res = await pulseDrawer({ host: bits[0], port: bits[1], pin: pin });
+    console.log('Drawer pulse sent over TCP to ' + bits[0] + ':' + (bits[1] || 9100) + ' (' + res.bytes + ' bytes).');
+    if (res.dryRun) console.log('Dry run file: ' + res.file);
+    return 0;
+  }
   const printers = await listPrinters();
   if (!printers.length) { console.log('No printers found on this computer.'); return 2; }
   const target = nameArg
     ? printers.find((p) => p.name.toLowerCase() === String(nameArg).toLowerCase())
     : printers.find((p) => p.default) || printers[0];
   if (!target) { console.log('Printer not found: ' + nameArg); console.log('Available: ' + printers.map((p) => p.name).join(', ')); return 2; }
-  const kick = escposDoc({ lines: [], cut: false, drawer: true });
-  const res = await escposWindowsRaw(target.name, kick);
-  log('drawer pulse (cli) sent to "' + target.name + '"');
-  console.log('Drawer pulse sent to "' + target.name + '" (' + kick.length + ' bytes).');
+  const res = await pulseDrawer({ printer: target.name, host: target.host || '', pin: pin });
+  console.log('Drawer pulse sent to "' + target.name + '" (' + res.bytes + ' bytes' +
+    (res.transport === 'escpos-tcp' ? ', over TCP to ' + res.host + ':' + res.port : ', through the Windows queue') + ').');
   if (res.dryRun) console.log('Dry run file: ' + res.file);
   return 0;
 }
@@ -1189,7 +1291,9 @@ async function cli() {
   const di = args.indexOf('--open-drawer');
   if (di !== -1) {
     const next = args[di + 1];
-    return cliOpenDrawer(next && !next.startsWith('--') ? next : null);
+    const pi = args.indexOf('--drawer-pin');
+    const pin = pi !== -1 ? args[pi + 1] : null;
+    return cliOpenDrawer(next && !next.startsWith('--') ? next : null, pin);
   }
   const ti = args.indexOf('--test-print');
   if (ti !== -1) {

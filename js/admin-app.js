@@ -958,6 +958,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (saved.reportPrinter) merged.reportPrinter = saved.reportPrinter;
     if (saved.reportMode) merged.reportMode = saved.reportMode;
     if (typeof saved.drawerOnPrint === 'boolean') merged.drawerOnPrint = saved.drawerOnPrint;
+    if (saved.drawerPin === 5 || saved.drawerPin === 2) merged.drawerPin = saved.drawerPin;
+    if (typeof saved.drawerHost === 'string') merged.drawerHost = saved.drawerHost;
     merged.stations = Object.assign({}, savedStations);
     window.PrintAgent.setMap(merged);
     return merged;
@@ -1096,6 +1098,17 @@ document.addEventListener('DOMContentLoaded', () => {
       '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
       '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> ' + agentT('Open the cash drawer when a receipt prints', 'افتح درج الكاشير مع طباعة الإيصال') + '</label>' +
       '<p class="text-xs text-slate-500">' + agentT('The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.', 'الدرج لازم يكون متوصل في مخرج الدرج في الطابعة (RJ11) والطابعة تقبل أوامر ESC/POS. تيكيت المطبخ مش بيفتح الدرج.') + '</p>' +
+      '<div class="flex flex-wrap items-end gap-3 pt-2">' +
+      '<label class="block text-xs font-bold text-slate-500 uppercase">' + agentT('Drawer pin', 'بين الدرج') +
+      '<select id="agentDrawerPin" class="block mt-1 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' +
+      '<option value="2"' + ((map.drawerPin === 5) ? '' : ' selected') + '>2</option>' +
+      '<option value="5"' + (map.drawerPin === 5 ? ' selected' : '') + '>5</option>' +
+      '</select></label>' +
+      '<label class="block text-xs font-bold text-slate-500 uppercase">' + agentT('Printer IP (optional)', 'IP الطابعة (اختياري)') +
+      '<input id="agentDrawerHost" type="text" dir="ltr" value="' + agentEsc(map.drawerHost || '') + '" placeholder="192.168.1.50" class="block mt-1 w-40 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none" /></label>' +
+      '<button type="button" onclick="testCashDrawer()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">' + agentT('Open the drawer now', 'افتح الدرج دلوقتي') + '</button>' +
+      '</div>' +
+      '<p class="text-xs text-slate-500">' + agentT('Leave the IP empty and the pulse goes through the Windows printer queue. Fill it in and the pulse goes straight to the printer over the network, which works even when Windows uses the Generic / Text Only driver. Pin 2 is the usual one; try 5 if the drawer stays shut.', 'لو سيبت الـIP فاضي، أمر فتح الدرج بيروح عن طريق طابور الويندوز. لو كتبته، الأمر بيروح للطابعة مباشرة على الشبكة، وده بيشتغل حتى لو الويندوز مستخدم درايفر Generic / Text Only. البين الافتراضي 2، وجرّب 5 لو الدرج مفتحش.') + '</p>' +
       '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Reports printer (A4 paper)', 'طابعة التقارير (ورق A4)') + '</label>' +
       '<select id="agentPrinterReport" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.reportPrinter || '') + '</select>' +
       '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Reports output', 'طريقة إخراج التقارير') + '</label>' +
@@ -1129,6 +1142,31 @@ document.addEventListener('DOMContentLoaded', () => {
     if (drawerEl) drawerEl.addEventListener('change', function () {
       window.savePrintMap({ drawerOnPrint: !!drawerEl.checked });
     });
+    const drawerPinEl = document.getElementById('agentDrawerPin');
+    if (drawerPinEl) drawerPinEl.addEventListener('change', function () {
+      window.savePrintMap({ drawerPin: drawerPinEl.value === '5' ? 5 : 2 });
+    });
+    const drawerHostEl = document.getElementById('agentDrawerHost');
+    if (drawerHostEl) drawerHostEl.addEventListener('change', function () {
+      window.savePrintMap({ drawerHost: drawerHostEl.value.trim() });
+    });
+  };
+
+  /* Open the drawer once, with nothing else printed, so the setup is proved
+     rather than assumed. */
+  window.testCashDrawer = async function () {
+    if (!window.PrintAgent) return;
+    const hostEl = document.getElementById('agentDrawerHost');
+    if (hostEl && window.savePrintMap) window.savePrintMap({ drawerHost: hostEl.value.trim() });
+    const res = await window.PrintAgent.testDrawer();
+    if (res && res.ok) {
+      showToast(agentT(
+        '✅ Drawer pulse sent' + (res.transport === 'escpos-tcp' ? ' to ' + res.host + ' over the network' : ' through the Windows printer queue') + '. If the drawer stayed shut, check its cable in the printer DK port and that the drawer has power.',
+        '✅ أمر فتح الدرج اتبعت' + (res.transport === 'escpos-tcp' ? ' على ' + res.host + ' على الشبكة' : ' عن طريق طابور الويندوز') + '. لو الدرج مقفلش، اتأكد إن الكابل في بورت DK في ضهر الطابعة والدرج واخد كهربا.'));
+      return;
+    }
+    const why = window.PrintAgent.explainDrawer ? window.PrintAgent.explainDrawer(res) : '';
+    showToast('⚠️ ' + (why || agentT('The drawer pulse did not go out.', 'أمر فتح الدرج مابعتش.')));
   };
 
   window.detectPrintersForAgent = async function () {
@@ -1220,17 +1258,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const receipt = receiptSel ? receiptSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().receipt : '') || '');
     const drawerEl = document.getElementById('agentDrawerOnPrint');
     const drawerOnPrint = drawerEl ? !!drawerEl.checked : (window.PrintAgent ? window.PrintAgent.drawerOnPrint() : true);
+    const drawerPinEl = document.getElementById('agentDrawerPin');
+    const drawerPin = drawerPinEl && drawerPinEl.value === '5' ? 5 : 2;
+    const drawerHostEl = document.getElementById('agentDrawerHost');
+    const drawerHost = drawerHostEl ? drawerHostEl.value.trim() : ((window.PrintAgent ? window.PrintAgent.getMap().drawerHost : '') || '');
     const reportSel = document.getElementById('agentPrinterReport');
     const reportModeSel = document.getElementById('agentReportMode');
     const reportPrinter = reportSel ? reportSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().reportPrinter : '') || '');
     const reportMode = reportModeSel ? reportModeSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().reportMode : '') || 'printer');
-    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint, reportPrinter: reportPrinter, reportMode: reportMode } });
+    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint, drawerPin: drawerPin, drawerHost: drawerHost, reportPrinter: reportPrinter, reportMode: reportMode } });
     if (window.EnhancedSecurity?.storeSecureData) window.EnhancedSecurity.storeSecureData('shop_settings', updated);
     if (window.PrintAgent) {
       const m = window.PrintAgent.getMap();
       m.stations = stations;
       m.receipt = receipt;
       m.drawerOnPrint = drawerOnPrint;
+      m.drawerPin = drawerPin;
+      m.drawerHost = drawerHost;
       m.reportPrinter = reportPrinter;
       m.reportMode = reportMode;
       window.PrintAgent.setMap(m);
