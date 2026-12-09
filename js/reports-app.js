@@ -414,7 +414,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const tr = document.createElement('tr');
         tr.className = "hover:bg-slate-50 border-b border-slate-50";
         tr.innerHTML = `
-                  <td class="px-6 py-3 font-medium text-slate-800">${p.name}</td>
+                  <td class="px-6 py-3 font-medium text-slate-800">${String(p.name||"").replace(/[<>&]/g,ch=>({"<":"&lt;",">":"&gt;","&":"&amp;"}[ch]))}</td>
                   <td class="px-6 py-3 text-xs text-slate-500">${p.category || '-'}</td>
                   <td class="px-6 py-3">${Number(p.stock ?? p.qty) || 0}</td>
                   <td class="px-6 py-3 text-amber-600">${parseFloat(p.cost || 0).toFixed(2)}</td>
@@ -425,6 +425,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                       <span class="material-symbols-outlined text-[16px]">${icon}</span> ${c.health}
                   </td>
               `;
+        tbody.appendChild(tr);
       });
     }
   }
