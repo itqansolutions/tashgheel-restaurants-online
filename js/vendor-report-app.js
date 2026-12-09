@@ -31,6 +31,7 @@ async function renderVendorReport() {
         try { const tx = await window.apiFetch('/parties/vendors/' + v.id + '/transactions'); return Array.isArray(tx) ? tx : []; }
         catch (e) { return []; }
     }));
+    const ar = localStorage.getItem('pos_language') === 'ar';
     let totalDebt = 0, totalPaid = 0, activeVendors = 0;
     const allPayments = [];
     const stats = vendors.map((vendor, idx) => {
@@ -41,7 +42,7 @@ async function renderVendorReport() {
         if (balance > 0) { totalDebt += balance; activeVendors++; }
         totalPaid += paid;
         tx.filter(t => t.type === 'payment').forEach(t => allPayments.push({ ...t, vendorName: vendor.name }));
-        return { vendor, totalPurchases, paid, balance, status: balance > 0 ? 'Pending' : balance < 0 ? 'Overpaid' : 'Settled' };
+        return { vendor, totalPurchases, paid, balance, status: balance > 0 ? (ar ? 'مستحق' : 'Due') : balance < 0 ? (ar ? 'مدفوع زيادة' : 'Overpaid') : (ar ? 'خالص' : 'Settled') };
     });
     document.getElementById('totalDebt').textContent = totalDebt.toFixed(2);
     document.getElementById('totalPaid').textContent = totalPaid.toFixed(2);
