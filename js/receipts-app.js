@@ -605,7 +605,7 @@ window.printStoredReceipt = async function (receiptId) {
   box-sizing: border-box; height: fit-content;
 }
 #receiptPrintModal .center { text-align: center; }
-#receiptPrintModal img.logo { display: block; margin: 0 auto 5px; max-width: 100%; max-height: 70px; width: auto; height: auto; object-fit: contain; }
+#receiptPrintModal img.logo { display: block; margin: 0 auto 5px; width: 100%; height: auto; max-width: ${Number(ps.paperWidth) === 58 ? '100%' : '58mm'}; max-height: none; }
 #receiptPrintModal h2 { margin: 3px 0; font-size: 15px; font-weight: bold; }
 #receiptPrintModal p { margin: 2px 8px; font-weight: bold; }
 #receiptPrintModal table {
@@ -653,7 +653,7 @@ window.printStoredReceipt = async function (receiptId) {
 #receiptPrintModal .receipt-sheet { width: ${ps.contentWidthMm}mm; font-size: ${ps.baseFontPx}px; }
 #receiptPrintModal h2 { font-size: ${ps.headingFontPx}px; }
 #receiptPrintModal th, #receiptPrintModal td { font-size: ${ps.cellFontPx}px; }
-#receiptPrintModal img.logo { max-height: ${ps.logoMaxHeightPx}px; max-width: 100%; width: auto; height: auto; }
+#receiptPrintModal img.logo { width: 100%; height: auto; max-width: ${Number(ps.paperWidth) === 58 ? '100%' : '58mm'}; max-height: none; }
 #receiptPrintModal .summary { font-size: ${ps.summaryFontPx}px; }
 #receiptPrintModal .footer { font-size: ${ps.footerFontPx}px; }`;
     document.head.appendChild(styles);

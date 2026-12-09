@@ -633,6 +633,8 @@ window.getPrintSettings = function () {
         headingFontPx: small ? 12 : 15,
         summaryFontPx: small ? 10 : 12,
         footerFontPx: small ? 9 : 10.5,
+        // Kept for older callers; the receipt logo now fills the content column
+        // (width: 100%) instead of being capped by height.
         logoMaxHeightPx: small ? 44 : 70,
         silent: shop.silentPrint === true || shop.silentPrint === 'yes' || localStorage.getItem('silentPrint') === '1',
         station: String(localStorage.getItem('printStation') || '').trim(),

@@ -3293,7 +3293,10 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     width: ${ps.contentWidthMm}mm;
     max-width: 100%;
     overflow-wrap: anywhere;
-    margin: 0;
+    /* centred on the page: the content column is narrower than the head's printable
+       width, so the badge keeps a hair of white on both sides instead of running
+       into the paper edge */
+    margin: 0 auto;
     padding: 5px 0;
     background: #fff;
     box-sizing: border-box;
@@ -3306,13 +3309,16 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   img.logo {
     display: block;
     margin: 0 auto 5px;
-    /* Both caps, aspect ratio kept: a wide logo is limited by the column, a tall
-       one by the height, so the artwork can never run off the paper edge. */
-    max-width: 100%;
-    max-height: 70px;
-    width: auto;
+    /* The badge fills the paper's content column, so its detail survives a 203dpi
+       head. Width is the column (58mm or 80mm paper, whatever the tenant's logo
+       is), height follows from the artwork, so the aspect ratio is kept and the
+       image can never run past the paper edge. */
+    width: 100%;
     height: auto;
-    object-fit: contain;
+    /* 58mm paper: exactly the column, as approved. 80mm paper: bounded at 58mm so
+       the header does not grow to 72mm on a wider roll. */
+    max-width: ${Number(ps.paperWidth) === 58 ? '100%' : '58mm'};
+    max-height: none;
   }
 
   h2 {
@@ -3379,7 +3385,7 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   html, body { margin: 0; padding: 0; }
   body { font-size: ${ps.baseFontPx}px; }
   .receipt-container { width: ${ps.contentWidthMm}mm; }
-  img.logo { max-height: ${ps.logoMaxHeightPx}px; max-width: 100%; width: auto; height: auto; }
+  img.logo { width: 100%; height: auto; max-width: ${Number(ps.paperWidth) === 58 ? '100%' : '58mm'}; max-height: none; }
   h2 { font-size: ${ps.headingFontPx}px; }
   th, td { font-size: ${ps.cellFontPx}px; }
   .summary { font-size: ${ps.summaryFontPx}px; }
