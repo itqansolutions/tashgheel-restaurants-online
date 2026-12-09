@@ -1436,6 +1436,24 @@ function holdTransaction() {
   pending.push(pendingOrder);
   localStorage.setItem('pendingOrders', JSON.stringify(pending));
 
+  /* A held order is an open order, so it takes its number now from the tenant
+     sequence for this shift and keeps it when it is finally closed. */
+  (async () => {
+    try {
+      if (typeof apiFetch !== 'function') return;
+      const r = await apiFetch('/kitchen-drafts/order-number', { method: 'POST' });
+      if (!r || !r.success || !r.orderNo) return;
+      const list = readHeldOrders();
+      const rec = list.find(o => String(o.id) === String(pendingOrder.id));
+      if (!rec) return;
+      rec.orderNo = r.orderNo;
+      rec.orderShiftId = r.shiftId || '';
+      rec.orderDate = r.date || '';
+      localStorage.setItem('pendingOrders', JSON.stringify(list));
+      if (typeof updatePendingCount === 'function') updatePendingCount();
+    } catch (e) { /* a hold with no number still closes on its own */ }
+  })();
+
   resetCartAfterHold();
   updatePendingCount();
   posAlert(
@@ -1642,6 +1660,9 @@ async function restorePendingOrder(index) {
 
   updateCartDisplay();
 
+  // The resumed order keeps the number it was given when it was held, so closing
+  // it never takes a second one.
+  window.currentHeldOrderNo = order.orderNo || '';
   pending.splice(index, 1);
   localStorage.setItem('pendingOrders', JSON.stringify(pending));
   updatePendingCount();
@@ -2727,7 +2748,9 @@ async function completeSale(method) {
     }
   }
 
-  const receiptNo = getNextReceiptNumber(); // Ensure this helper exists or use Date.now() fallback if not
+  // A held order already has its number: closing it must not take a second one.
+  const heldNo = window.currentHeldOrderNo || '';
+  const receiptNo = heldNo || getNextReceiptNumber(); // Ensure this helper exists or use Date.now() fallback if not
 
   const sale = {
     id: "REC-" + Date.now(),

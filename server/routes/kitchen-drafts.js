@@ -22,6 +22,20 @@ async function get(tx,req){const d=parse(await tx.data.findUnique({where:{key_te
 async function save(tx,req,d){await tx.data.update({where:{key_tenantId:{key:key(d.id),tenantId:req.tenantId}},data:{value:JSON.stringify(d)}});}
 const money=(v,label)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<0)fail('Invalid '+label,400);return v;};
 const cents=v=>Math.round((v+Number.EPSILON)*100)/100;
+// A held order or a dine-in table is opened before any kitchen draft exists, so
+// it takes its number here: same sequence, same shift, same transaction lock.
+router.post('/order-number',async(req,res)=>{try{
+ const out=await prisma.$transaction(async tx=>{
+  await lock(tx,req);
+  const shift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open'}});
+  const shiftId=shift?shift.id:'';
+  const orderNo=await nextOrderNo(tx,req.tenantId,shiftId);
+  const branch=await tx.branch.findUnique({where:{id:req.branchId}});
+  const date=new Date().toLocaleDateString('en-CA',{timeZone:(branch&&branch.settings&&branch.settings.timezone)||'Africa/Cairo'});
+  return {orderNo,shiftId,date};
+ });
+ res.json({success:true,...out});
+}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.use((req,res,next)=>{if(req.userRole==='customer'||req.user?.role==='customer')return res.status(403).json({error:'Staff only'});next();});
 router.get('/',async(req,res)=>{try{const kitchen=req.query.kitchen==='1';const docs=await prisma.data.findMany({where:{tenantId:req.tenantId,key:{startsWith:PREFIX}}});res.json(docs.map(parse).filter(d=>d.branchId===req.branchId&&(d.status==='open'||(kitchen&&d.status==='closed'&&d.kitchenStatus!=='ready'))).sort((a,b)=>a.sentAt.localeCompare(b.sentAt)));}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.get('/:id',async(req,res)=>{try{res.json(await get(prisma,req));}catch(e){res.status(e.status||500).json({error:e.message});}});
