@@ -398,7 +398,13 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         if (!orderId) return;
         try {
             const res = await fetchAuth(`/api/orders/${orderId}/send`, { method: 'POST' });
-            if (res?.success && res.awaitingStaff) {
+            if (res?.nothingToSend) {
+                showToast('Nothing new to send — the kitchen already has every item.', 'info');
+                const fresh = await fetchAuth(`/api/orders/${orderId}`);
+                if (fresh) { order = fresh; renderOrderState(); }
+            } else if (res?.awaitingStaff && res?.alreadyRequested) {
+                showToast('Your order is already with your waiter. Nothing was sent twice.', 'info');
+            } else if (res?.success && res.awaitingStaff) {
                 showToast('✅ Order sent to your waiter for approval. It goes to the kitchen once accepted.', 'success');
                 const fresh = await fetchAuth(`/api/orders/${orderId}`);
                 if (fresh) { order = fresh; renderOrderState(); }

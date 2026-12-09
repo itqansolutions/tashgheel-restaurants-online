@@ -571,7 +571,9 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         if (!activeOrderId) return;
         try {
             const res = await apiFetch(`/orders/${activeOrderId}/send`, { method: 'POST' });
-            if (res?.success) {
+            if (res?.nothingToSend) {
+                showToast(label('Nothing new to send — every item is already in the kitchen.','مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص.'), 'info');
+            } else if (res?.success) {
                 showToast(`✅ Batch ${res.batchNo} sent — ${res.sentCount} item(s) to kitchen`, 'success');
                 const order = await apiFetch(`/orders/${activeOrderId}`);
                 if (order) { activeOrder = order; renderOrderPanel(order); }

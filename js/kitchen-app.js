@@ -68,7 +68,7 @@ async function loadKitchenOrders() {
                 <div class="flex items-center gap-2 mb-1">
                     <span class="font-bold text-amber-500 text-lg">#${sale.receiptNo || (sale._id || sale.id).slice(-4)}</span>
                     ${typeBadge}
-                ${sale.isKitchenDraft ? '<strong style="display:block;color:#fbbf24">طلب غير مغلق • لا يحجز المخزون</strong>' : ''}
+                ${sale.isKitchenDraft ? `<strong style="display:block;color:#fbbf24">${sale.status === 'closed' ? 'مدفوع • لسه في المطبخ' : 'طلب غير مغلق • لا يحجز المخزون'}</strong>` : ''}
                 </div>
                 ${tableInfo}
                 ${sale.note ? `<div class="mt-2 p-2 bg-red-900/30 border border-red-800 rounded text-xs text-red-200 font-bold italic">Note: ${fbText(sale.note)}</div>` : ''}
@@ -301,7 +301,7 @@ function generateKitchenTicketHtml(sale, ps) {
             <span class="title">KITCHEN TICKET</span>
             ${pset.station ? `<div class="station">STATION: ${fbText(pset.station)}</div>` : ''}
             ${sale._unmappedNote ? `<div class="unmapped">Includes categories with no station mapped: ${fbText(sale._unmappedNote)}</div>` : ''}
-            ${sale.isKitchenDraft?'<strong>UNPAID OPEN DRAFT • NOT A STOCK RESERVATION</strong>':''}
+            ${sale.isKitchenDraft?(sale.status === 'closed' ? '<strong>PAID • KITCHEN COPY</strong>' : '<strong>UNPAID OPEN DRAFT • NOT A STOCK RESERVATION</strong>'):''}
             <div class="meta">
                 #${fbText(sale.receiptNo)}<br>
                 ${sale.tableName ? `Table: ${fbText(sale.tableName)}<br>` : ''}
@@ -335,6 +335,6 @@ function generateKitchenTicketHtml(sale, ps) {
 }
 
 async function fetchKitchenDisplayOrders(){
- const [sales,drafts]=await Promise.all([window.apiFetch('/kitchen/orders'),window.apiFetch('/kitchen-drafts')]);
+ const [sales,drafts]=await Promise.all([window.apiFetch('/kitchen/orders?drafts=1'),window.apiFetch('/kitchen-drafts?kitchen=1')]);
  return [...sales,...drafts.filter(d=>d.kitchenStatus!=='ready').map(d=>({...d,id:'DRAFT:'+d.id,receiptNo:'KOT-'+d.id.slice(-8),date:d.sentAt,cashier:d.openedBy,isKitchenDraft:true}))];
 }

@@ -155,12 +155,17 @@ router.post('/:id/send',async(req,res)=>{
     try{
         const result=await prisma.$transaction(async tx=>{
             const order=await lockedOrder(tx,req);const pending=order.items.filter(i=>i.kitchenStatus==='pending');
-            if(!pending.length) fail('No pending items',400);
+            // A second press has nothing to do: every line is already sent. Answer as a
+            // plain no-op success so the button can say so instead of reporting an error.
+            if(!pending.length) return {success:true,nothingToSend:true,sentCount:0,batchNo:order.currentBatch,version:order.version};
             if(req.userRole==='customer') {
                 // Guest orders need staff approval: mark the lines as requested, staff presses Send Kitchen to accept.
+                // Asking twice must not stack requests, so an all-requested order is left untouched.
+                const alreadyRequested=pending.every(i=>i.modifiers&&i.modifiers.guestRequested===true);
+                if(alreadyRequested) return {success:true,awaitingStaff:true,alreadyRequested:true,sentCount:0,requestedCount:0,version:order.version};
                 for(const i of pending) await tx.orderItem.update({where:{id:i.id},data:{modifiers:{...(i.modifiers||{}),guestRequested:true}}});
                 await tx.order.update({where:{id:order.id},data:{version:{increment:1},lastActivityAt:new Date()}});
-                return {success:true,awaitingStaff:true,sentCount:0,requestedCount:pending.length,version:order.version+1};
+                return {success:true,awaitingStaff:true,alreadyRequested:false,sentCount:0,requestedCount:pending.length,version:order.version+1};
             }
             const batchNo=order.currentBatch+1;const now=new Date();
             await tx.orderItem.updateMany({where:{orderId:order.id,kitchenStatus:'pending'},data:{kitchenStatus:'sent',sentAt:now,batchNo}});
