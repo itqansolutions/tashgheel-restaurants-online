@@ -261,18 +261,51 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// Re-render the sidebar with the current feature flags.
-// The sidebar is painted once at DOMContentLoaded, often before the server copy
-// of shop_settings has landed, so a feature that was switched off in the admin
-// panel could keep showing in the menu until the next hard reload. This repaints
-// it as soon as the data is ready and again shortly after, so a toggle shows its
-// effect on the same page load.
+// Feature toggles from the admin panel (Kitchen screen, Hall tables) have to be
+// applied to the menu on every page. Most pages carry a static sidebar with the
+// links written into the HTML, so the toggle never removed them there: the admin
+// switch looked dead even though it saved. This hides or shows those links from
+// the saved setting, on whatever markup the page shipped with.
+function readShopSettings() {
+    try {
+        const cached = window.EnhancedSecurity?.getSecureData('shop_settings');
+        if (cached && Object.keys(cached).length) return cached;
+    } catch (e) { /* fall through to the local backup */ }
+    // The server copy lands a moment after first paint; the data layer keeps a
+    // tenant-scoped backup in localStorage that is there immediately.
+    try {
+        const session = JSON.parse(localStorage.getItem('pos_backup_session') || localStorage.getItem('currentUser') || 'null');
+        const tenantId = session?.tenantId || session?.tenant_id || session?.user?.tenantId || session?.user?.tenant_id;
+        const raw = tenantId ? localStorage.getItem(`pos_backup_${tenantId}_shop_settings`) : null;
+        if (raw) return JSON.parse(raw) || {};
+    } catch (e) { /* no backup yet */ }
+    return null;
+}
+
+window.applyNavFeatureFlags = function () {
+    const settings = readShopSettings();
+    if (!settings) return false; // nothing known yet, leave the menu alone
+    const kitchenOn = settings.enableKitchen !== false;
+    const dineInOn = settings.enableDineIn !== false;
+    document.querySelectorAll('a[href]').forEach(function (a) {
+        const href = (a.getAttribute('href') || '').split('?')[0].split('/').pop().toLowerCase();
+        if (href === 'kitchen.html') {
+            a.style.display = kitchenOn ? '' : 'none';
+        } else if (href === 'dine-in.html' || href === 'dinein.html' || href === 'tables.html') {
+            a.style.display = dineInOn ? '' : 'none';
+        }
+    });
+    return true;
+};
+
+// Repaint the generated navigation too, then re-apply the flags.
 window.refreshNavigation = function () {
     const containers = [document.querySelector('.sidebar nav'), document.querySelector('aside nav'), document.querySelector('#dynamic-nav')].filter(Boolean);
-    if (!containers.length || typeof window.currentPage === 'undefined') return false;
-    const html = renderNavigation(window.currentPage);
-    containers.forEach(function (c) { c.innerHTML = html; });
-    return true;
+    if (containers.length && typeof window.currentPage !== 'undefined') {
+        const html = renderNavigation(window.currentPage);
+        containers.forEach(function (c) { c.innerHTML = html; });
+    }
+    return window.applyNavFeatureFlags();
 };
 window.addEventListener('SystemDataReady', () => { window.refreshNavigation(); });
 [600, 1800, 4000].forEach(function (ms) {
