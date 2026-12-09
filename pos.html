@@ -1134,8 +1134,8 @@
         <img src="favicon.png" alt="Logo" class="w-10 h-10 object-contain">
       </div>
 
-      <h2 class="text-2xl font-black text-slate-900 dark:text-white mb-1 tracking-tight">Select Order Type</h2>
-      <p class="text-slate-500 dark:text-slate-400 text-sm mb-6">Choose how you want to handle this order session</p>
+      <h2 id="orderModeTitle" class="text-2xl font-black text-slate-900 dark:text-white mb-1 tracking-tight">Select Order Type</h2>
+      <p id="orderModeSubtitle" class="text-slate-500 dark:text-slate-400 text-sm mb-6">Choose how you want to handle this order session</p>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <!-- Dine In -->
@@ -1146,7 +1146,7 @@
           </div>
           <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-0.5">Dine In</h3>
           <span class="text-xs font-bold text-amber-600 dark:text-amber-400">صالة / طاولات</span>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2 text-center">Tables overview, live table cart, & orders</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2 text-center" data-mode-desc="dine_in">Tables overview, live table cart, &amp; orders</p>
         </button>
 
         <!-- Delivery -->
@@ -1157,7 +1157,7 @@
           </div>
           <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-0.5">Delivery</h3>
           <span class="text-xs font-bold text-blue-600 dark:text-blue-400">توصيل</span>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2 text-center">Customer address, delivery zones & rider assignment</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2 text-center" data-mode-desc="delivery">Customer address, delivery zones &amp; rider assignment</p>
         </button>
 
         <!-- Takeaway -->
@@ -1168,48 +1168,94 @@
           </div>
           <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-0.5">Takeaway</h3>
           <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">سفري / تيك أواي</span>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2 text-center">Direct counter sales & fast pickup orders</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2 text-center" data-mode-desc="take_away">Direct counter sales &amp; fast pickup orders</p>
         </button>
       </div>
     </div>
   </div>
 
   <script>
+    /* Order mode: the till keeps the mode the cashier last chose. The picker used to
+       reopen on every load, which meant a cashier had to dismiss it before every
+       single sale, and its صالة tile left the POS for the tables page instead of
+       choosing dine-in here. */
+    function posPageIsArabic() {
+      try {
+        const dir = (document.body && document.body.dir) || document.documentElement.dir;
+        const lang = (document.documentElement.lang || '').toLowerCase();
+        if (dir === 'rtl' || lang.indexOf('ar') === 0) return true;
+        if (localStorage.getItem('pos_language') === 'ar') return true;
+        if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
+        if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
+      } catch (e) {}
+      return false;
+    }
+    function modeText(en, ar) { return posPageIsArabic() ? ar : en; }
+
+    function storedOrderMode() {
+      try { return localStorage.getItem('pos_order_mode') || ''; } catch (e) { return ''; }
+    }
+    function rememberOrderMode(mode) {
+      try { localStorage.setItem('pos_order_mode', mode); } catch (e) {}
+    }
+
+    function paintOrderModeBadge(mode) {
+      const badgeLabel = document.getElementById('currentOrderModeLabel');
+      const badgeIcon = document.getElementById('currentOrderModeIcon');
+      const labels = {
+        dine_in: ['Dine In', 'صالة', 'restaurant'],
+        delivery: ['Delivery', 'توصيل', 'delivery_dining'],
+        take_away: ['Take Away', 'سفري', 'takeout_dining']
+      };
+      const row = labels[mode] || labels.take_away;
+      if (badgeLabel) badgeLabel.textContent = modeText(row[0], row[1]);
+      if (badgeIcon) badgeIcon.textContent = row[2];
+    }
+
     function openOrderModeModal() {
       const modal = document.getElementById('orderModeModal');
-      if (modal) modal.style.display = 'flex';
+      if (!modal) return;
+      const title = document.getElementById('orderModeTitle');
+      if (title) title.textContent = modeText('Select Order Type', 'اختار نوع الطلب');
+      const subtitle = document.getElementById('orderModeSubtitle');
+      if (subtitle) subtitle.textContent = modeText('Choose how you want to handle this order session', 'اختار إزاي عايز تشتغل الطلب ده');
+      const descs = {
+        dine_in: ['Tables overview, live table cart, & orders', 'الطاولات، كارت الطاولة، والطلبات'],
+        delivery: ['Customer address, delivery zones & rider assignment', 'عنوان العميل، مناطق التوصيل، وتعيين الطيار'],
+        take_away: ['Direct counter sales & fast pickup orders', 'بيع من الكاشير وطلبات تيك أواي سريعة']
+      };
+      document.querySelectorAll('[data-mode-desc]').forEach(el => {
+        const d = descs[el.getAttribute('data-mode-desc')];
+        if (d) el.textContent = modeText(d[0], d[1]);
+      });
+      modal.style.display = 'flex';
     }
     function closeOrderModeModal() {
       const modal = document.getElementById('orderModeModal');
       if (modal) modal.style.display = 'none';
     }
-    function selectOrderMode(mode) {
-      closeOrderModeModal();
-      if (mode === 'dine_in') {
-        window.location.href = 'dine-in.html';
-        return;
-      }
 
+    function applyOrderMode(mode) {
       const radio = document.querySelector(`input[name="orderType"][value="${mode}"]`);
       if (radio) {
         radio.checked = true;
         if (typeof toggleOrderType === 'function') toggleOrderType();
       }
-
-      const badgeLabel = document.getElementById('currentOrderModeLabel');
-      const badgeIcon = document.getElementById('currentOrderModeIcon');
-      if (mode === 'delivery') {
-        if (badgeLabel) badgeLabel.textContent = 'Delivery';
-        if (badgeIcon) badgeIcon.textContent = 'delivery_dining';
-        if (typeof currentCustomer !== 'undefined' && !currentCustomer && typeof openCustomerPicker === 'function') openCustomerPicker();
-      } else {
-        if (badgeLabel) badgeLabel.textContent = 'Take Away';
-        if (badgeIcon) badgeIcon.textContent = 'takeout_dining';
-      }
+      paintOrderModeBadge(mode);
+      if (mode === 'delivery' && typeof currentCustomer !== 'undefined' && !currentCustomer && typeof openCustomerPicker === 'function') openCustomerPicker();
     }
 
-    // Auto-open EVERY time the POS page is opened
+    function selectOrderMode(mode) {
+      closeOrderModeModal();
+      rememberOrderMode(mode);
+      applyOrderMode(mode);
+    }
+
+    // The picker is for the first order on this till, or after the cashier clears the
+    // stored choice. After that the till opens straight into the last mode used.
     function triggerOrderModeOnOpen() {
+      const mode = storedOrderMode();
+      if (mode) { applyOrderMode(mode); return; }
       setTimeout(openOrderModeModal, 200);
     }
     if (document.readyState === 'loading') {

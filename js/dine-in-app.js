@@ -739,6 +739,10 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                         }));
                     if (batchItems.length && window.printKitchenTickets) {
                         await window.printKitchenTickets({
+                            // The number the order took when it opened. Without it the
+                            // ticket fell back to the internal KOT id, which the floor
+                            // cannot match to anything.
+                            orderNo: (order && order.orderNo) || '',
                             receiptNo: 'KOT-' + String(activeOrderId).slice(-4),
                             date: new Date().toISOString(),
                             tableName: (order && order.tableName) || '',
