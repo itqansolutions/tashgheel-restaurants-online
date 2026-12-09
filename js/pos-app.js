@@ -198,6 +198,27 @@ const t = (key) => {
 };
 
 // Shift times follow the UI language, like the other Arabic date renders.
+// Server failures arrive as a body such as {"error":"No open shift found"} and used
+// to be pasted straight into the dialog. This turns one into a plain sentence in
+// both languages and names the ones the cashier can act on.
+window.posErrorInfo = function (e) {
+  const raw = (e && e.message) || String(e || '');
+  let text = raw, code = '';
+  const json = raw.match(/\{[\s\S]*\}/);
+  if (json) {
+    try { const o = JSON.parse(json[0]); text = o.error || o.message || ''; code = o.code || ''; }
+    catch (_) { text = raw.replace(/^[^{]*\{/, '').replace(/\}.*$/, '').replace(/^"error"\s*:\s*/, '').replace(/^"|"$/g, ''); }
+  }
+  if (/no open shift/i.test(text) || code === 'no_open_shift') {
+    return { kind: 'no_shift', en: 'No shift is open on this till.', ar: 'مفيش وردية مفتوحة على الكاشير.' };
+  }
+  const plain = !!text && !/^[\[{]/.test(text) && !/"error"\s*:/.test(text);
+  return {
+    kind: 'generic',
+    en: plain ? text : 'The server did not confirm the request. Nothing was saved.',
+    ar: plain ? ('السيرفر ماردّش تأكيد: ' + text) : 'السيرفر ماردّش تأكيد على الطلب. مفيش أي حاجة اتحفظت.'
+  };
+};
 const shiftTimeLocale = () => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : undefined);
 const formatShiftTime = (value) => {
   const d = new Date(value);

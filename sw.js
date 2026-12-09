@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v30-tenant-language-reload';
+const CACHE_NAME = 'tashgheel-cache-v31-plain-errors';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

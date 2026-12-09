@@ -247,7 +247,7 @@ async function sendOrdinaryKitchenDraft(){
   restoreDraft(r.draft);localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());draftStatusPanel();
   await printDraftTicket(r.draft,r.draft.items,false,1);
   posAlert('حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');
- }catch(e){posAlert('لم يكتمل تأكيد الإرسال: '+e.message+'\nالسلة كما هي. أعد المحاولة بنفس المحتوى، أو استرجع قائمة الطلبات.');}finally{window.kitchenDraftSending=false;}
+ }catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});posAlert('The kitchen did not confirm the send: '+info.en+'\nThe cart is unchanged. Retry with the same contents, or open the kitchen list and recover the order.','لم يكتمل تأكيد الإرسال: '+info.ar+'\nالسلة كما هي. أعد المحاولة بنفس المحتوى، أو استرجع قائمة الطلبات.');}finally{window.kitchenDraftSending=false;}
 }
 async function closeOrdinaryKitchenDraft(method){
  const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
@@ -262,7 +262,18 @@ async function closeOrdinaryKitchenDraft(method){
  const closeNo=d.orderNo||d.receiptNo||d.orderNumber||d.number||'';
  if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+d.total.toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+d.total.toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
  try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-d.total)>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
- catch(e){posAlert('لم يتأكد إغلاق الفاتورة: '+e.message+'\nطلب المطبخ والسلة لم يُمسحا. لا تسجل بيعًا جديدًا لنفس الطلب. أعد المحاولة بنفس طريقة السداد، أو راجع الطلب المسترجع.');}
+ catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{kind:'generic',en:e.message,ar:e.message});
+  if(info.kind==='no_shift'){
+   // Nothing was closed and nothing was lost: the till just has no shift to book
+   // the sale against. The button takes him straight to opening one.
+   posAlert('The bill was not closed because no shift is open on this till.\nOpen a shift, then close the bill again. The order and the cart are still here.',
+    'الفاتورة متقفلتش لأن مفيش وردية مفتوحة على الكاشير.\nافتح وردية وبعدها اقفل الفاتورة تاني. الطلب والسلة زي ما هما.',
+    {titleAr:'مفيش وردية مفتوحة', titleEn:'No shift open', okAr:'فتح وردية', okEn:'Open shift'})
+    .then(()=>{const m=document.getElementById('openShiftModal');if(m)m.style.display='flex';});
+   return;}
+  posAlert('The bill could not be closed: '+info.en+'\nThe kitchen order and the cart were not cleared. Do not start a new sale for this order. Retry with the same payment method, or review the recovered order.',
+   'لم يتأكد إغلاق الفاتورة: '+info.ar+'\nطلب المطبخ والسلة لم يُمسحا. لا تسجل بيعًا جديدًا لنفس الطلب. أعد المحاولة بنفس طريقة السداد، أو راجع الطلب المسترجع.',
+   {titleAr:'الفاتورة متقفلتش', titleEn:'Bill not closed', okAr:'رجوع للفاتورة', okEn:'Back to bill'});}
 }
 window.addEventListener('DOMContentLoaded',()=>{draftStatusPanel();if(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey()))recoverLastKitchenDraft();});
 

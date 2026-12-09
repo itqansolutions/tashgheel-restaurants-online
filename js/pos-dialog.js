@@ -19,12 +19,21 @@
   // preference is only a fallback: if the page was switched to Arabic, the
   // dialog must be Arabic even when that key is stale.
   const isArabic = () => {
+    // Arabic wins whenever any source says Arabic. A till whose Windows is English
+    // used to fall through to the stored preference and show English chrome
+    // ("Notice" / "Got it") around an Arabic message, so every source is consulted:
+    // the page attributes, the app's stored language, and the tenant setting the
+    // language layer hydrates after login.
     const dir = (document.body && document.body.dir) || document.documentElement.dir;
-    if (dir === 'rtl') return true;
-    if (dir === 'ltr') return false;
-    const lang = document.documentElement.lang || '';
-    if (lang) return lang.toLowerCase().indexOf('ar') === 0;
-    return (localStorage.getItem('pos_language') || 'en') === 'ar';
+    const lang = (document.documentElement.lang || '').toLowerCase();
+    if (dir === 'rtl' || lang.indexOf('ar') === 0) return true;
+    try {
+      if (localStorage.getItem('pos_language') === 'ar') return true;
+      if (window.currentLanguage === 'ar' || window.POS_LANG === 'ar') return true;
+      if (window.DataCache && window.DataCache['pos_language'] === 'ar') return true;
+      if (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('pos_language') === 'ar') return true;
+    } catch (e) {}
+    return false;
   };
   const pick = (en, ar) => {
     const arabic = isArabic();
