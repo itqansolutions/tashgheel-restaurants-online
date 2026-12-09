@@ -763,8 +763,8 @@ window.buildKitchenTicketHtml = function (sale, ps) {
     var lang = window.printPaperLang ? window.printPaperLang() : 'en';
     var ar = lang === 'ar';
     var L = ar
-        ? { kitchen: 'مطبخ', additions: 'إضافات', table: 'طاولة' }
-        : { kitchen: 'KITCHEN', additions: 'ADDITIONS', table: 'Table' };
+        ? { kitchen: 'مطبخ', additions: 'إضافات', table: 'طاولة', modify: 'تعديل' }
+        : { kitchen: 'KITCHEN', additions: 'ADDITIONS', table: 'Table', modify: 'MODIFIED' };
     var esc = function (v) {
         return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -792,7 +792,7 @@ window.buildKitchenTicketHtml = function (sale, ps) {
        label must never sit on top of an internal id. */
     var orderNo = String(sale.orderNo || '');
     var headline = orderNo || String(sale.kotId || '') || String(sale.receiptNo || sale.id || '');
-    var kind = sale._addition === true ? L.additions : L.kitchen;
+    var kind = sale._modification === true ? L.modify : (sale._addition === true ? L.additions : L.kitchen);
     var orderNote = cleanNote(sale.note);
     var orderLabel = orderNo && window.orderNumberLabel ? window.orderNumberLabel(lang) : '';
     var fontFace = (ar && window.printFontFaceCss) ? window.printFontFaceCss() : '';
@@ -818,6 +818,8 @@ window.buildKitchenTicketHtml = function (sale, ps) {
             .name { font-size: ${small ? 14 : 18}px; font-weight: bold; }
             .item-note { font-size: ${small ? 12 : 15}px; font-weight: bold; display: block; margin-top: 2px; }
             .addons { font-size: ${small ? 10 : 12}px; margin-top: 2px; }
+            .removed .name, .removed .qty { text-decoration: line-through; }
+            .removed .item-note { font-weight: bold; }
             .note { font-size: ${small ? 12 : 15}px; font-weight: bold; border: 2px solid #000; padding: 3px 5px; display: block; margin-bottom: 8px; }
             .end { border-top: 2px dashed #000; margin-top: 8px; }
         </style>
@@ -837,14 +839,16 @@ window.buildKitchenTicketHtml = function (sale, ps) {
         <div class="items">
             ${(sale.items || []).map(function (item) {
                 var itemNote = cleanNote(item.note);
+                var cancelled = item._removed === true;
                 return `
-                <div class="item">
-                    <div class="qty">${esc(item.qty)}</div>
+                <div class="item${cancelled ? ' removed' : ''}">
+                    <div class="qty">${cancelled ? '-' : ''}${esc(item.qty)}</div>
                     <div class="details">
                         <div class="name">${esc(item.name)}</div>
                         ${item.sizeName ? `<div>(${esc(item.sizeName)})</div>` : ''}
                         ${itemNote ? `<span class="item-note">** ${esc(itemNote)} **</span>` : ''}
                         ${(item.options || []).map(function (o) { return `<div class="addons">• ${esc(o.name)}</div>`; }).join('')}
+                        ${cancelled ? `<span class="item-note">** ${esc(ar ? 'ملغي' : 'CANCELLED')} **</span>` : ''}
                         ${(item.addons || []).map(function (a) { return `<div class="addons">+ ${esc(a.name)}</div>`; }).join('')}
                     </div>
                 </div>
@@ -911,6 +915,7 @@ window.printKitchenTickets = function (sale, opts) {
             var ticket = Object.assign({}, sale, {
                 items: job.items,
                 _addition: !!o.addition,
+                _modification: !!o.modification,
                 _batchNo: o.batchNo || null,
                 _unmappedNote: (job.categories || []).length ? job.categories.join(', ') : ''
             });

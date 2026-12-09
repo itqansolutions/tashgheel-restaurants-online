@@ -13,7 +13,7 @@ const helpers = src.slice(start, end);
 
 let failures = 0;
 function check(name, got, want) {
-  const ok = got === want;
+  const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) failures++;
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' (got ' + got + ', want ' + want + ')'));
 }
@@ -90,6 +90,27 @@ const baseIntent = () => ({ orderType: 'take_away', discount: 0, tax: 7.8, deliv
 {
   const s = ctx([], baseIntent());
   check('missing draft counts as changed', s.orderChangedSinceSend(null), true);
+}
+
+
+// The revise path: what the cashier sees offered before the change goes back to the kitchen.
+{
+  const sandbox = { cart: [], currentDraftIntent: () => ({}), console };
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'kitchen-drafts-pos.js'), 'utf8');
+  const block = src.slice(src.indexOf('function draftLineDiff('), src.indexOf('function restoreDraft('));
+  vm.createContext(sandbox);
+  vm.runInContext(block, sandbox);
+  const line = (lineId, qty) => ({ lineId: lineId, product_id: 'p1', id: 'p1', name: 'شاورما', qty: qty, price: 65, addons: [], note: '', discount: { type: 'none', value: 0 } });
+  const draft = { items: [line('L1', 2), line('L2', 1)] };
+  sandbox.cart = [line('L1', 2)];
+  const d1 = sandbox.draftLineDiff(draft);
+  check('a removed line is reported as removed', d1.removed.map(i => i.lineId), ['L2']);
+  check('nothing else is reported', d1.changed.length + d1.added.length, 0);
+  sandbox.cart = [line('L1', 3), line('L2', 1), line('L3', 1)];
+  const d2 = sandbox.draftLineDiff(draft);
+  check('a changed quantity is reported as changed', d2.changed.map(i => i.lineId), ['L1']);
+  check('a new line is reported as added', d2.added.map(i => i.lineId), ['L3']);
+  check('nothing is removed', d2.removed.length, 0);
 }
 
 console.log(failures ? failures + ' failure(s)' : 'all close-gate comparisons ok');

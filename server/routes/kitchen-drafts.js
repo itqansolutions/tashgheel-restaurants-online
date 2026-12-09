@@ -98,6 +98,62 @@ router.post('/:id/items',async(req,res)=>{try{
  });
  res.json(result);
 }catch(e){res.status(e.status||500).json({error:e.message});}});
+// A cashier who edits an order after it went to the kitchen used to be stuck: the
+// additions route only adds, the close gate refuses a changed order, and nothing
+// could be cleared or held. This route brings the kitchen back in step with the
+// cart from the POS itself: lines that are gone are cancelled, lines whose quantity
+// or price changed are re-sent, new lines join the new batch, and the bill closes on
+// what the cart actually holds.
+router.post('/:id/revise',async(req,res)=>{try{
+ const result=await prisma.$transaction(async tx=>{
+  await lock(tx,req);const d=await get(tx,req);
+  if(d.status!=='open')fail('Draft is not open');
+  const body=req.body||{};const intent=body.intent;
+  if(!intent||typeof intent!=='object')fail('Intent is required',400);
+  if(!Array.isArray(intent.items)||!intent.items.length)fail('An order needs at least one item',400);
+  if(intent.items.length>200)fail('Too many lines in one order',413);
+  const catalog=await readCatalog(tx,req.tenantId);
+  const doc=await tx.data.findUnique({where:{key_tenantId:{key:'ingredients',tenantId:req.tenantId}}});const ingredients=doc?JSON.parse(doc.value):[];
+  const batchNo=(d.currentBatch||1)+1;const sentAt=new Date().toISOString();
+  const existing=new Map((d.items||[]).map(i=>[String(i.lineId||''),i]));
+  const lines=snapshotItems(intent.items.filter(i=>i&&i.lineId),catalog);
+  const next=[];const removed=[];const changed=[];const added=[];const seen=new Set();
+  for(const i of lines){
+   const key=String(i.lineId);seen.add(key);
+   const prev=existing.get(key);
+   const stamp={lineId:key,id:i.id,code:i.code||'',name:i.name||'',qty:i.qty,price:money(i.price,'price'),sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:String(i.note||''),discount:i.discount||{type:'none',value:0}};
+   if(!['none','value','percent'].includes(stamp.discount.type))fail('Invalid line discount',400);
+   money(stamp.discount.value,'line discount');
+   if(stamp.discount.type==='percent'&&stamp.discount.value>100)fail('Invalid line discount',400);
+   if(stamp.discount.type==='value'&&stamp.discount.value>stamp.price*stamp.qty)fail('Line discount exceeds line total',400);
+   if(!prev){added.push(stamp);next.push({...stamp,kitchenBatch:batchNo,kitchenSentAt:sentAt});continue;}
+   const lineChanged=Number(prev.qty)!==Number(stamp.qty)||Number(prev.price)!==Number(stamp.price)
+     ||JSON.stringify(prev.discount||{})!==JSON.stringify(stamp.discount||{})
+     ||String(prev.note||'')!==String(stamp.note||'')
+     ||JSON.stringify((prev.addons||[]).map(a=>String(a.id)))!==JSON.stringify((stamp.addons||[]).map(a=>String(a.id)));
+   if(lineChanged){changed.push({...stamp,_wasQty:prev.qty});next.push({...stamp,kitchenBatch:batchNo,kitchenSentAt:sentAt});}
+   else next.push(prev);
+  }
+  for(const [key,prev] of existing)if(!seen.has(key))removed.push(prev);
+  if(!next.length)fail('An order needs at least one item',400);
+  for(const i of next)for(const c of [i,...(i.addons||[]).map(a=>({id:a.id,qty:i.qty*(a.qty||1)}))])recipeLines(catalog.find(p=>String(p.id)===String(c.id)),c,ingredients);
+  d.items=next;
+  const subtotal=cents(next.reduce((s,i)=>s+i.price*i.qty,0));
+  const discount=money(Number(intent.discount)||0,'discount'),tax=money(Number(intent.tax)||0,'tax'),deliveryFee=money(Number(intent.deliveryFee)||0,'delivery fee');
+  if(discount>subtotal)fail('Discount exceeds subtotal',400);
+  d.subtotal=subtotal;d.discount=discount;d.tax=tax;d.deliveryFee=deliveryFee;d.total=cents(subtotal-discount+tax+deliveryFee);
+  if(intent.customer!==undefined)d.customer=intent.customer||null;
+  if(intent.note!==undefined)d.note=String(intent.note||'');
+  if(intent.salesman!==undefined)d.salesman=String(intent.salesman||'');
+  if(intent.pricing)d.pricing=intent.pricing;
+  d.intentFingerprint=JSON.stringify(Object.fromEntries(Object.entries(intent).filter(([k])=>k!=='id')));
+  if(added.length||changed.length||removed.length)d.currentBatch=batchNo;
+  d.version=(d.version||1)+1;
+  await save(tx,req,d);
+  return {success:true,draft:d,batchNo,added,changed,removed};
+ });
+ res.json(result);
+}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/status',async(req,res)=>{try{const draft=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);if(d.status!=='open'&&d.status!=='closed')fail('Draft is not open');const status=req.body.status;if(!['preparing','ready'].includes(status))fail('Invalid kitchen status',400);if(d.kitchenStatus==='ready'&&status!=='ready')fail('Cannot move kitchen state backwards');if(d.kitchenStatus!==status){d.kitchenStatus=status;d.version++;await save(tx,req,d);}return d;});res.json({success:true,draft});}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/close',async(req,res)=>{const stockWarnings=[];try{const result=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);
  const tender={method:req.body.method,splitCash:req.body.splitCash??0,splitCard:req.body.splitCard??0};if(!['cash','card','split','mobile','talabat_cash','talabat_visa'].includes(tender.method))fail('Invalid tender',400);money(tender.splitCash,'split cash');money(tender.splitCard,'split card');const closeHash=crypto.createHash('sha256').update(stable(tender)).digest('hex');

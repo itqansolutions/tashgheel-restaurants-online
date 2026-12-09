@@ -40,6 +40,26 @@ function orderChangedSinceSend(d){
  if(String(a)!==String(b))return true;
  return false;
 }
+// What the cart holds now versus what the kitchen was sent: used to offer the
+// cashier a real way out instead of a dead end.
+function draftLineDiff(d){
+ const known=new Map((((d&&d.items)||[])).map(i=>[String(i.lineId||''),i]));
+ const removed=[],changed=[],added=[];const seen=new Set();
+ for(const i of (cart||[])){
+  const key=String(i.lineId||'');
+  if(!key){added.push(i);continue;}
+  seen.add(key);
+  const prev=known.get(key);
+  if(!prev){added.push(i);continue;}
+  const same=Number(prev.qty)===Number(i.qty)&&Number(prev.price)===Number(i.price)
+   &&JSON.stringify(prev.discount||{})===JSON.stringify(i.discount||{})
+   &&String(prev.note||'')===String(i.note||'')
+   &&JSON.stringify((prev.addons||[]).map(a=>String(a.id)))===JSON.stringify((i.addons||[]).map(a=>String(a.id)));
+  if(!same)changed.push(i);
+ }
+ for(const [key,prev] of known)if(!seen.has(key))removed.push(prev);
+ return {removed,changed,added};
+}
 function restoreDraft(d){
  d=JSON.parse(JSON.stringify(d));currentKitchenDraft=d;currentDineInOrder=null;currentOnlineOrderId=null;cart=JSON.parse(JSON.stringify(d.items)).map(i=>({...i,product_id:i.id}));
  const radio=document.querySelector('input[name="orderType"][value="'+d.orderType+'"]');if(radio)radio.checked=true;
@@ -259,9 +279,28 @@ async function closeOrdinaryKitchenDraft(method){
   if(pending.length)return posAlert(pending.length+' new item(s) in the cart were not sent to the kitchen yet. Press "Send to kitchen" first (an additions ticket prints), then close the bill.',
    'في '+pending.length+' صنف جديد في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول (هيتطبع تيكيت إضافة)، وبعد كده اقفل الفاتورة.',
    {titleAr:'لسه فيه أصناف', titleEn:'Items not sent', okAr:'تمام', okEn:'OK'});
-  return posAlert('The order, discount, tax or delivery changed after it was sent. Review the order before closing it. Nothing was saved.',
-   'الطلب أو الخصم أو الضريبة أو التوصيل اتغير بعد الإرسال. راجع الطلب قبل ما تقفله. مفيش أي حاجة اتحفظت.',
-   {titleAr:'الطلب اتغير', titleEn:'Order changed', okAr:'رجوع للطلب', okEn:'Back to order'});}
+  // The order was edited after it went to the kitchen: removals or changed lines.
+  // The cashier gets the way out here instead of being told to walk to the kitchen
+  // screen, which was a dead end: the additions route only adds, and clear and hold
+  // both refuse an open kitchen order.
+  const diff=draftLineDiff(d);
+  const ar=(localStorage.getItem('pos_language')||'en')==='ar';
+  const show=i=>i.qty+'× '+i.name;
+  const lines=[];
+  if(diff.removed.length)lines.push((ar?'هتشيل: ':'Remove: ')+diff.removed.map(show).join(ar?'، ':', '));
+  if(diff.changed.length)lines.push((ar?'هتعدّل: ':'Change: ')+diff.changed.map(show).join(ar?'، ':', '));
+  if(diff.added.length)lines.push((ar?'هتضيف: ':'Add: ')+diff.added.map(show).join(ar?'، ':', '));
+  const go=await posConfirm('This order changed after it went to the kitchen.\n'+lines.join('\n')+'\nSend the change to the kitchen and print a MODIFIED ticket, then close the bill on what the cart holds?',
+   'الطلب اتغير بعد ما اتبعت للمطبخ.\n'+lines.join('\n')+'\nأبعت التعديل للمطبخ وأطبع تيكيت تعديل، وبعدها نقفل الفاتورة على اللي في السلة؟',
+   {titleAr:'تعديل طلب في المطبخ', titleEn:'Change the kitchen order', okAr:'تعديل وإرسال', okEn:'Send change', cancelAr:'رجوع', cancelEn:'Back'});
+  if(!go)return;
+  let rev;try{rev=await apiFetch('/kitchen-drafts/'+d.id+'/revise',{method:'POST',body:JSON.stringify({intent:currentDraftIntent()})});}
+  catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});return posAlert('The change did not reach the kitchen: '+info.en+'\nNothing was closed. The order and the cart are as they were.','التعديل مروحش للمطبخ: '+info.ar+'\nالفاتورة متقفلتش. الطلب والسلة زي ما هما.');}
+  if(!rev||!rev.success)return posAlert('The change did not reach the kitchen. Nothing was closed.','التعديل مروحش للمطبخ. الفاتورة متقفلتش.');
+  currentKitchenDraft=rev.draft;draftStatusPanel();
+  const ticketItems=[].concat((rev.changed||[]).map(i=>({...i})),(rev.added||[]),((rev.removed||[]).map(i=>({...i,_removed:true}))));
+  if(ticketItems.length&&window.printKitchenTickets){try{await window.printKitchenTickets(Object.assign(draftAsTicket(rev.draft),{items:ticketItems}),{modification:true,batchNo:rev.batchNo});}catch(e){console.error('Modification ticket failed',e);}}
+ }
  const closeNo=d.orderNo||d.receiptNo||d.orderNumber||d.number||'';
  if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+d.total.toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+d.total.toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
  try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-d.total)>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
