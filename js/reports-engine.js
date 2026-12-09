@@ -42,7 +42,7 @@ window.ReportDateUtils = {
             case 'yesterday':
                 start.setDate(now.getDate() - 1);
                 start.setHours(0, 0, 0, 0);
-                end.setDate(start.getDate());
+                end.setTime(start.getTime());
                 end.setHours(23, 59, 59, 999);
                 break;
             case 'thisWeek': // Start Monday
@@ -54,6 +54,7 @@ window.ReportDateUtils = {
                 const day2 = now.getDay() || 7;
                 start.setDate(now.getDate() - day2 - 6);
                 start.setHours(0, 0, 0, 0);
+                end.setTime(start.getTime());
                 end.setDate(start.getDate() + 6);
                 end.setHours(23, 59, 59, 999);
                 break;
@@ -227,7 +228,7 @@ async function buildReportContext() {
 
     // 3. Calculation Helpers
     const processSales = (data, events) => {
-        let gross = 0, net = 0, discounts = 0, returns = 0, tax = 0, cogs = 0, retainedReturnCost = 0;
+        let gross = 0, net = 0, discounts = 0, returns = 0, tax = 0, cogs = 0, retainedReturnCost = 0, unknownReturnCost = 0;
         const validSales = [];
 
         data.forEach(r => {
@@ -250,9 +251,12 @@ async function buildReportContext() {
         });
 
         for (const event of events) {
-            if (!Number.isFinite(event.total) || !Number.isFinite(event.recoveredCost)) throw new Error('Historical return cost needs manual reconciliation; report cannot be certified');
+            if (!Number.isFinite(event.total)) throw new Error('A return has no amount; report cannot be certified');
             returns += event.total;
-            cogs -= event.recoveredCost;
+            // Old returns (made before costs were recorded) have no recovered cost. Do not block the
+            // whole period: count them, assume nothing was recovered, and say so on the report.
+            if (Number.isFinite(event.recoveredCost)) cogs -= event.recoveredCost;
+            else unknownReturnCost++;
             retainedReturnCost += Number(event.retainedCost) || 0;
         }
         return {
@@ -263,6 +267,7 @@ async function buildReportContext() {
             net: validSales.reduce((sum, sale) => sum + (Number(sale.total) || 0), 0) - returns,
             cogs,
             retainedReturnCost,
+            unknownReturnCost,
             profit: validSales.reduce((sum, sale) => sum + (Number(sale.total) || 0), 0) - returns - cogs,
             count: validSales.length
         };
@@ -521,6 +526,7 @@ async function buildReportContext() {
             tax: currentStats.tax,
             cogs: currentStats.cogs,
             retainedReturnCost: currentStats.retainedReturnCost,
+            unknownReturnCost: currentStats.unknownReturnCost,
             profit: currentStats.profit,
             expenses: totalExpenses,
             netProfit: netProfit,

@@ -211,6 +211,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('retained-return-cost').textContent = t('Original cost retained on returns: ', 'التكلفة الأصلية المحتفظ بها للمرتجعات: ') + totals.retainedReturnCost.toFixed(2);
     document.getElementById('returns-accounting-note').textContent = t('Sales and original costs use the sale date. Returns reduce revenue on the return date; only proven intact-goods cost is recovered. Consumed costs stay on their original date.', 'المبيعات وتكلفتها الأصلية بتاريخ البيع. قيمة المرتجع تخصم بتاريخ الاسترجاع، وتسترد فقط تكلفة البضاعة السليمة المثبتة. تكلفة الاستهلاك تظل بتاريخها الأصلي.');
 
+    if (totals.unknownReturnCost > 0) {
+      const n = totals.unknownReturnCost;
+      document.getElementById('returns-accounting-note').textContent += ' ' + t(
+        '⚠ ' + n + ' older return(s) have no recorded cost, so no cost was recovered for them; gross profit may be slightly understated.',
+        '⚠ ' + n + ' مرتجع قديم مفيهوش تكلفة مسجلة، فمتحسبش له استرداد تكلفة، وإجمالي الربح ممكن يطلع أقل شوية من الحقيقي.');
+    }
     document.getElementById('payment-basis-note').textContent = t('Payment chart shows original sale payments, before return events. Net sales above include dated returns.', 'رسم الدفع يعرض مدفوعات البيع الأصلية قبل المرتجعات. صافي المبيعات بالأعلى يشمل المرتجعات حسب تاريخها.');
     window.ReportCharts.renderSalesPerHour(receipts);
     window.ReportCharts.renderPaymentDistribution(receipts, 'chart-payment-method');
