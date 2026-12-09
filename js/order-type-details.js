@@ -27,6 +27,11 @@
             mobile: 'الموبايل',
             address: 'العنوان',
             table: 'الطاولة',
+            name: 'الاسم',
+            qty: 'الكمية',
+            price: 'السعر',
+            total: 'الإجمالي',
+            discount: 'الخصم',
             waiter: 'الويتر',
             driver: 'الطيار',
             building: 'عمارة',
@@ -42,6 +47,11 @@
             mobile: 'Mobile',
             address: 'Address',
             table: 'Table',
+            name: 'Name',
+            qty: 'Qty',
+            price: 'Price',
+            total: 'Total',
+            discount: 'Disc',
             waiter: 'Waiter',
             driver: 'Delivery man',
             building: 'Bldg',
@@ -110,6 +120,65 @@
         if (value) return value;
         if (fallback && typeof fallback === 'object') return fallback[lang()] || fallback.en || '';
         return String(fallback || '');
+    };
+
+    /* The items table. 58mm paper has no room for five columns: the discount
+       column is dropped and a discounted line carries its discount under the
+       item name, so headers and amounts never break mid-word. */
+    window.ReceiptItemsTable = function (rows, opts) {
+        var options = opts || {};
+        var narrow = !!options.narrow;
+        var labels = LABELS[options.lang === 'ar' || options.lang === 'en' ? options.lang : lang()];
+        // 58mm: the qty column needs room for "الكمية" on one line, so the name column gives some up.
+        var widths = narrow ? ['30%', '20%', '25%', '25%'] : ['34%', '12%', '18%', '18%', '18%'];
+        var columns = ['name', 'qty', 'price', 'total'];
+        if (!narrow) columns.push('discount');
+
+        var head = columns.map(function (key, i) {
+            return '<th style="width:' + widths[i] + ';">' + esc(labels[key]) + '</th>';
+        }).join('');
+
+        var body = (rows || []).map(function (row) {
+            var nameCell = '<td style="text-align:left;word-break:break-word;">' + esc(row.name);
+            if (row.addons) nameCell += '<div style="font-size:0.85em;color:#555;">+ ' + esc(row.addons) + '</div>';
+            nameCell += '</td>';
+
+            var cells = [
+                nameCell,
+                '<td style="white-space:nowrap;">' + esc(row.qty) + '</td>',
+                '<td style="white-space:nowrap;">' + esc(row.price) + '</td>',
+                '<td style="white-space:nowrap;">' + esc(row.total) + '</td>'
+            ];
+            if (!narrow) cells.push('<td style="white-space:nowrap;">' + esc(row.discount || '-') + '</td>');
+            var html = '<tr>' + cells.join('') + '</tr>';
+            /* 58mm has no room for a discount column: the line discount gets its own
+               full-width row under the item, where the label and amount stay on one line. */
+            if (narrow && row.discount && clean(row.discount) !== '-') {
+                html += '<tr><td colspan="4" style="text-align:right;font-size:0.85em;white-space:nowrap;padding-top:0;">' +
+                    esc(labels.discount) + ': ' + esc(row.discount) + '</td></tr>';
+            }
+            return html;
+        }).join('');
+
+        return '<table style="table-layout:fixed;width:98%;border-collapse:collapse;margin:8px auto 4px;">' +
+            '<thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>';
+    };
+
+    var AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+    /* " (14%)" for a rate the sale really carries, nothing when it carries none,
+     * so a missing rate never prints as a false 0%. Arabic receipts get Arabic-Indic
+     * digits and the Arabic percent sign, like the rest of the Arabic paper. */
+    window.ReceiptRate = function (percentage, lang) {
+        var pct = Number(percentage);
+        if (!(pct > 0)) return '';
+        var text = String(Math.round(pct * 100) / 100);
+        if (lang === 'ar') {
+            text = text.replace(/[0-9]/g, function (d) { return AR_DIGITS[+d]; }) + '٪';
+        } else {
+            text = text + '%';
+        }
+        return ' (' + text + ')';
     };
 
     window.OrderTypeLabel = function (type) {

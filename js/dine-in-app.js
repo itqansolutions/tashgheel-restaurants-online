@@ -610,6 +610,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         const validItems = (activeOrder.items || []).filter(i => i.kitchenStatus !== 'cancelled');
         const subtotal = validItems.reduce((sum, i) => sum + (parseFloat(i.price || 0) * (i.qty || 1)), 0);
         let taxTotal = 0;
+        const prebillTaxRate = dineInTaxes.reduce((sum, t) => sum + (parseFloat(t.percentage || 0) || 0), 0);
         dineInTaxes.forEach(t => {
             taxTotal += subtotal * (parseFloat(t.percentage || 0) / 100);
         });
@@ -660,7 +661,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                     `).join('')}
                     <div class="divider"></div>
                     <div class="row"><span>${L.subtotal}:</span><span>${formatCurrency(subtotal)} EGP</span></div>
-                    ${taxTotal > 0 ? `<div class="row"><span>${L.taxes}:</span><span>${formatCurrency(taxTotal)} EGP</span></div>` : ''}
+                    ${taxTotal > 0 ? `<div class="row"><span>${L.taxes}${window.ReceiptRate ? window.ReceiptRate(prebillTaxRate, ar ? 'ar' : 'en') : ''}:</span><span>${formatCurrency(taxTotal)} EGP</span></div>` : ''}
                     <div class="divider"></div>
                     <div class="row bold" style="font-size: 15px;"><span>${L.total}:</span><span>${formatCurrency(grandTotal)} EGP</span></div>
                     <div class="divider"></div>

@@ -25,7 +25,7 @@ const TYPES = {
     dine_in: {
         id: 'REC-QA-DINEIN', receiptNo: '0013', orderType: 'dine_in', method: 'cash',
         date: '2026-12-09T15:45:00.000Z', cashier: 'أحمد', salesman: '', tableId: 'tbl-4', tableName: 'طاولة ٤',
-        items: [{ name: 'مشوي مشكل', qty: 1, price: 210 }],
+        items: [{ name: 'مشوي مشكل', qty: 1, price: 210, discount: { type: 'value', value: 10 } }],
         subtotal: 210, discount: 0, tax: 29.4, deliveryFee: 0, total: 239.4
     },
     take_away: {
@@ -79,7 +79,16 @@ async function render(browser, html, label) {
     await page.waitForTimeout(150);
     const overflow = await page.evaluate(() => {
         const sheet = document.querySelector('.receipt-sheet') || document.body;
-        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, docScroll: document.documentElement.scrollWidth };
+        const table = sheet.querySelector('table');
+        const thEls = table ? [...table.querySelectorAll('thead th')] : [];
+        const heads = thEls.map(th => th.innerText.trim());
+        const headHeights = thEls.map(th => Math.round(th.getBoundingClientRect().height));
+        const headsSingleLine = headHeights.length > 0 && headHeights.every(h => h === headHeights[0]);
+        const numeric = table ? [...table.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].slice(1)) : [];
+        const nowrap = numeric.every(cells => cells.every(td => getComputedStyle(td).whiteSpace === 'nowrap'));
+        const cellTexts = numeric.map(cells => cells.map(td => td.innerText.trim()));
+        const splitNumbers = cellTexts.some(cells => cells.some(t => /\n/.test(t)));
+        return { scrollWidth: sheet.scrollWidth, clientWidth: sheet.clientWidth, heads, headHeights, headsSingleLine, nowrap, splitNumbers, tableText: table ? table.innerText : '' };
     });
     const file = path.join(OUT, label + '.png');
     await page.screenshot({ path: file, fullPage: true });
@@ -111,6 +120,12 @@ async function render(browser, html, label) {
                 if (printed && printed.html) {
                     const { file, overflow } = await render(browser, printed.html, `pos-${type}-${paper}mm`);
                     check(`pos ${type} ${paper}mm fits the paper width`, overflow.scrollWidth <= overflow.clientWidth + 2, JSON.stringify(overflow));
+                    check(`pos ${type} ${paper}mm table has ${paper === 58 ? 4 : 5} columns`, overflow.heads.length === (paper === 58 ? 4 : 5), JSON.stringify(overflow.heads));
+                    check(`pos ${type} ${paper}mm numbers never wrap`, overflow.nowrap && !overflow.splitNumbers, JSON.stringify({ nowrap: overflow.nowrap, split: overflow.splitNumbers }));
+                    check(`pos ${type} ${paper}mm headers never break mid-word`, overflow.headsSingleLine, JSON.stringify(overflow.headHeights));
+                    if (type === 'dine_in') {
+                        check(`pos dine_in ${paper}mm keeps the line discount`, paper === 58 ? overflow.tableText.includes('الخصم: 10.00') : overflow.tableText.includes('10.00'), overflow.tableText);
+                    }
                     const text = await (async () => {
                         const c = await browser.newContext();
                         const p = await c.newPage();
@@ -131,6 +146,7 @@ async function render(browser, html, label) {
                         take_away: ['الطاولة', 'الطيار', 'الويتر', 'الموبايل', 'العنوان']
                     }[type];
                     forbidden.forEach(word => check(`pos ${type} ${paper}mm does not print "${word}"`, !text.includes(word), text));
+                    check(`pos ${type} ${paper}mm tax label carries no false rate`, !/[٠0]٪|\(0%\)/.test(text), text);
                     fs.writeFileSync(path.join(OUT, `pos-${type}-${paper}mm.txt`), text);
                     results.push({ name: `screenshot ${file}`, ok: true });
                 }
@@ -157,6 +173,9 @@ async function render(browser, html, label) {
                 if (printed && printed.html) {
                     const { file, overflow } = await render(browser, printed.html, `receipts-${type}-${paper}mm`);
                     check(`receipts ${type} ${paper}mm fits the paper width`, overflow.scrollWidth <= overflow.clientWidth + 2, JSON.stringify(overflow));
+                    check(`receipts ${type} ${paper}mm table has ${paper === 58 ? 4 : 5} columns`, overflow.heads.length === (paper === 58 ? 4 : 5), JSON.stringify(overflow.heads));
+                    check(`receipts ${type} ${paper}mm numbers never wrap`, overflow.nowrap && !overflow.splitNumbers, JSON.stringify({ nowrap: overflow.nowrap, split: overflow.splitNumbers }));
+                    check(`receipts ${type} ${paper}mm headers never break mid-word`, overflow.headsSingleLine, JSON.stringify(overflow.headHeights));
                     const c = await browser.newContext();
                     const p = await c.newPage();
                     await p.setContent(printed.html);
@@ -179,6 +198,37 @@ async function render(browser, html, label) {
                 }
                 await context.close();
             }
+        }
+    }
+
+    /* ── Tax label: print the rate only when the sale carries one ── */
+    for (const [label, appliedTaxes, mustHave] of [
+        ['rate14', [{ id: 't1', name: 'ضريبة القيمة المضافة', percentage: 14, amount: 16.8 }], '(١٤٪)'],
+        ['rate0', [{ id: 't1', name: 'ضريبة القيمة المضافة', percentage: 0, amount: 16.8 }], 'ضريبة القيمة المضافة:']
+    ]) {
+        const sale = Object.assign({}, TYPES.delivery, { id: 'REC-QA-TAX-' + label, appliedTaxes });
+        const { context, page } = await newPage(browser, base, 58);
+        await page.route('**/js/auth.js', r => r.fulfill({ body: '' }));
+        await page.route('**/js/web-adapter.js', r => r.fulfill({ body: '' }));
+        await page.addInitScript(s => { window.localStorage.setItem(s.id, JSON.stringify(s)); window.apiFetch = async () => ({ success: true }); }, sale);
+        await page.goto(base + '/pos.html', { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(400);
+        await page.evaluate(() => { window.__printed = null; window.printHtml = (html) => { window.__printed = { html: String(html || '') }; }; });
+        await page.evaluate(id => window.printStoredReceipt(id), sale.id);
+        await page.waitForTimeout(200);
+        const printed = await page.evaluate(() => window.__printed);
+        const c = await browser.newContext();
+        const pp = await c.newPage();
+        await pp.setContent(printed ? printed.html : '');
+        const text = await pp.evaluate(() => document.body.innerText);
+        await c.close();
+        await context.close();
+        check(`tax ${label}: prints "${mustHave}"`, text.includes(mustHave), text);
+        check(`tax ${label}: prints the amount`, text.includes('16.80'), text);
+        check(`tax ${label}: no false zero rate`, !/[(]\s*0\s*%\s*[)]|[(]\s*٠\s*٪\s*[)]/.test(text), text);
+        if (label === 'rate14') {
+            const { file } = await render(browser, printed.html, 'pos-tax-' + label + '-58mm');
+            results.push({ name: `screenshot ${file}`, ok: true });
         }
     }
 

@@ -2791,6 +2791,7 @@ window.printStoredReceipt = function (receiptId) {
   let totalDiscount = 0;
   let subtotal = 0;
 
+  const receiptItemRows = [];
   const itemsHtml = receipt.items.map(item => {
     // Try to find product for name fallbacks, but prefer receipt data
     const product = products.find(p => p.code === item.code) || {};
@@ -2822,6 +2823,15 @@ window.printStoredReceipt = function (receiptId) {
       addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
     }
 
+    receiptItemRows.push({
+      name: itemName,
+      addons: (item.addons && item.addons.length) ? item.addons.map(a => a.name).join(', ') : '',
+      qty: qty,
+      price: price.toFixed(2),
+      total: originalTotal.toFixed(2),
+      discount: discountStr
+    });
+
     return `
       <tr>
         <td style="text-align:left;">${itemName}${addonsText}</td>
@@ -2836,12 +2846,16 @@ window.printStoredReceipt = function (receiptId) {
   // Tax Breakdown HTML
   let taxesHtml = '';
   if (receipt.appliedTaxes && receipt.appliedTaxes.length > 0) {
-    taxesHtml = receipt.appliedTaxes.map(tax =>
-      `<p>${tax.name} (${tax.percentage}%): ${tax.amount.toFixed(2)}</p>`
-    ).join('');
+    taxesHtml = receipt.appliedTaxes.map(tax => {
+      // Only print a rate the sale actually carries; a missing/zero rate must not read as "0%".
+      const pct = Number(tax.percentage);
+      const rate = window.ReceiptRate ? window.ReceiptRate(pct, lang) : (pct > 0 ? ` (${pct}%)` : '');
+      const label = (tax.name || R('tax_label', { ar: 'الضريبة', en: 'Tax' })) + rate;
+      return `<p>${label}: ${Number(tax.amount || 0).toFixed(2)}</p>`;
+    }).join('');
   } else if (receipt.tax > 0) {
     // Fallback if appliedTaxes detail is missing but tax total exists
-    taxesHtml = `<p>${R('tax', { ar: 'الضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
+    taxesHtml = `<p>${R('tax_label', { ar: 'الضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
   }
 
   // Delivery Fee HTML
@@ -2861,6 +2875,9 @@ window.printStoredReceipt = function (receiptId) {
   });
 
   const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
+  const itemsTable = window.ReceiptItemsTable
+    ? window.ReceiptItemsTable(receiptItemRows, { narrow: ps.paperWidth === 58 })
+    : `<table><tbody>${itemsHtml}</tbody></table>`;
 
   const html = `
     <html>
@@ -2970,20 +2987,7 @@ window.printStoredReceipt = function (receiptId) {
     <p>${t('date') || 'Date'}: ${dateFormatted}</p>
     <p>${t('method') || 'Method'}: ${receipt.method === 'split' ? `${t('split') || 'Split'} (${t('cash') || 'Cash'}: ${(parseFloat(receipt.splitCash) || 0).toFixed(2)}, ${t('card') || 'Card'}: ${(parseFloat(receipt.splitCard) || 0).toFixed(2)})` : (paymentMap[receipt.method] || receipt.method || '-')}</p>
 
-    <table>
-  <thead>
-    <tr>
-      <th>${t('name') || 'Name'}</th>
-      <th>${t('qty') || 'Qty'}</th>
-      <th>${t('unit_price') || 'Price'}</th>
-      <th>${t('total') || 'Total'}</th>
-      <th>${t('discount') || 'Disc'}</th>
-    </tr>
-  </thead>
-  <tbody>
-    ${itemsHtml}
-  </tbody>
-</table>
+    ${itemsTable}
 
     <div class="summary">
       <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${subtotal.toFixed(2)}</span></p>

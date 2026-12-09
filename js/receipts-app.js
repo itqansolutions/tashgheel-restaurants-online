@@ -365,7 +365,7 @@ function viewServiceInvoice(visitId) {
                         </tr>
                         ${visit.taxEnabled ? `
                         <tr>
-                            <td style="padding:5px; text-align:${isArabic ? 'left' : 'right'};">${t('Tax (14%):', 'الضريبة (١٤٪):')}</td>
+                            <td style="padding:5px; text-align:${isArabic ? 'left' : 'right'};">${t('Tax:', 'الضريبة:')}</td>
                             <td style="padding:5px; text-align:${isArabic ? 'left' : 'right'}; width:120px;">${visit.tax.toFixed(2)}</td>
                         </tr>
                         ` : ''}
@@ -475,6 +475,7 @@ window.printStoredReceipt = async function (receiptId) {
     let totalDiscount = 0;
     let subtotal = 0;
 
+    const receiptItemRows = [];
     const itemsHtml = (receipt.items || []).map(item => {
         const price = item.price || 0;
         const qty = item.qty || 0;
@@ -502,6 +503,15 @@ window.printStoredReceipt = async function (receiptId) {
             addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
         }
 
+        receiptItemRows.push({
+            name: itemName,
+            addons: (item.addons && item.addons.length) ? item.addons.map(a => a.name).join(', ') : '',
+            qty: qty,
+            price: price.toFixed(2),
+            total: originalTotal.toFixed(2),
+            discount: discountStr
+        });
+
         return `
           <tr>
             <td style="text-align:left;">${itemName}${addonsText}</td>
@@ -516,11 +526,15 @@ window.printStoredReceipt = async function (receiptId) {
     // Tax Breakdown HTML
     let taxesHtml = '';
     if (receipt.appliedTaxes && receipt.appliedTaxes.length > 0) {
-        taxesHtml = receipt.appliedTaxes.map(tax =>
-            `<p>${tax.name} (${tax.percentage}%): ${tax.amount.toFixed(2)}</p>`
-        ).join('');
+        taxesHtml = receipt.appliedTaxes.map(tax => {
+            // Only print a rate the sale actually carries; a missing/zero rate must not read as "0%".
+            const pct = Number(tax.percentage);
+            const rate = window.ReceiptRate ? window.ReceiptRate(pct, lang) : (pct > 0 ? ` (${pct}%)` : '');
+            const label = (tax.name || R('tax_label', { ar: 'الضريبة', en: 'Tax' })) + rate;
+            return `<p>${label}: ${Number(tax.amount || 0).toFixed(2)}</p>`;
+        }).join('');
     } else if (receipt.tax > 0) {
-        taxesHtml = `<p>${R('tax', { ar: 'ضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
+        taxesHtml = `<p>${R('tax_label', { ar: 'الضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
     }
 
     // Delivery Fee HTML
@@ -549,6 +563,9 @@ window.printStoredReceipt = async function (receiptId) {
 
     const dir = lang === 'ar' ? 'rtl' : 'ltr';
     const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
+    const itemsTable = window.ReceiptItemsTable
+        ? window.ReceiptItemsTable(receiptItemRows, { narrow: ps.paperWidth === 58 })
+        : `<table><tbody>${itemsHtml}</tbody></table>`;
 
     const styles = document.createElement('style');
     styles.id = 'receiptPrintStyles';
@@ -638,20 +655,7 @@ window.printStoredReceipt = async function (receiptId) {
     <p>${t('date', 'التاريخ') || 'Date'}: ${dateFormatted}</p>
     <p>${t('method', 'طريقة الدفع') || 'Payment Method'}: ${paymentMap[receipt.method] || receipt.method || '-'}</p>
 
-    <table>
-  <thead>
-    <tr>
-      <th>${t('name', 'الاسم') || 'Name'}</th>
-      <th>${t('qty', 'الكمية') || 'Qty'}</th>
-      <th>${t('unit_price', 'السعر') || 'Price'}</th>
-      <th>${t('total', 'الإجمالي') || 'Total'}</th>
-      <th>${t('discount', 'الخصم') || 'Disc'}</th>
-    </tr>
-  </thead>
-  <tbody>
-    ${itemsHtml}
-  </tbody>
-</table>
+    ${itemsTable}
 
     <div class="summary">
       <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${subtotal.toFixed(2)}</span></p>
