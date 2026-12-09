@@ -4,7 +4,69 @@ Local helper that runs on a Windows till PC. Listens on 127.0.0.1:17777 only,
 serves the Tashgheel app (`js/print-agent.js`) and prints a rendered ticket to a
 named Windows printer through SumatraPDF, with no dialog.
 
-## Build (must match the host Node version)
+## On a till PC
+
+The build ships as one zip. The manager unzips it and double-clicks
+`INSTALL.bat`, once:
+
+- the files are copied to `%LOCALAPPDATA%\TashgheelPrint\app`, so the download
+  folder can be deleted afterwards
+- a per-user shortcut lands in the Startup folder
+  (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`), plus one in the
+  Start menu named `Tashgheel Print Agent`
+- the tray starts now, and the tray starts the agent
+
+No admin rights, no UAC prompt, no console window, no pairing code to type.
+
+`TashgheelPrintTray.ps1` is the tray and the supervisor: a status line (version,
+port), the printers Windows reports, open the log folder, restart the agent,
+turn start-with-Windows on or off, and quit (which stops the agent too). If the
+agent dies the tray starts it again, up to five times in ten minutes.
+
+`UNINSTALL.bat` stops both processes, removes both shortcuts and deletes
+`%LOCALAPPDATA%\TashgheelPrint`, so nothing is left behind. It asks first
+unless it is called with `-Silent`.
+
+Nothing is started at boot: a per-user install starts at logon, which is what a
+till PC that auto-logs-in does anyway. A Windows service would need admin.
+
+## Package layout (`package/`)
+
+    INSTALL.bat              the one action on a till PC
+    UNINSTALL.bat            the one action to remove it
+    install.ps1              does the work, Arabic messages, exit code for CI
+    uninstall.ps1            the same in reverse
+    TashgheelPrintTray.ps1   tray icon and supervisor
+    TashgheelPrintCommon.ps1 shared helpers, dot-sourced by the three above
+    launch-tray.vbs          starts the tray with no window at all
+    launch-agent.vbs         starts the agent with no window at all
+    START-PRINT-AGENT.bat    manual start, for support
+    README-FIRST.txt         what the manager reads (Arabic first)
+    tray.ico                 copied from the repo's icon.ico at build time
+
+## Build and release
+
+`build-and-package.ps1` does the whole thing on a Windows machine and is what
+the workflow runs:
+
+1. reads `VERSION` from `agent.js`
+2. parses every `.ps1` with the running PowerShell, so a syntax error fails
+   before anything is packaged
+3. assembles `build/Tashgheel-Print-Agent-<version>/` from `package/`, the built
+   exe, `SumatraPDF.exe` and `icon.ico` (as `tray.ico`)
+4. runs `tests/package-test.ps1`: install, check the Startup shortcut, check the
+   agent answers and no window is visible, pair, then stop everything and start
+   again from the Startup shortcut alone (the reboot equivalent), install a
+   second time, uninstall, and check that no process, shortcut or file is left
+5. zips it, and publishes the release `print-agent-<version>` with `gh` when
+   `GH_TOKEN` is set
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/print-agent/build-and-package.ps1
+
+`.github/workflows/build-print-agent.yml` runs by hand from the Actions tab: it
+builds the single-file exe on `windows-latest`, then calls the script above.
+
+## The exe (must match the host Node version)
 
 The single-file exe is a Node SEA: `agent.js` is packed into `node.exe` with the
 `NODE_SEA_BLOB` section. The blob carries a V8 code cache tied to the exact Node
@@ -23,7 +85,13 @@ Ship `TashgheelPrintAgent.exe` and `SumatraPDF.exe` in the same folder.
 
 ## Modes
 
-    TashgheelPrintAgent.exe              run in the background (tray)
+    TashgheelPrintAgent.exe              run in the background (no window)
     TashgheelPrintAgent.exe --diagnose   environment, printers, last log lines
     TashgheelPrintAgent.exe --selftest   end-to-end loop against a temp copy
     TashgheelPrintAgent.exe --export-test <printer>   print a test page
+
+## What the Windows runner cannot settle
+
+A real reboot, a real logon, the tray icon as the restaurant manager sees it,
+and the printer actually printing. The runner proves the startup shortcut, the
+process tree, the port, pairing and the uninstall; a till PC settles the rest.
