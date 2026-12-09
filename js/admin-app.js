@@ -900,6 +900,42 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.getStationNames = stationNamesFromSettings;
 
+  // The printer choices were only ever kept in this browser's localStorage, and
+  // the copy the app writes to the account (shop_settings.agentPrinters) was
+  // never read back. So a new PC, a cleared profile or another browser knew
+  // nothing about the printer that was set up. Seed the local map from the
+  // account copy when this browser has none.
+  window.restorePrinterMap = function () {
+    if (!window.PrintAgent) return null;
+    const map = window.PrintAgent.getMap();
+    const localHasChoice = !!(map.receipt || map.reportPrinter || Object.keys(map.stations || {}).length);
+    if (localHasChoice) return map;
+    const saved = (window.EnhancedSecurity?.getSecureData('shop_settings') || {}).agentPrinters || {};
+    const savedStations = saved.stations && typeof saved.stations === 'object' ? saved.stations : {};
+    if (!saved.receipt && !saved.reportPrinter && !Object.keys(savedStations).length) return map;
+    const merged = Object.assign({}, map);
+    if (saved.receipt) merged.receipt = saved.receipt;
+    if (saved.reportPrinter) merged.reportPrinter = saved.reportPrinter;
+    if (saved.reportMode) merged.reportMode = saved.reportMode;
+    if (typeof saved.drawerOnPrint === 'boolean') merged.drawerOnPrint = saved.drawerOnPrint;
+    merged.stations = Object.assign({}, savedStations);
+    window.PrintAgent.setMap(merged);
+    return merged;
+  };
+
+  // Status line from the saved map alone, without asking the print program.
+  window.statusFromPrintMap = function () {
+    if (!window.PrintAgent || !document.getElementById('printAgentStatus')) return;
+    const map = window.PrintAgent.getMap();
+    if (!map.receipt) {
+      setAgentStatus(agentT('One step left: press "Set up printing".',
+        'فاضل خطوة واحدة: اضغط "ظبط الطباعة".'), false);
+      return;
+    }
+    setAgentStatus(agentT('Silent printing is working on this computer. Receipts go to ' + map.receipt + '.',
+      'الطباعة الصامتة شغالة على الكمبيوتر ده. الإيصالات بتروح على ' + map.receipt + '.'), true);
+  };
+
   window.loadPrintAgent = function () {
     if (!document.getElementById('printAgentStatus')) return;
     if (!window.PrintAgent) {
@@ -911,22 +947,35 @@ document.addEventListener('DOMContentLoaded', () => {
     // tells him to do something that cannot work yet.
     const notRunning = agentT('The print program is not running on this computer: download it from the "Download the print program" link below, install it, then press "Set up printing".',
       'برنامج الطباعة مش شغال على الكمبيوتر ده: نزّله من لينك "تحميل برنامج الطباعة" اللي تحت وثبّته، وبعدين اضغط "ظبط الطباعة".');
+    const showSavedChoices = function (note) {
+      if (window.__printersLoadedOnce) return; // a real list is already on screen
+      window.restorePrinterMap();
+      window.renderPrinterMapping([], note);
+    };
     window.PrintAgent.health().then(function (h) {
-      if (!h || h.status !== 'ok') { setAgentStatus(notRunning, false); return; }
+      if (!h || h.status !== 'ok') {
+        setAgentStatus(notRunning, false);
+        showSavedChoices(agentT('The print program is not running on this computer, so the printer list cannot be read. The saved choices are below.',
+          'برنامج الطباعة مش شغال على الكمبيوتر ده، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
+        return;
+      }
+      window.restorePrinterMap();
       if (!h.paired) {
         setAgentStatus(agentT('One step left: press "Set up printing".',
           'فاضل خطوة واحدة: اضغط "ظبط الطباعة".'), false);
+        showSavedChoices(agentT('This computer is not paired with the print program yet, so the printer list cannot be read. The saved choices are below.',
+          'الكمبيوتر ده لسه مش مربوط ببرنامج الطباعة، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
         return;
       }
-      const map = window.PrintAgent.getMap();
-      if (!map.receipt) {
-        setAgentStatus(agentT('One step left: press "Set up printing".',
-          'فاضل خطوة واحدة: اضغط "ظبط الطباعة".'), false);
-        return;
-      }
-      setAgentStatus(agentT('Silent printing is working on this computer. Receipts go to ' + map.receipt + '.',
-        'الطباعة الصامتة شغالة على الكمبيوتر ده. الإيصالات بتروح على ' + map.receipt + '.'), true);
-    }, function () { setAgentStatus(notRunning, false); });
+      window.statusFromPrintMap();
+      // A refresh used to empty the card: the printer list was only ever built by
+      // the detect button. Load it here so the saved printer is on screen again.
+      if (!window.__printersLoadedOnce) window.detectPrintersForAgent();
+    }, function () {
+      setAgentStatus(notRunning, false);
+      showSavedChoices(agentT('The print program is not running on this computer, so the printer list cannot be read. The saved choices are below.',
+        'برنامج الطباعة مش شغال على الكمبيوتر ده، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
+    });
   };
 
   window.pairPrintAgent = async function () {
@@ -984,27 +1033,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     return html;
   }
-  window.detectPrintersForAgent = async function () {
+  // Builds the printer card from the saved map. It renders even when the list of
+  // Windows printers is empty, so a refresh shows the saved choice instead of
+  // an empty box waiting for someone to press a button.
+  window.renderPrinterMapping = function (printers, note) {
     const box = document.getElementById('printAgentMapping');
     if (!box || !window.PrintAgent) return;
-    box.innerHTML = '<p class="text-xs text-slate-500">Looking for printers on this computer...</p>';
-    let printers = [];
-    try {
-      printers = await window.PrintAgent.printers();
-    } catch (e) {
-      box.innerHTML = '<p class="text-xs text-rose-600">' + (agentAr()
-        ? 'برنامج الطباعة مش شغال على الكمبيوتر ده. دبل كليك على TashgheelPrintAgent.exe في فولدر النسخة وسيبه شغال، وبعدين اضغط "اكتشف الطابعات" تاني.'
-        : 'Could not read the printers: ' + agentEsc(e.message)) + '</p>';
-      return;
-    }
-    window.__agentPrinters = printers;
-    if (!printers.length) {
-      box.innerHTML = '<p class="text-xs text-rose-600">' + agentT('Windows reports no printers on this computer. Install the printer, then detect again.',
-        'ويندوز مش شايف أي طابعة على الكمبيوتر ده. ركّب الطابعة وبعدين اكتشف تاني.') + '</p>';
-      return;
-    }
+    window.__agentPrinters = Array.isArray(printers) ? printers : [];
     const map = window.PrintAgent.getMap();
-    box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">' + agentT('Cashier printer (receipt, pre-bill and invoice)', 'طابعة الكاشير (الإيصال والفاتورة المبدئية والفاتورة)') + '</label>' +
+    box.innerHTML = (note ? '<p class="text-xs text-rose-600">' + agentEsc(note) + '</p>' : '') +
+      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">' + agentT('Cashier printer (receipt, pre-bill and invoice)', 'طابعة الكاشير (الإيصال والفاتورة المبدئية والفاتورة)') + '</label>' +
       '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
       '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> ' + agentT('Open the cash drawer when a receipt prints', 'افتح درج الكاشير مع طباعة الإيصال') + '</label>' +
       '<p class="text-xs text-slate-500">' + agentT('The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.', 'الدرج لازم يكون متوصل في مخرج الدرج في الطابعة (RJ11) والطابعة تقبل أوامر ESC/POS. تيكيت المطبخ مش بيفتح الدرج.') + '</p>' +
@@ -1018,6 +1056,50 @@ document.addEventListener('DOMContentLoaded', () => {
       '<p class="text-xs text-slate-500">' + agentT('Reports print on their own A4 printer, or get saved as a PDF you can find later. Invoices print on the cashier printer above.', 'التقارير بتطبع على طابعة A4 لوحدها، أو بتتحفظ PDF تلاقيه بعدين. الفواتير بتطبع على طابعة الكاشير اللي فوق.') + '</p>' +
       '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">' + agentT('Print test page', 'اطبع صفحة اختبار') + '</button></div>';
     window.loadStations();
+    // A printer picked in a list is a choice already made: save it right away,
+    // so a refresh cannot lose a pick that was never followed by a Save button.
+    const receiptSel = document.getElementById('agentPrinterReceipt');
+    if (receiptSel) receiptSel.addEventListener('change', function () {
+      window.savePrintMap({ receipt: receiptSel.value });
+      if (window.statusFromPrintMap) window.statusFromPrintMap();
+      showToast(agentT('✅ Saved: receipts print on ' + (receiptSel.value || 'no printer') + '.',
+        '✅ اتحفظ: الإيصالات بتطبع على ' + (receiptSel.value || 'بدون طابعة') + '.'));
+    });
+    const reportSel = document.getElementById('agentPrinterReport');
+    if (reportSel) reportSel.addEventListener('change', function () {
+      window.savePrintMap({ reportPrinter: reportSel.value });
+      showToast(agentT('✅ Saved: reports print on ' + (reportSel.value || 'no printer') + '.',
+        '✅ اتحفظ: التقارير بتطبع على ' + (reportSel.value || 'بدون طابعة') + '.'));
+    });
+    const reportModeSel = document.getElementById('agentReportMode');
+    if (reportModeSel) reportModeSel.addEventListener('change', function () {
+      window.savePrintMap({ reportMode: reportModeSel.value });
+    });
+    const drawerEl = document.getElementById('agentDrawerOnPrint');
+    if (drawerEl) drawerEl.addEventListener('change', function () {
+      window.savePrintMap({ drawerOnPrint: !!drawerEl.checked });
+    });
+  };
+
+  window.detectPrintersForAgent = async function () {
+    const box = document.getElementById('printAgentMapping');
+    if (!box || !window.PrintAgent) return;
+    window.__printersLoadedOnce = true;
+    box.innerHTML = '<p class="text-xs text-slate-500">Looking for printers on this computer...</p>';
+    let printers = [];
+    try {
+      printers = await window.PrintAgent.printers();
+    } catch (e) {
+      window.renderPrinterMapping([], agentT('The print program is not running on this computer, so the printer list cannot be read. The saved choices are below.',
+        'برنامج الطباعة مش شغال على الكمبيوتر ده، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
+      return;
+    }
+    if (!printers.length) {
+      window.renderPrinterMapping([], agentT('Windows reports no printers on this computer. Install the printer, then detect again.',
+        'ويندوز مش شايف أي طابعة على الكمبيوتر ده. ركّب الطابعة وبعدين اكتشف تاني.'));
+      return;
+    }
+    window.renderPrinterMapping(printers, '');
     showToast(agentT('Found ' + printers.length + ' printer(s) on this computer.', 'لقيت ' + printers.length + ' طابعة على الكمبيوتر ده.'));
   };
   window.addStationRow = function (name, printer) {
@@ -1030,6 +1112,19 @@ document.addEventListener('DOMContentLoaded', () => {
       '<select class="station-printer w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(printer || '') + '</select>' +
       '<button type="button" class="station-remove p-2 text-rose-500 hover:bg-rose-50 rounded-lg"><span class="material-symbols-outlined text-sm">delete</span></button>';
     row.querySelector('.station-remove').addEventListener('click', function () { row.remove(); });
+    // Same reason as the cashier printer: a station's printer is saved as soon as
+    // it is chosen, not only when the Save stations button is pressed.
+    const persistStations = function () {
+      const stations = {};
+      document.querySelectorAll('.station-row').forEach(function (r) {
+        const n = r.querySelector('.station-name');
+        const p = r.querySelector('.station-printer');
+        if (n && p && n.value.trim() && p.value) stations[n.value.trim()] = p.value;
+      });
+      window.savePrintMap({ stations: stations });
+    };
+    row.querySelector('.station-printer').addEventListener('change', persistStations);
+    row.querySelector('.station-name').addEventListener('change', persistStations);
     list.appendChild(row);
   };
 
@@ -1325,7 +1420,15 @@ document.addEventListener('DOMContentLoaded', () => {
   loadPrinterMappings();
   loadPrintSettings();
   if (window.renderPrintingCard) window.renderPrintingCard();
-  loadPrintAgent();
+  window.restorePrinterMap();
   loadStations();
+  loadPrintAgent();
+  // Shop settings land a moment after first paint; the account copy of the
+  // printer choices can only be read once they do.
+  window.addEventListener('SystemDataReady', function () {
+    window.restorePrinterMap();
+    if (typeof window.loadStations === 'function') window.loadStations();
+    if (typeof window.loadPrintAgent === 'function') window.loadPrintAgent();
+  });
 
 });
