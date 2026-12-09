@@ -1577,16 +1577,16 @@ function enforcePagePermissions() {
     // 🚀 FIX: if allowedPages is empty (not SENT from backend), derive from Role
     if (!sessionUser.allowedPages || sessionUser.allowedPages.length === 0) {
         const ROLE_DEFAULTS = {
-            'manager': ['pos.html', 'dashboard.html', 'products.html', 'inventory.html', 'vendors.html', 'reports.html', 'expenses.html', 'customers.html', 'visits.html', 'salesmen.html', 'register.html', 'backup.html'],
-            'inventory_manager': ['products.html', 'inventory.html', 'vendors.html', 'expenses.html', 'dashboard.html'],
-            'cashier': ['pos.html', 'customers.html', 'dashboard.html'],
-            'technician': ['visits.html', 'upcoming-visits.html', 'customers.html', 'dashboard.html'],
-            'salesman': ['pos.html', 'customers.html', 'dashboard.html']
+            'manager': ['pos.html', 'products.html', 'inventory.html', 'vendors.html', 'reports.html', 'expenses.html', 'customers.html', 'visits.html', 'salesmen.html', 'backup.html'],
+            'inventory_manager': ['products.html', 'inventory.html', 'vendors.html', 'expenses.html'],
+            'cashier': ['pos.html', 'customers.html'],
+            'technician': ['visits.html', 'upcoming-visits.html', 'customers.html'],
+            'salesman': ['pos.html', 'customers.html']
         };
         const roleKey = (sessionUser.role || '').toLowerCase();
         sessionUser.allowedPages = ROLE_DEFAULTS[roleKey] || [];
         // If still empty and role exists, maybe give basic access?
-        if (sessionUser.allowedPages.length === 0 && roleKey) {
+        if (sessionUser.allowedPages.length === 0) {
             // Fallback: if role is unknown but not admin, they might be stuck. 
             // Assume they can access POS at least.
             sessionUser.allowedPages = ['pos.html'];
@@ -1600,6 +1600,13 @@ function enforcePagePermissions() {
 
     // Secured Pages List
     const securedPages = [
+        // POS family: one permission covers the till and the screens it opens.
+        'pos.html',
+        'dine-in.html',
+        'delivery.html',
+        'tables.html',
+        'kitchen.html',
+        'inventory.html',
         'visits.html',
         'vendors.html',
         'vendor-report.html',
@@ -1612,14 +1619,22 @@ function enforcePagePermissions() {
         'expenses.html',
         'admin.html',
         'backup.html',
-        'upcoming-visits.html'
+        'upcoming-visits.html',
+        'test-settings.html'
     ];
 
     // If current page is secured, STRICTLY check if it's in the allowed list
     // The two vendor report pages follow the access of the vendors page.
-    const permPath = (path === 'vendor-report.html' || path === 'vendor-summary-report.html') ? 'vendors.html' : path;
+    let permPath = path;
+    if (path === 'vendor-report.html' || path === 'vendor-summary-report.html') permPath = 'vendors.html';
+    // The POS screens ride on the POS permission: a cashier allowed the till is allowed
+    // the table and delivery screens it opens, and nothing else.
+    else if (['dine-in.html', 'delivery.html', 'tables.html'].includes(path)) permPath = 'pos.html';
+    else if (path === 'test-settings.html') permPath = 'admin.html';
     if (securedPages.includes(path)) {
-        if (!allowed.includes(permPath)) {
+        // A page listed by its own name counts too, so a permission list written before
+        // the POS family shared one permission keeps working.
+        if (!allowed.includes(permPath) && !allowed.includes(path)) {
             console.warn('⛔ Access Denied');
             alert('Access Denied: You do not have permission for this page. \nContact Admin.');
 

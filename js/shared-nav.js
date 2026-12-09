@@ -52,6 +52,59 @@ const navigationTranslations = {
     }
 };
 
+/* Which pages this user may open, from the same eight permissions the user form saves.
+ * Returns null when the user may see everything (an admin), otherwise a Set of the
+ * page files. Pages that belong to the POS family ride on the POS permission, so a
+ * cashier with two permissions gets two entries and nothing else. */
+const NAV_PERMISSION_OF = {
+    'pos.html': 'pos.html',
+    'dine-in.html': 'pos.html',
+    'delivery.html': 'pos.html',
+    'tables.html': 'pos.html',
+    'products.html': 'products.html',
+    'inventory.html': 'inventory.html',
+    'kitchen.html': 'kitchen.html',
+    'customers.html': 'customers.html',
+    'receipts.html': 'receipts.html',
+    'reports.html': 'reports.html',
+    'admin.html': 'admin.html',
+    'vendors.html': 'vendors.html',
+    'vendor-summary-report.html': 'vendors.html',
+    'vendor-report.html': 'vendors.html',
+    'expenses.html': 'expenses.html',
+    'salesmen.html': 'salesmen.html',
+    'visits.html': 'visits.html',
+    'upcoming-visits.html': 'visits.html',
+    'backup.html': 'backup.html'
+};
+const NAV_ROLE_DEFAULTS = {
+    manager: ['pos.html', 'products.html', 'inventory.html', 'vendors.html', 'reports.html', 'expenses.html', 'customers.html', 'salesmen.html', 'backup.html'],
+    inventory_manager: ['products.html', 'inventory.html', 'vendors.html', 'expenses.html'],
+    cashier: ['pos.html', 'customers.html'],
+    technician: ['customers.html'],
+    salesman: ['pos.html', 'customers.html']
+};
+window.navAllowedPages = function () {
+    let user = null;
+    try {
+        if (typeof window.getCurrentUser === 'function') user = window.getCurrentUser();
+        if (!user) user = JSON.parse(localStorage.getItem('currentUser') || localStorage.getItem('session_user') || 'null');
+    } catch (e) { user = null; }
+    const role = String((user && user.role) || localStorage.getItem('role') || '').toLowerCase();
+    if (role === 'admin' || role === 'owner') return null;
+    let pages = Array.isArray(user && user.allowedPages) ? user.allowedPages.slice() : [];
+    if (!pages.length) pages = NAV_ROLE_DEFAULTS[role] || [];
+    if (!pages.length) pages = ['pos.html'];
+    return new Set(pages.map(p => String(p).toLowerCase()));
+};
+
+function navMayOpen(item, allowed) {
+    if (allowed === null) return true;
+    const perm = NAV_PERMISSION_OF[String(item.href || '').toLowerCase()];
+    if (!perm) return true; // a page no permission covers stays as it is
+    return allowed.has(perm);
+}
+
 function renderNavigation(activePage) {
     const lang = localStorage.getItem('pos_language') || 'en';
     const t = navigationTranslations[lang];
@@ -78,6 +131,7 @@ function renderNavigation(activePage) {
 
     let navRole = '';
     try { navRole = String(((typeof window.getCurrentUser === 'function' && window.getCurrentUser()) || {}).role || localStorage.getItem('role') || '').toLowerCase(); } catch (e) { /* ignore */ }
+    const allowedPages = window.navAllowedPages();
 
     // Check feature flags from shop settings
     let kitchenEnabled = true;
@@ -94,6 +148,8 @@ function renderNavigation(activePage) {
     navItems.forEach(item => {
         // Respect feature flags
         if (item.roles && !item.roles.includes(navRole)) return;
+        // The menu must not offer what the page will refuse.
+        if (!navMayOpen(item, allowedPages)) return;
         if (item.page === 'kitchen' && !kitchenEnabled) return;
         if ((item.page === 'dinein' || item.page === 'tables') && !dineInEnabled) return;
 
