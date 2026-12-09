@@ -26,12 +26,38 @@ async function recoverLastKitchenDraft(){if(window.draftRecovering)return;window
  if(recoveryKey!==draftIntentKey()||recoveryBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الاسترجاع. ارجع لفرع الطلب.');
  if(d.status==='closed'){posAlert('This order is already closed. Invoice reference: '+d.saleId+'. Do not record a second sale for it.', 'الطلب ده اتقفل بالفعل. رقم الفاتورة: '+d.saleId+'. متسجلش بيع تاني عليه.');if(await posConfirm('The order is already closed. Start a new cart?', 'الطلب اتقفل خلاص. تحب تبدأ سلة جديدة؟', {titleAr:'سلة جديدة', titleEn:'New cart', okAr:'ابدأ', okEn:'Start'})){clearDraftReference(d.id);const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(pending?.payload?.id===d.id)localStorage.removeItem(draftIntentKey());currentKitchenDraft=null;cart=[];updateCartDisplay();draftStatusPanel();}return;}
  if(localStorage.getItem(activeDraftKey())&&localStorage.getItem(activeDraftKey())!==id)throw Error('تغير الطلب النشط أثناء الاسترجاع، حدّث القائمة.');localStorage.setItem(activeDraftKey(),d.id);localStorage.removeItem(draftIntentKey());restoreDraft(d);
- }catch(e){posAlert('تعذر استرجاع الطلب، البيع العادي متوقف حتى التحقق: '+e.message);}finally{window.draftRecovering=false;}}
+ }catch(e){
+  const gone=/not found|404|غير موجود/i.test(String(e&&e.message||''));
+  if(gone){
+   // The kitchen order this till remembered is gone (deleted or closed on another
+   // device). Clear the reference so the cashier can carry on instead of being
+   // stuck on a message about a kitchen order that no longer exists.
+   try{const p=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(p&&p.payload&&p.payload.id)clearDraftReference(p.payload.id);}catch(_){}
+   try{localStorage.removeItem(draftIntentKey());localStorage.removeItem(activeDraftKey());}catch(_){}
+   currentKitchenDraft=null;draftStatusPanel();
+   posAlert('طلب المطبخ القديم مش موجود خلاص (اتقفل أو اتحذف من جهاز تاني)، فاتمسح مرجعه. تقدر تقفل البيع عادي.', 'The kitchen order this till remembered no longer exists, so its reference was cleared. You can close the sale normally.');
+  } else posAlert('تعذر استرجاع الطلب، البيع العادي متوقف حتى التحقق: '+e.message);
+ }finally{window.draftRecovering=false;}}
 async function draftPaymentGate(){
  if(window.draftRecovering||window.kitchenDraftSending){posAlert('انتظر تأكيد حفظ أو استرجاع طلب المطبخ أولًا.');return true;}
  const other=foreignDraftReference();if(other){posAlert('يوجد طلب مطبخ غير محسوم في فرع آخر: '+other+'، ارجع لفرعه واسترجعه أو اتركه مفتوحًا صراحة قبل بدء بيع آخر.');return true;}
  if(currentKitchenDraft){if(currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}return false;}
- if(localStorage.getItem(draftIntentKey())||localStorage.getItem(activeDraftKey())){await recoverLastKitchenDraft();posAlert('راجع حالة طلب المطبخ المسترجع قبل محاولة الإغلاق. لم يُسجّل بيع عادي.');return true;}return false;
+ if(localStorage.getItem(draftIntentKey())||localStorage.getItem(activeDraftKey())){
+  // A stored reference means this order was opened in the kitchen earlier in this
+  // session or before a reload. Recover it, and if it came back open with the same
+  // contents, closing it is exactly what the cashier asked for: do not stop them.
+  await recoverLastKitchenDraft();
+  if(currentKitchenDraft&&currentKitchenDraft.status==='open'){
+   if(currentKitchenDraft.branchId&&currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}
+   if(JSON.stringify(currentDraftIntent())===currentKitchenDraft.intentFingerprint)return false;
+   const pending=pendingKitchenLines();
+   posAlert(pending.length?'في أصناف جديدة في السلة لسه ما اتبعتتش للمطبخ. اضغط "إرسال للمطبخ" الأول، وبعد كده اقفل الفاتورة.':'محتوى الطلب تغير بعد الإرسال. راجع الطلب المسترجع قبل إغلاقه.');return true;
+  }
+  // Nothing came back: the reference was stale, so the cashier is free to close a
+  // normal sale instead of being locked out.
+  return false;
+ }
+ return false;
 }
 function draftUserPrefix(){const u=typeof getCurrentUser==='function'?getCurrentUser():{};return 'kitchen_draft_intent_v2:'+localStorage.getItem('tenant_id')+':'+(u.id||u._id||u.username||'unknown')+':';}
 function draftIntentKey(){return draftUserPrefix()+localStorage.getItem('activeBranchId');}
