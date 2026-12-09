@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v15-report-print';
+const CACHE_NAME = 'tashgheel-cache-v16-tax-table';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
