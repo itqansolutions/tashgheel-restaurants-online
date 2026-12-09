@@ -1,0 +1,220 @@
+﻿# Packaging test for the Tashgheel print agent.
+# Runs on a Windows machine: install, verify, reboot-equivalent, install again,
+# uninstall, and check that nothing is left behind.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File package-test.ps1 -PackageDir <dir> -Version <ver>
+
+param(
+  [Parameter(Mandatory = $true)][string]$PackageDir,
+  [Parameter(Mandatory = $true)][string]$Version,
+  [string]$Origin = 'https://fb.itqansolutions.org'
+)
+
+$ErrorActionPreference = 'Stop'
+
+$package = (Resolve-Path -LiteralPath $PackageDir).Path
+$homeDir = Join-Path $env:LOCALAPPDATA 'TashgheelPrint'
+$installDir = Join-Path $homeDir 'app'
+$startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Tashgheel Print Agent.lnk'
+$startMenuLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tashgheel Print Agent.lnk'
+$port = 17777
+$script:Failures = 0
+$script:Results = New-Object System.Collections.ArrayList
+
+function Check {
+  param([string]$Name, [bool]$Ok, [string]$Extra = '')
+  $tag = 'FAIL'
+  if ($Ok) { $tag = 'PASS' }
+  if (-not $Ok) { $script:Failures = $script:Failures + 1 }
+  [void]$script:Results.Add(('{0}  {1}  {2}' -f $tag, $Name, $Extra))
+  Write-Host ('{0}  {1}  {2}' -f $tag, $Name, $Extra)
+}
+
+function Get-Health {
+  try {
+    $r = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/health' -f $port) -Headers @{ Origin = $Origin } -UseBasicParsing -TimeoutSec 3
+    return ($r.Content | ConvertFrom-Json)
+  } catch { return $null }
+}
+
+function Wait-Health {
+  param([int]$Seconds)
+  for ($i = 0; $i -lt ($Seconds * 2); $i++) {
+    $h = Get-Health
+    if ($h -and $h.status -eq 'ok') { return $h }
+    Start-Sleep -Milliseconds 500
+  }
+  return $null
+}
+
+function Get-AgentProcess {
+  return @(Get-Process -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue)
+}
+
+function Get-TrayProcess {
+  return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and ($_.CommandLine -like '*TashgheelPrintTray.ps1*') })
+}
+
+function Stop-Everything {
+  Get-Process -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  foreach ($p in @(Get-TrayProcess)) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch { } }
+  Start-Sleep -Milliseconds 1500
+}
+
+function Invoke-Bat {
+  param([string]$Bat, [string]$Arguments)
+  $dir = Split-Path -Parent $Bat
+  $leaf = Split-Path -Leaf $Bat
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c {0} {1}' -f $leaf, $Arguments) -WorkingDirectory $dir -Wait -PassThru -NoNewWindow
+  return $p.ExitCode
+}
+
+Add-Type -Namespace Tsg -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+'@
+
+function Test-VisibleWindow {
+  param([int]$ProcessId)
+  $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+  if (-not $p) { return $false }
+  $h = $p.MainWindowHandle
+  if ($h -eq [IntPtr]::Zero) { return $false }
+  return [Tsg.Win]::IsWindowVisible($h)
+}
+
+Write-Host ''
+Write-Host '=== Tashgheel print agent packaging test ==='
+Write-Host ('package: ' + $package)
+Write-Host ('version: ' + $Version)
+Write-Host ''
+
+# --- 0. clean slate -------------------------------------------------------
+Stop-Everything
+if (Test-Path -LiteralPath $homeDir) { Remove-Item -LiteralPath $homeDir -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($p in @($startupLnk, $startMenuLnk)) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }
+Check 'clean slate: nothing installed' (-not (Test-Path -LiteralPath $homeDir))
+
+# --- 1. the package needs no Node ----------------------------------------
+$scripts = Get-ChildItem -LiteralPath $package -File | Where-Object { $_.Extension -in @('.bat', '.ps1', '.vbs') }
+$nodeRefs = @($scripts | Select-String -Pattern '(?i)\b(node\.exe|npm\.cmd|npm install)\b' -ErrorAction SilentlyContinue)
+Check 'package scripts never call node or npm' ($nodeRefs.Count -eq 0) ('refs: ' + $nodeRefs.Count)
+
+# --- 2. install ----------------------------------------------------------
+$rc = Invoke-Bat -Bat (Join-Path $package 'INSTALL.bat') -Arguments '-Silent'
+Check 'INSTALL.bat exits 0' ($rc -eq 0) ('exit ' + $rc)
+
+Check 'the agent exe is installed' (Test-Path -LiteralPath (Join-Path $installDir 'TashgheelPrintAgent.exe'))
+Check 'SumatraPDF is installed next to it' (Test-Path -LiteralPath (Join-Path $installDir 'SumatraPDF.exe'))
+Check 'the tray script is installed' (Test-Path -LiteralPath (Join-Path $installDir 'TashgheelPrintTray.ps1'))
+
+# --- 3. starts with Windows ---------------------------------------------
+Check 'a Startup shortcut exists' (Test-Path -LiteralPath $startupLnk) $startupLnk
+Check 'a Start menu shortcut exists' (Test-Path -LiteralPath $startMenuLnk) $startMenuLnk
+
+$lnkTarget = ''
+$lnkArgs = ''
+if (Test-Path -LiteralPath $startupLnk) {
+  $shell = New-Object -ComObject WScript.Shell
+  $sc = $shell.CreateShortcut($startupLnk)
+  $lnkTarget = $sc.TargetPath
+  $lnkArgs = $sc.Arguments
+}
+Check 'the Startup shortcut runs wscript on launch-tray.vbs' (($lnkTarget -like '*wscript.exe') -and ($lnkArgs -like '*launch-tray.vbs*')) ($lnkTarget + ' ' + $lnkArgs)
+
+# --- 4. running now, no window ------------------------------------------
+$h = Wait-Health -Seconds 30
+Check 'the agent answers /health after install' ([bool]$h) ''
+if ($h) { Check 'the installed build is the one built now' ($h.version -eq $Version) ('reported ' + $h.version) }
+
+$agentProcs = Get-AgentProcess
+$trayProcs = Get-TrayProcess
+Check 'exactly one agent process runs' ($agentProcs.Count -eq 1) ('count ' + $agentProcs.Count)
+Check 'the tray is running' ($trayProcs.Count -eq 1) ('count ' + $trayProcs.Count)
+
+$visible = @()
+foreach ($p in $agentProcs) { if (Test-VisibleWindow -ProcessId $p.Id) { $visible += ('agent ' + $p.Id) } }
+foreach ($p in $trayProcs) { if (Test-VisibleWindow -ProcessId $p.ProcessId) { $visible += ('tray ' + $p.ProcessId) } }
+Check 'no console or window is visible' ($visible.Count -eq 0) ($visible -join ', ')
+
+$trayLog = Join-Path $homeDir 'tray.log'
+$trayLogText = ''
+if (Test-Path -LiteralPath $trayLog) { $trayLogText = Get-Content -LiteralPath $trayLog -Raw }
+Check 'the tray icon was created' ($trayLogText -like '*tray icon is visible*') ''
+Check 'the tray started the agent' ($trayLogText -like '*agent is up*') ''
+
+# --- 5. pairing still works ---------------------------------------------
+$code = $null
+try {
+  $pc = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/pair-code' -f $port) -Headers @{ Origin = $Origin } -UseBasicParsing -TimeoutSec 5
+  $code = ($pc.Content | ConvertFrom-Json).code
+} catch { $code = $null }
+Check 'the agent hands out its own pairing code' ([bool]$code) ('code length ' + ([string]$code).Length)
+
+$token = $null
+if ($code) {
+  try {
+    $body = @{ code = $code; label = 'packaging-test' } | ConvertTo-Json
+    $pr = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/pair' -f $port) -Headers @{ Origin = $Origin } -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 10
+    $token = ($pr.Content | ConvertFrom-Json).token
+  } catch { $token = $null }
+}
+Check 'pairing returns a token' ([bool]$token) ''
+
+$printerCount = -1
+if ($token) {
+  try {
+    $pl = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/printers' -f $port) -Headers @{ Origin = $Origin; Authorization = ('Bearer ' + $token) } -UseBasicParsing -TimeoutSec 30
+    $printerCount = @((($pl.Content | ConvertFrom-Json).printers)).Count
+  } catch { $printerCount = -1 }
+}
+Check 'the paired token lists printers' ($printerCount -ge 0) ('printers ' + $printerCount)
+
+# --- 6. reboot equivalent -----------------------------------------------
+Stop-Everything
+$down = Get-Health
+Check 'the agent is gone once its processes stop' (-not $down) ''
+
+Start-Process -FilePath $startupLnk
+$h2 = Wait-Health -Seconds 40
+Check 'the Startup shortcut alone brings it back' ([bool]$h2) ''
+if ($h2) { Check 'it comes back paired, with no code retyped' ($h2.paired -eq $true) ('paired ' + $h2.paired) }
+$trayProcs2 = Get-TrayProcess
+Check 'the tray comes back with it' ($trayProcs2.Count -eq 1) ('count ' + $trayProcs2.Count)
+
+# --- 7. install twice ---------------------------------------------------
+$rc2 = Invoke-Bat -Bat (Join-Path $package 'INSTALL.bat') -Arguments '-Silent'
+Check 'a second INSTALL.bat exits 0' ($rc2 -eq 0) ('exit ' + $rc2)
+Start-Sleep -Seconds 3
+$agentProcs3 = Get-AgentProcess
+Check 'a second install still leaves one agent' ($agentProcs3.Count -eq 1) ('count ' + $agentProcs3.Count)
+$h3 = Wait-Health -Seconds 20
+Check 'the agent still answers after a second install' ([bool]$h3) ''
+if ($h3) { Check 'a second install keeps the pairing' ($h3.paired -eq $true) ('paired ' + $h3.paired) }
+
+$script:TrayLogCopy = @()
+if (Test-Path -LiteralPath $trayLog) { $script:TrayLogCopy = @(Get-Content -LiteralPath $trayLog | Select-Object -Last 40) }
+
+# --- 8. uninstall -------------------------------------------------------
+$rc3 = Invoke-Bat -Bat (Join-Path $package 'UNINSTALL.bat') -Arguments '-Silent'
+Check 'UNINSTALL.bat exits 0' ($rc3 -eq 0) ('exit ' + $rc3)
+Start-Sleep -Seconds 1
+Check 'no agent process is left' ((Get-AgentProcess).Count -eq 0) ('count ' + (Get-AgentProcess).Count)
+Check 'no tray process is left' ((Get-TrayProcess).Count -eq 0) ('count ' + (Get-TrayProcess).Count)
+Check 'the Startup shortcut is gone' (-not (Test-Path -LiteralPath $startupLnk))
+Check 'the Start menu shortcut is gone' (-not (Test-Path -LiteralPath $startMenuLnk))
+Check 'every installed file is gone' (-not (Test-Path -LiteralPath $homeDir)) $homeDir
+
+# --- 9. report ----------------------------------------------------------
+Write-Host ''
+Write-Host '--- agent.log (last 30 lines) ---'
+$agentLog = Join-Path $homeDir 'agent.log'
+if (Test-Path -LiteralPath $agentLog) { Get-Content -LiteralPath $agentLog | Select-Object -Last 30 | ForEach-Object { Write-Host $_ } } else { Write-Host '(removed with the uninstall, as expected)' }
+
+Write-Host ''
+Write-Host '--- tray.log (last 40 lines, copied before the uninstall) ---'
+if ($script:TrayLogCopy) { $script:TrayLogCopy | ForEach-Object { Write-Host $_ } } else { Write-Host '(none)' }
+
+Write-Host ''
+Write-Host ('=== {0} checks, {1} failed ===' -f $script:Results.Count, $script:Failures)
+if ($script:Failures -gt 0) { exit 1 }
+exit 0

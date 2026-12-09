@@ -1,0 +1,91 @@
+﻿param([switch]$Silent)
+
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $here 'TashgheelPrintCommon.ps1')
+
+$installDir = Get-TashgheelInstallDir
+$port = Get-TashgheelPort
+$ok = $false
+$detail = ''
+
+Write-Host ''
+Write-Host 'Tashgheel Print Agent - install'
+Write-Host 'برنامج الطباعة - التثبيت'
+Write-Host '--------------------------------------------------'
+
+try {
+  Write-Host '[1/5] بقفل أي نسخة شغالة دلوقتي...'
+  Stop-TashgheelAll
+
+  Write-Host '[2/5] بنسخ ملفات البرنامج...'
+  New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+  $files = @(
+    'TashgheelPrintAgent.exe',
+    'SumatraPDF.exe',
+    'TashgheelPrintTray.ps1',
+    'TashgheelPrintCommon.ps1',
+    'launch-tray.vbs',
+    'launch-agent.vbs',
+    'tray.ico',
+    'README-FIRST.txt',
+    'INSTALL.bat',
+    'UNINSTALL.bat',
+    'START-PRINT-AGENT.bat',
+    'install.ps1',
+    'uninstall.ps1'
+  )
+  foreach ($name in $files) {
+    $src = Join-Path $here $name
+    $dst = Join-Path $installDir $name
+    if (-not (Test-Path -LiteralPath $src)) { continue }
+    if ($src -eq $dst) { continue }
+    Copy-Item -LiteralPath $src -Destination $dst -Force
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $installDir 'TashgheelPrintAgent.exe'))) {
+    throw 'TashgheelPrintAgent.exe is missing from the package'
+  }
+
+  Write-Host '[3/5] بظبط التشغيل التلقائي مع ويندوز...'
+  Enable-TashgheelStartup -InstallDir $installDir
+  if (-not (Test-TashgheelStartupEnabled)) { throw 'the start-with-Windows shortcut was not created' }
+
+  Write-Host '[4/5] بشغّل البرنامج...'
+  $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
+  Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f (Join-Path $installDir 'launch-tray.vbs')) -WindowStyle Hidden | Out-Null
+  $h = Wait-TashgheelAgent -Port $port -Seconds 40
+  if (-not $h) { throw ('the print agent did not answer on 127.0.0.1:' + $port) }
+
+  Write-Host '[5/5] تمام.'
+  $ok = $true
+  $detail = ('الإصدار ' + $h.version)
+} catch {
+  $detail = $_.Exception.Message
+  Write-Host ('FAILED: ' + $detail) -ForegroundColor Red
+}
+
+if ($ok) {
+  $pairLine = 'افتح البرنامج على Admin > Printing واضغط "اربط هذا الكمبيوتر".'
+  $h2 = Get-TashgheelAgentHealth -Port $port
+  if ($h2 -and $h2.paired) { $pairLine = 'الكمبيوتر ده مربوط بالبرنامج بالفعل، مش محتاج تعمل حاجة.' }
+  Write-Host ''
+  Write-Host ('تم التثبيت. البرنامج شغال دلوقتي (' + $detail + ')، وهيفتح لوحده مع ويندوز.') -ForegroundColor Green
+  Write-Host $pairLine
+  Write-Host ('السجلات في: ' + $script:TashgheelHomeDir)
+  if (-not $Silent) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $body = "تم تثبيت برنامج الطباعة.`r`n`r`nالبرنامج شغال دلوقتي وهيفتح لوحده مع ويندوز، وهتلاقي أيقونته جنب الساعة.`r`n`r`n" + $pairLine
+    [void][System.Windows.Forms.MessageBox]::Show($body, 'Tashgheel - برنامج الطباعة', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information)
+  }
+  exit 0
+}
+
+Write-Host ''
+Write-Host ('التثبيت مكملش: ' + $detail) -ForegroundColor Red
+Write-Host ('السجلات في: ' + $script:TashgheelHomeDir)
+if (-not $Silent) {
+  Add-Type -AssemblyName System.Windows.Forms
+  $body = "التثبيت مكملش.`r`n`r`n" + $detail + "`r`n`r`nابعت الصورة دي للدعم."
+  [void][System.Windows.Forms.MessageBox]::Show($body, 'Tashgheel - مشكلة في التثبيت', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)
+}
+exit 1

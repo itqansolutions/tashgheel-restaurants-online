@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const net = require('net');
 
-const VERSION = '0.3.5';
+const VERSION = '0.4.0';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
