@@ -131,12 +131,14 @@
         var labels = LABELS[options.lang === 'ar' || options.lang === 'en' ? options.lang : lang()];
         // 58mm: wide enough for "الكمية" on one line and for the numbers not to wrap,
         // leaving the name column room for a whole word (a longer single word still breaks).
-        var widths = narrow ? ['34%', '17%', '24%', '25%'] : ['34%', '12%', '18%', '18%', '18%'];
+        /* 58mm: the Arabic header "الكمية" needs a wider qty column than the
+           English "Qty" did, or it breaks in the middle of the word. */
+        var widths = narrow ? ['32%', '21%', '24%', '23%'] : ['34%', '12%', '18%', '18%', '18%'];
         var columns = ['name', 'qty', 'price', 'total'];
         if (!narrow) columns.push('discount');
 
         var head = columns.map(function (key, i) {
-            return '<th style="width:' + widths[i] + ';">' + esc(labels[key]) + '</th>';
+            return '<th style="width:' + widths[i] + ';' + (narrow ? 'padding:2px 1px;font-size:9px;letter-spacing:0;word-break:normal;overflow-wrap:anywhere;' : '') + '">' + esc(labels[key]) + '</th>';
         }).join('');
 
         var body = (rows || []).map(function (row) {

@@ -3114,11 +3114,11 @@ window.printStoredReceipt = function (receiptId, printOpts) {
       const pct = Number(tax.percentage);
       const rate = window.ReceiptRate ? window.ReceiptRate(pct, lang) : (pct > 0 ? ` (${pct}%)` : '');
       const label = (tax.name || R('tax_label', { ar: 'الضريبة', en: 'Tax' })) + rate;
-      return `<p>${label}: ${Number(tax.amount || 0).toFixed(2)}</p>`;
+      return `<p><span>${label}:</span> <span>${Number(tax.amount || 0).toFixed(2)}</span></p>`;
     }).join('');
   } else if (receipt.tax > 0) {
     // Fallback if appliedTaxes detail is missing but tax total exists
-    taxesHtml = `<p>${R('tax_label', { ar: 'الضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
+    taxesHtml = `<p><span>${R('tax_label', { ar: 'الضريبة', en: 'Tax' })}:</span> <span>${receipt.tax.toFixed(2)}</span></p>`;
   }
 
   // Delivery Fee HTML
@@ -3128,14 +3128,15 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     deliveryHtml = `<p style="display:flex; justify-content:space-between;"><span>${R('delivery_fee', { ar: 'التوصيل', en: 'Delivery' })}:</span> <span>${delFeeNum.toFixed(2)}</span></p>`;
   }
 
-  const dateFormatted = new Date(receipt.date).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  /* Built by hand: the locale form put an Arabic comma between the date and the
+     time, and bidi then shuffled the parts on the paper. dd/mm/yyyy hh:mm reads
+     the same way in both languages. */
+  const dateFormatted = (function () {
+    const d = new Date(receipt.date);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() +
+      ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  })();
 
   const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
   /* The summary mirrors the stored sale, so a discount line can never print
@@ -3170,7 +3171,11 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   }
 
   .receipt-container {
-    width: 72mm;
+    /* the paper's own content width: a fixed 72mm on 58mm paper pushed the
+       start of every RTL line past the page edge and cut it off */
+    width: ${ps.contentWidthMm}mm;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     margin: 0;
     padding: 5px 0;
     background: #fff;
@@ -3196,6 +3201,7 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   p {
     margin: 2px 8px;
     font-weight: bold;
+    overflow-wrap: anywhere;
   }
 
   table {
@@ -3221,6 +3227,11 @@ window.printStoredReceipt = function (receiptId, printOpts) {
   th:nth-child(4), td:nth-child(4) { width: 18%; } /* Total */
   th:nth-child(5), td:nth-child(5) { width: 17%; } /* Discount */
 
+  /* a long Arabic label wraps onto its own line rather than overflowing */
+  .summary p, .summary div p { display: flex; flex-wrap: wrap; gap: 2px 6px; justify-content: space-between; align-items: baseline; }
+  .summary p > span:first-child { min-width: 0; word-break: break-word; }
+  .summary p > span:last-child { white-space: nowrap; }
+
   .summary {
     margin: 10px 8px 0;
     font-size: 12px;
@@ -3228,6 +3239,8 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     border-top: 1px solid #000;
     padding-top: 5px;
   }
+
+  .pv { border: 1px solid #000; padding: 0 4px; font-size: 0.8em; font-weight: bold; white-space: nowrap; }
 
   .footer {
     text-align: center;
@@ -3255,12 +3268,12 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     <h2 class="center">${shopName}</h2>
     <p class="center">${shopAddress}</p>
     <hr/>
-    <p>${orderNoLabel}: <span dir="ltr">#${receipt.receiptNo || receipt.id}</span></p>
-    ${receipt.cashier ? `<p>${t('cashier') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
+    <p><bdi>${orderNoLabel}:</bdi> <span dir="ltr">#${receipt.receiptNo || receipt.id}</span>${receipt.isPreview ? ` <span class="pv">${lang === 'ar' ? 'معاينة' : 'PREVIEW'}</span>` : ''}</p>
+    ${receipt.cashier ? `<p><bdi>${t('cashier') || 'Cashier'}:</bdi> <bdi>${receipt.cashier}</bdi></p>` : ''}
     ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
     
-    <p>${t('date') || 'Date'}: ${dateFormatted}</p>
-    <p>${t('method') || 'Method'}: ${receipt.method === 'split' ? `${t('split') || 'Split'} (${t('cash') || 'Cash'}: ${(parseFloat(receipt.splitCash) || 0).toFixed(2)}, ${t('card') || 'Card'}: ${(parseFloat(receipt.splitCard) || 0).toFixed(2)})` : (paymentMap[receipt.method] || receipt.method || '-')}</p>
+    <p><bdi>${t('date') || 'Date'}:</bdi> <bdi dir="ltr">${dateFormatted}</bdi></p>
+    <p><bdi>${t('method') || 'Method'}:</bdi> ${receipt.method === 'split' ? `${t('split') || 'Split'} (${t('cash') || 'Cash'}: ${(parseFloat(receipt.splitCash) || 0).toFixed(2)}, ${t('card') || 'Card'}: ${(parseFloat(receipt.splitCard) || 0).toFixed(2)})` : (paymentMap[receipt.method] || receipt.method || '-')}</p>
 
     ${itemsTable}
 
@@ -3361,6 +3374,13 @@ function printDailySummary() {
 }
 
 // ===================== SHIFT MANAGEMENT =====================
+/* The number the next sale will really get, without consuming it: the preview
+ * receipt shows that number and marks the sheet as a preview instead. */
+function peekNextReceiptNumber() {
+  const counter = parseInt(localStorage.getItem('dailyReceiptCounter') || '0');
+  return String(counter + 1).padStart(3, '0');
+}
+
 function getNextReceiptNumber() {
   let currentShift = localStorage.getItem('currentShiftId');
   if (!currentShift) {
@@ -3653,7 +3673,8 @@ async function printReceiptPreview() {
     // Full object for preview printing
     const previewSale = {
         id: 'preview_receipt',
-        receiptNo: 'PREVIEW',
+        receiptNo: (typeof peekNextReceiptNumber === 'function' ? peekNextReceiptNumber() : ''),
+        isPreview: true,
         date: new Date().toISOString(),
         items: cart,
         total: parseFloat(grandTotal.toFixed(2)),

@@ -665,8 +665,8 @@ window.printStoredReceipt = async function (receiptId) {
     <h2 class="center">${shopName}</h2>
     <p class="center">${shopAddress}</p>
     <hr/>
-    <p>${orderNoLabel}: <span dir="ltr">#${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</span></p>
-    ${receipt.cashier ? `<p>${t('cashier', 'الكاشير') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
+    <p><bdi>${orderNoLabel}:</bdi> <span dir="ltr">#${receipt.receiptNo || receipt.invoiceNumber || (receipt._id || receipt.id || '').toString().slice(-6).toUpperCase()}</span></p>
+    ${receipt.cashier ? `<p><bdi>${t('cashier', 'الكاشير') || 'Cashier'}:</bdi> <bdi>${receipt.cashier}</bdi></p>` : ''}
     ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
 
     <p>${t('date', 'التاريخ') || 'Date'}: ${dateFormatted}</p>
