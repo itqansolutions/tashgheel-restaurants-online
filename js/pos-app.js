@@ -210,6 +210,7 @@ window.currentPage = 'pos';
 document.addEventListener("DOMContentLoaded", async () => {
   // EnhancedSecurity.init() is now auto-handled by auth.js
 
+  syncCartBadge();
   loadProducts();
   loadSalesmen();
 
@@ -2301,7 +2302,23 @@ window.selectCartSize = function(sizeId) {
   closeCartSizeModal();
 };
 
+// The count on the cart icon must always match the cart. It used to be written
+// at the end of updateCartDisplay only, so the empty-cart branch returned early
+// and left the last number on screen after a hold, a sale or a clear.
+function syncCartBadge() {
+  const count = Array.isArray(cart) ? cart.length : 0;
+  const mbBadge = document.getElementById("mobileCartBadge");
+  if (mbBadge) {
+    mbBadge.textContent = count;
+    mbBadge.style.display = count > 0 ? "block" : "none";
+  }
+  const hiddenCounter = document.getElementById("cartCounter");
+  if (hiddenCounter) hiddenCounter.textContent = count;
+}
+window.syncCartBadge = syncCartBadge;
+
 function updateCartDisplay() {
+  syncCartBadge();
   const container = document.getElementById("cartItems");
   container.innerHTML = "";
   if (cart.length === 0) {
@@ -2558,13 +2575,7 @@ function updateCartSummary() {
   }
 
   document.getElementById("cartTotal").textContent = `${t('total') || 'Total'}: ${grandTotal.toFixed(2)}`;
-  document.getElementById("cartCounter").textContent = cart.length;
-
-  const mbBadge = document.getElementById("mobileCartBadge");
-  if (mbBadge) {
-    mbBadge.textContent = cart.length;
-    mbBadge.style.display = cart.length > 0 ? 'block' : 'none';
-  }
+  syncCartBadge();
 }
 
 // ===================== SALE =====================

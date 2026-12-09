@@ -312,6 +312,14 @@ async function initializeDataSystem() {
             if (shopSettings.orderNumberLabel) localStorage.setItem('orderNumberLabel', shopSettings.orderNumberLabel);
             else localStorage.removeItem('orderNumberLabel');
             if (shopSettings.shopLogo) localStorage.setItem('shopLogo', shopSettings.shopLogo);
+            // The shop's own language decides the UI, not the Windows or browser
+            // language of whichever till happens to be open.
+            const tenantLang = shopSettings.language
+                || (window.DataCache && window.DataCache['pos_language'])
+                || (window.EnhancedSecurity ? window.EnhancedSecurity.getSecureData('pos_language') : null);
+            if (tenantLang && typeof window.applyTenantLanguage === 'function') {
+                window.applyTenantLanguage(tenantLang);
+            }
         }
 
         if (migrationNeeded) {

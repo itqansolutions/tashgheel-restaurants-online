@@ -649,6 +649,28 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
+// A cashier switching the language on this till is an explicit choice and
+// outranks the tenant default from then on.
+function setLanguageUser(lang) {
+    localStorage.setItem('pos_language_user', '1');
+    setLanguage(lang);
+}
+
+/**
+ * Apply the language the shop itself is set to. It is the default for a fresh
+ * till, so an Arabic shop is Arabic whatever language Windows is set to. A
+ * cashier who picked a language on this browser keeps their choice.
+ */
+window.applyTenantLanguage = function (lang) {
+    const tenantLang = lang === 'ar' ? 'ar' : (lang === 'en' ? 'en' : null);
+    if (!tenantLang) return null;
+    localStorage.setItem('tenant_language', tenantLang);
+    if (localStorage.getItem('pos_language_user') === '1') return tenantLang;
+    if (localStorage.getItem('pos_language') !== tenantLang) setLanguage(tenantLang);
+    return tenantLang;
+};
+
 // Expose to window
 window.translations = translations;
 window.setLanguage = setLanguage;
+window.setLanguageUser = setLanguageUser;

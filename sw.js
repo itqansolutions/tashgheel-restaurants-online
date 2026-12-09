@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v28-close-compare';
+const CACHE_NAME = 'tashgheel-cache-v29-badge-tenant-language';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

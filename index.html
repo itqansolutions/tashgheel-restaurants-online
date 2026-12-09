@@ -200,6 +200,7 @@
         btn.addEventListener('click', () => {
           localStorage.setItem('lang', btn.dataset.lang);
           localStorage.setItem('pos_language', btn.dataset.lang);
+          localStorage.setItem('pos_language_user', '1');
           location.reload();
         });
       });
