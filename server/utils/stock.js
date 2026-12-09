@@ -37,7 +37,14 @@ async function applyStock(tx,tenantId,branchId,items,warnings) {
             // Each component is deducted once, regardless of parent type.
             const catalog = await readCatalog(tx, tenantId);
             const movements = [];
-            const components = items.flatMap(item => [item, ...(item.addons || []).map(addon => ({ id: addon.id, qty: item.qty * (addon.qty || 1) }))]);
+            // A bundle is one sale line but many stock movements: expand it into its components.
+            const components = items.flatMap(item => {
+                const own = [item, ...(item.addons || []).map(addon => ({ id: addon.id, qty: item.qty * (addon.qty || 1) }))];
+                return own.flatMap(entry => {
+                    if (!Array.isArray(entry.bundleComponents) || !entry.bundleComponents.length) return [entry];
+                    return entry.bundleComponents.map(component => ({ id: component.productId, productId: component.productId, qty: Number(entry.qty) * Number(component.qty), sizeId: component.sizeId, sizeName: component.sizeName }));
+                });
+            });
             for (const item of components) {
                 const product = catalog.find(p => String(p.id) === String(item.id));
                 const type = product.itemType || product.type || ((product.recipe || []).length ? 'recipe' : 'simple');

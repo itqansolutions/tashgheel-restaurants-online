@@ -646,7 +646,8 @@ function renderProducts() {
       ${unavailable?'<p class="text-xs text-red-600">غير متاح، راجع الريسبي</p>':''}
       <div class="aspect-square bg-slate-100 dark:bg-slate-700 rounded-lg mb-2.5 overflow-hidden flex items-center justify-center relative">
         ${imgHtml}
-        ${(product.stock || 0) <= 5 && !product.hasSizes ? `<span class="absolute top-1 right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">Low</span>` : ''}
+        ${(product.itemType === 'bundle' || product.type === 'bundle') ? `<span class="absolute top-1 left-1 bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">عرض</span>` : ''}
+        ${(product.stock || 0) <= 5 && !product.hasSizes && !(product.itemType === 'bundle' || product.type === 'bundle') ? `<span class="absolute top-1 right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">Low</span>` : ''}
       </div>
       <div class="px-1 flex-1 flex flex-col justify-between">
         <h3 class="text-xs font-bold mb-1 truncate text-slate-800 dark:text-slate-100 uppercase tracking-tight" title="${product.name}">${product.name}</h3>
@@ -1697,6 +1698,13 @@ let selectedAddons = [];
 let selectedSize = null; // {id, name, price}
 
 function addToCart(product) {
+  const isBundleProduct = product.itemType === 'bundle' || product.type === 'bundle';
+  if (isBundleProduct) {
+    if (product.isActive === false) { alert('العرض موقوف.'); return; }
+    if (product.recipeAvailable === false) { alert('العرض غير متاح: ' + (product.recipeUnavailableReason || 'راجع أصناف العرض')); return; }
+    addItemToCartFinal(product, [], null);
+    return;
+  }
   if(product.isActive===false || product.recipeAvailable===false) {alert('الصنف غير متاح: الريسبي ناقصة أو غير صالحة، راجع إعدادات الصنف.');return;}
   // Logic: 
   // 1. If hasSizes -> Open Modal (Force size selection).
@@ -1865,6 +1873,7 @@ function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
 
   // If Size selected, use Size Price. Else Product Price.
   const basePrice = sizeObj ? sizeObj.price : product.price;
+  const bundleIsProduct = product.itemType === 'bundle' || product.type === 'bundle';
 
   if (existingItem) {
     existingItem.qty++;
@@ -1886,6 +1895,10 @@ function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
       addonSignature: addonSignature,
       sizeSignature: sizeSignature,
       sizeId: sizeObj ? sizeObj.id : null,
+      bundleItems: bundleIsProduct ? (product.bundleItems || []).map(line => {
+        const component = window.DB.getPart(line.productId);
+        return { productId: String(line.productId), name: component ? component.name : '', qty: Number(line.qty) || 1, sizeName: line.sizeName || '' };
+      }) : null,
       note: note
     });
   }
@@ -2054,6 +2067,7 @@ function updateCartDisplay() {
       </div>
       <div class="flex-1 min-w-0">
         <p class="text-xs font-bold truncate text-slate-800 dark:text-slate-200" title="${displayName}">${displayName}</p>
+        ${item.bundleItems && item.bundleItems.length ? `<div class="text-[9px] text-indigo-500 font-bold mt-0.5 leading-tight">عرض: ${item.bundleItems.map(b => b.name + (b.sizeName ? ' (' + b.sizeName + ')' : '') + ' ×' + b.qty).join(' + ')}</div>` : ''}
         <div class="flex items-center gap-1.5 mt-0.5">
           <button onclick="decrementQty(${index})" class="w-4 h-4 flex items-center justify-center bg-slate-200 dark:bg-slate-700 rounded-full font-black text-[10px] hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 transition-colors">-</button>
           <span class="text-[10px] text-slate-500 font-bold min-w-[12px] text-center">${item.qty}</span>
@@ -2495,7 +2509,7 @@ async function completeSale(method) {
       cost: item.cost,
       sizeId: item.sizeId,
       discount: item.discount,
-      note: item.note || '',
+      note: [item.note || '', item.bundleItems && item.bundleItems.length ? 'عرض يشمل: ' + item.bundleItems.map(b => b.name + (b.sizeName ? ' (' + b.sizeName + ')' : '') + ' ×' + b.qty).join(' + ') : ''].filter(Boolean).join(' | '),
       addons: item.addons || []
     }))
   };

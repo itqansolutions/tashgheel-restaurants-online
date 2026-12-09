@@ -271,7 +271,7 @@
             <!-- Item Type Segmented Control -->
             <div class="space-y-2">
               <label class="block text-sm font-semibold text-slate-700">Item Type</label>
-              <div class="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-lg">
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-2 p-1 bg-slate-100 rounded-lg">
                 <button type="button" id="type-service-btn" onclick="setItemType('service')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
                   <span class="material-symbols-outlined text-lg">dry_cleaning</span>
                   <span>Service</span>
@@ -283,6 +283,10 @@
                 <button type="button" id="type-recipe-btn" onclick="setItemType('recipe')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
                   <span class="material-symbols-outlined text-lg">restaurant</span>
                   <span>Recipe Product</span>
+                </button>
+                <button type="button" id="type-bundle-btn" onclick="setItemType('bundle')" class="py-2.5 px-3 rounded-md text-sm font-medium transition-all flex items-center justify-center gap-2">
+                  <span class="material-symbols-outlined text-lg">inventory_2</span>
+                  <span>Bundle / عرض</span>
                 </button>
               </div>
               <p id="item-type-hint" class="text-xs text-slate-500 mt-1"></p>
@@ -382,6 +386,38 @@
                     class="w-full px-4 py-2 border border-slate-200 rounded-lg" placeholder="Same">
                 </div>
               </div>
+            </div>
+
+            <!-- Bundle / Box Mode -->
+            <div id="bundle-section" style="display:none;" class="space-y-4 border border-indigo-200 bg-indigo-50/40 rounded-xl p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-sm font-bold text-slate-800">أصناف العرض / Box items</h4>
+                <span class="text-xs text-slate-500">سعر العرض حر: اكتبه كما تريد، ولا يُحسب من مجموع أسعار الأصناف.</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div class="md:col-span-2 space-y-1">
+                  <label class="block text-xs font-medium text-slate-600">الصنف</label>
+                  <select id="bundle-item-select" onchange="onBundleItemSelected()" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"></select>
+                </div>
+                <div class="space-y-1">
+                  <label class="block text-xs font-medium text-slate-600">الحجم</label>
+                  <select id="bundle-item-size" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"></select>
+                </div>
+                <div class="space-y-1">
+                  <label class="block text-xs font-medium text-slate-600">الكمية</label>
+                  <div class="flex gap-2">
+                    <input type="number" id="bundle-item-qty" value="1" min="1" step="1" class="w-full px-3 py-2 border border-slate-200 rounded-lg">
+                    <button type="button" onclick="addBundleItem()" class="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold whitespace-nowrap">إضافة</button>
+                  </div>
+                </div>
+              </div>
+              <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-50 text-slate-500 border-b border-slate-200"><tr><th class="px-3 py-2">الصنف</th><th class="px-3 py-2">الحجم</th><th class="px-3 py-2">الكمية</th><th class="px-3 py-2">سعر المفرد (مرجع)</th><th class="px-3 py-2"></th></tr></thead>
+                  <tbody id="bundle-items-body"></tbody>
+                </table>
+              </div>
+              <p id="bundle-reference-total" class="text-xs text-slate-600 font-bold"></p>
             </div>
 
             <!-- Multi-Size Mode -->

@@ -1438,7 +1438,8 @@ router.get('/reports/inventory', async (req, res) => {
         const [catalog, doc, stocks] = await Promise.all([readCatalog(prisma,req.tenantId), prisma.data.findUnique({where:{key_tenantId:{key:'ingredients',tenantId:req.tenantId}}}), prisma.productStock.findMany({where:{tenantId:req.tenantId,branchId:{in:ids}}})]);
         const ingredients = typeof doc?.value === 'string' ? JSON.parse(doc.value) : (doc?.value || []);
         const publicInventoryFields = item => ({ id:item.id, name:item.name, category:item.category, type:item.type, itemType:item.itemType, cost:item.cost, unitCost:item.unitCost, price:item.price, minStock:item.minStock, createdAt:item.createdAt, updatedAt:item.updatedAt, lastSoldAt:item.lastSoldAt, lastUsedAt:item.lastUsedAt });
-        const products = catalog.map(product=>({...publicInventoryFields(product), stock:stocks.filter(stock=>stock.productId===String(product.id)).reduce((sum,stock)=>sum+stock.qty,0)}));
+        // A bundle holds no stock of its own; its components are what the inventory screen shows.
+        const products = catalog.filter(product=>!['bundle'].includes(product.itemType||product.type)).map(product=>({...publicInventoryFields(product), stock:stocks.filter(stock=>stock.productId===String(product.id)).reduce((sum,stock)=>sum+stock.qty,0)}));
         const scopedIngredients = ingredients.map(ingredient=>{
             if (!ingredient.stockByBranch && (requested !== 'all' || allowed)) return {...publicInventoryFields(ingredient), stock:0, stockUnknown:true};
             const stock=ingredient.stockByBranch ? ids.reduce((sum,id)=>sum+Number(ingredient.stockByBranch[id] || 0),0) : Number(ingredient.stock || 0);

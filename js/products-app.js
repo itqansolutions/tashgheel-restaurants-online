@@ -59,13 +59,15 @@ window.setItemType = function(type) {
   const btns = {
     service: document.getElementById('type-service-btn'),
     simple: document.getElementById('type-simple-btn'),
-    recipe: document.getElementById('type-recipe-btn')
+    recipe: document.getElementById('type-recipe-btn'),
+    bundle: document.getElementById('type-bundle-btn')
   };
   
   const hints = {
     service: 'For services (e.g. delivery, setup). No recipe, no stock tracking.',
     simple: 'For pre-packaged items (e.g. bottled water). Direct stock tracking, manual cost.',
-    recipe: 'For cooked/prepared items (e.g. burgers, coffee). Cost is calculated from recipe ingredients, stock is deduced from raw materials.'
+    recipe: 'For cooked/prepared items (e.g. burgers, coffee). Cost is calculated from recipe ingredients, stock is deduced from raw materials.',
+    bundle: 'عرض/بوكس: أكثر من صنف يتباعوا بسعر واحد تحدده أنت. المخزون بيتخصم من الأصناف اللي جوه العرض.'
   };
 
   Object.keys(btns).forEach(k => {
@@ -92,6 +94,15 @@ window.setItemType = function(type) {
 
   const navRecipe = document.getElementById('tab-nav-recipe');
   if (navRecipe) navRecipe.style.display = type === 'recipe' ? 'block' : 'none';
+
+  const bundleSection = document.getElementById('bundle-section');
+  if (bundleSection) bundleSection.style.display = type === 'bundle' ? 'block' : 'none';
+  if (type === 'bundle') {
+    const sizesCheck = document.getElementById('product-has-sizes');
+    if (sizesCheck && sizesCheck.checked) { sizesCheck.checked = false; toggleSizesSection(); }
+    loadBundleItemDropdown();
+    renderBundleItems();
+  }
 }
 
 window.editRecipeForSize = function (sizeId) {
@@ -239,6 +250,7 @@ function loadProducts() {
           <td class="px-6 py-4">
               <div class="text-sm font-bold text-slate-800">${p.name}</div>
               ${p.hasSizes ? '<span class="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200">Multiple Sizes</span>' : ''}
+              ${(p.itemType === 'bundle' || p.type === 'bundle') ? `<span class="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200">عرض / ${(p.bundleItems || []).length} أصناف</span>` : ''}
           </td>
           <td class="px-6 py-4 text-sm text-slate-600">
               <span class="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-medium border border-slate-200">${p.category || 'Uncategorized'}</span>
@@ -265,6 +277,7 @@ function loadProducts() {
 
 // Global Add-ons & Sizes State
 let allowedAddons = []; // Array of Product IDs
+let currentBundleItems = []; // [{ productId, sizeId, sizeName, qty }] for bundle/box products
 let currentSizes = []; // { id: timestamp, name, price, cost: 0, recipe: [] }
 let currentSingleRecipe = [];
 let productEditSnapshot = null;
@@ -282,6 +295,10 @@ function openProductModal() {
 
   // Set default Item Type to 'simple'
   setItemType('simple');
+
+  // Bundle Reset
+  currentBundleItems = [];
+  renderBundleItems();
 
   // Addons Reset
   allowedAddons = [];
@@ -511,6 +528,7 @@ async function handleAddProduct(e) {
   const itemType = document.getElementById('product-type').value || 'simple';
 
   if (!name) return alert(t('fill_required_fields'));
+  if (itemType === 'bundle' && (!Array.isArray(currentBundleItems) || currentBundleItems.length < 2)) return alert('العرض لازم يكون فيه صنفين على الأقل');
 
   // 💾 Flush any in-progress size recipe edit before saving
   if (hasSizes && currentEditingSizeId) {
@@ -543,6 +561,14 @@ async function handleAddProduct(e) {
       }
     } else if (itemType === 'simple') {
       cost = parseFloat(document.getElementById("product-cost").value) || 0;
+    } else if (itemType === 'bundle') {
+      const parts = window.DB.getParts();
+      cost = currentBundleItems.reduce((sum, line) => {
+        const component = parts.find(p => String(p.id) === String(line.productId));
+        if (!component) return sum;
+        const size = component.hasSizes ? (component.sizes || []).find(s => String(s.id) === String(line.sizeId)) : null;
+        return sum + Number((size ? size.cost : component.cost) || 0) * Number(line.qty || 0);
+      }, 0);
     } else {
       cost = 0;
     }
@@ -592,8 +618,9 @@ async function handleAddProduct(e) {
 
     // Recipe Logic
     recipe: finalRecipe,
-    type: itemType === 'recipe' ? 'composite' : (itemType === 'service' ? 'service' : 'simple'),
+    type: itemType === 'bundle' ? 'bundle' : (itemType === 'recipe' ? 'composite' : (itemType === 'service' ? 'service' : 'simple')),
     itemType: itemType, // Explicit save
+    bundleItems: itemType === 'bundle' ? currentBundleItems.map(line => ({ productId: String(line.productId), qty: Number(line.qty) || 1, sizeId: line.sizeId || null, sizeName: line.sizeName || '' })) : [],
 
     hasSizes: hasSizes,
     sizes: hasSizes ? finalSizes : [],
@@ -653,6 +680,10 @@ window.editProduct = (id) => {
     }
   }
   setItemType(type);
+
+  // Load bundle items
+  currentBundleItems = Array.isArray(product.bundleItems) ? product.bundleItems.map(line => ({ ...line })) : [];
+  if (type === 'bundle') { loadBundleItemDropdown(); renderBundleItems(); }
 
   // Load Add-ons state
   const allowAllCheck = document.getElementById('allow-all-addons');
@@ -1362,3 +1393,95 @@ window.addEventListener('SystemDataReady', () => {
   loadProducts();
   loadCategories();
 });
+
+
+// ===================== BUNDLES / عروض =====================
+window.bundleComponentProducts = function () {
+  return window.DB.getParts().filter(p => p.isActive !== false && !(p.itemType === 'bundle' || p.type === 'bundle'));
+};
+
+window.loadBundleItemDropdown = function () {
+  const select = document.getElementById('bundle-item-select');
+  if (!select) return;
+  const previous = select.value;
+  select.innerHTML = '<option value="">-- اختر صنف --</option>';
+  window.bundleComponentProducts().forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.name + (p.category ? ' - ' + p.category : '');
+    select.appendChild(opt);
+  });
+  if (previous) select.value = previous;
+  window.onBundleItemSelected();
+};
+
+window.onBundleItemSelected = function () {
+  const select = document.getElementById('bundle-item-select');
+  const sizeSelect = document.getElementById('bundle-item-size');
+  if (!select || !sizeSelect) return;
+  const product = window.DB.getPart(select.value);
+  sizeSelect.innerHTML = '';
+  if (product && product.hasSizes && (product.sizes || []).length) {
+    sizeSelect.style.display = 'block';
+    product.sizes.filter(s => s.isActive !== false).forEach(size => {
+      const opt = document.createElement('option');
+      opt.value = size.id;
+      opt.textContent = size.name;
+      sizeSelect.appendChild(opt);
+    });
+  } else {
+    sizeSelect.style.display = 'none';
+  }
+};
+
+window.addBundleItem = function () {
+  const select = document.getElementById('bundle-item-select');
+  const sizeSelect = document.getElementById('bundle-item-size');
+  const qtyInput = document.getElementById('bundle-item-qty');
+  if (!select || !select.value) return alert('اختار صنف');
+  const product = window.DB.getPart(select.value);
+  if (!product) return alert('الصنف مش موجود');
+  const qty = Math.max(1, Math.floor(Number(qtyInput && qtyInput.value) || 1));
+  const size = product.hasSizes ? (product.sizes || []).find(s => String(s.id) === String(sizeSelect && sizeSelect.value)) : null;
+  if (product.hasSizes && !size) return alert('اختار حجم للصنف');
+  currentBundleItems.push({ productId: String(product.id), qty, sizeId: size ? String(size.id) : null, sizeName: size ? size.name : '' });
+  if (qtyInput) qtyInput.value = 1;
+  renderBundleItems();
+};
+
+window.removeBundleItem = function (index) {
+  currentBundleItems.splice(index, 1);
+  renderBundleItems();
+};
+
+window.renderBundleItems = function () {
+  const body = document.getElementById('bundle-items-body');
+  if (!body) return;
+  body.innerHTML = '';
+  currentBundleItems.forEach((line, index) => {
+    const product = window.DB.getPart(line.productId);
+    const size = product && product.hasSizes ? (product.sizes || []).find(s => String(s.id) === String(line.sizeId)) : null;
+    const unitPrice = Number((size ? size.price : product && product.price) || 0);
+    const tr = document.createElement('tr');
+    tr.className = 'border-b border-slate-100';
+    tr.innerHTML = `
+      <td class="px-3 py-2 font-medium text-slate-700">${product ? product.name : '(محذوف)'}</td>
+      <td class="px-3 py-2 text-slate-500">${size ? size.name : '-'}</td>
+      <td class="px-3 py-2 text-slate-700">${line.qty}</td>
+      <td class="px-3 py-2 text-slate-500">${unitPrice.toFixed(2)}</td>
+      <td class="px-3 py-2 text-right"><button type="button" onclick="removeBundleItem(${index})" class="text-red-600 text-xs font-bold">حذف</button></td>
+    `;
+    body.appendChild(tr);
+  });
+  const totalEl = document.getElementById('bundle-reference-total');
+  if (totalEl) {
+    const total = currentBundleItems.reduce((sum, line) => {
+      const product = window.DB.getPart(line.productId);
+      const size = product && product.hasSizes ? (product.sizes || []).find(s => String(s.id) === String(line.sizeId)) : null;
+      return sum + Number((size ? size.price : product && product.price) || 0) * Number(line.qty || 0);
+    }, 0);
+    totalEl.textContent = currentBundleItems.length
+      ? `مجموع أسعار الأصناف لو اتباعوا لوحدهم: ${total.toFixed(2)} - للمراجعة فقط، سعر العرض اللي فوق هو اللي هيتباع.`
+      : 'لسه مفيش أصناف في العرض.';
+  }
+};
