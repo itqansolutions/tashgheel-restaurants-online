@@ -114,7 +114,12 @@ document.addEventListener('DOMContentLoaded', () => {
   loadFeatureToggles();
 
   // Save feature toggle on change (global so onchange= in HTML can call it)
-  window.saveFeatureToggles = function () {
+  // The switch used to flip silently: if the save failed the toggle stayed moved
+  // and reverted on the next load, which reads as "the toggle does nothing".
+  // Now the save is awaited, the sidebar is repainted straight away, and a
+  // failure puts the switch back and says so.
+  window.saveFeatureToggles = async function () {
+    const isAr = (localStorage.getItem('pos_language') || 'en') === 'ar';
     const existing = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
     const kitchenToggle = document.getElementById('toggle-kitchen');
     const dineinToggle = document.getElementById('toggle-dinein');
@@ -125,11 +130,29 @@ document.addEventListener('DOMContentLoaded', () => {
       enableKitchen: kitchenToggle ? kitchenToggle.checked : true,
       enableDineIn: dineinToggle ? dineinToggle.checked : true
     };
-    if (window.EnhancedSecurity?.storeSecureData) {
-      window.EnhancedSecurity.storeSecureData('shop_settings', updated);
+    let saved = true;
+    try {
+      if (window.EnhancedSecurity?.storeSecureData) {
+        saved = await window.EnhancedSecurity.storeSecureData('shop_settings', updated);
+      }
+    } catch (e) {
+      saved = false;
+    }
+    if (saved === false) {
+      if (typeof loadFeatureToggles === 'function') loadFeatureToggles();
+      showToast(isAr
+        ? '❌ مقدرتش أحفظ التغيير. راجع الاتصال وحاول تاني.'
+        : '❌ Could not save the change. Check the connection and try again.');
+      return;
+    }
+    // Repaint the menu so the change shows on this page load, not the next one.
+    if (typeof window.refreshNavigation === 'function') {
+      try { window.refreshNavigation(); } catch (e) { /* menu repaint is best effort */ }
     }
     const kitchenLabel = kitchenToggle?.checked ? 'enabled' : 'disabled';
-    showToast(`✅ Kitchen feature ${kitchenLabel}. Changes apply on next page load.`);
+    showToast(isAr
+      ? '✅ اتحفظ. الميزة اتطبق على القائمة في نفس اللحظة.'
+      : `✅ Saved. Kitchen feature ${kitchenLabel} and the menu is updated.`);
   };
 
   // === Manager PIN ===

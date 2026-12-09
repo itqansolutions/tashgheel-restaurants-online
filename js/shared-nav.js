@@ -261,6 +261,24 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+// Re-render the sidebar with the current feature flags.
+// The sidebar is painted once at DOMContentLoaded, often before the server copy
+// of shop_settings has landed, so a feature that was switched off in the admin
+// panel could keep showing in the menu until the next hard reload. This repaints
+// it as soon as the data is ready and again shortly after, so a toggle shows its
+// effect on the same page load.
+window.refreshNavigation = function () {
+    const containers = [document.querySelector('.sidebar nav'), document.querySelector('aside nav'), document.querySelector('#dynamic-nav')].filter(Boolean);
+    if (!containers.length || typeof window.currentPage === 'undefined') return false;
+    const html = renderNavigation(window.currentPage);
+    containers.forEach(function (c) { c.innerHTML = html; });
+    return true;
+};
+window.addEventListener('SystemDataReady', () => { window.refreshNavigation(); });
+[600, 1800, 4000].forEach(function (ms) {
+    setTimeout(function () { try { window.refreshNavigation(); } catch (e) {} }, ms);
+});
+
 // Listen for Language Changes to re-render sidebar
 window.addEventListener('languageChanged', (e) => {
     // Re-render navigation
