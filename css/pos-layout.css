@@ -34,6 +34,22 @@
   }
 }
 
+/* Below ~1600px the wider cart has to be paid for in the header: the greeting
+   text is decorative (the avatar stays) and the shift card keeps its own width
+   instead of collapsing into a tall column, which is what made the header
+   grow when the items area got narrower. */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  header > .flex.items-center.gap-2 > span {
+    display: none !important;
+  }
+  header > .bg-orange-50 {
+    flex-shrink: 0 !important;
+  }
+  header > .bg-orange-50 * {
+    white-space: nowrap !important;
+  }
+}
+
 @media (min-width: 1440px) {
   #cartSidebar {
     width: 30rem !important;
