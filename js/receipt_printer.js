@@ -116,7 +116,7 @@ window.printStoredReceipt = function (receiptId) {
                 </div>
 
                 <div style="margin-top:20px; text-align:center;" class="no-print">
-                    <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ ${t('print')}</button>
+                    <button onclick="(window.printElement && document.getElementById('receiptModal')) ? window.printElement(document.getElementById('receiptModal').firstElementChild || document.getElementById('receiptModal'), { kind: 'receipt', paper: (window.getPrintSettings && window.getPrintSettings().paperWidth === 58 ? '58mm' : '80mm'), title: 'Receipt' }) : window.print()" class="btn btn-primary btn-sm">🖨️ ${t('print')}</button>
                     <button onclick="document.getElementById('receiptModal').remove()" class="btn btn-secondary btn-sm">❌ ${t('close')}</button>
                 </div>
 

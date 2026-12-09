@@ -517,6 +517,20 @@ window.printHtml = function (html, opts) {
 
 /* Print one element silently through the agent (or the dialog when the agent
  * is not there). opts: kind ('receipt' | 'invoice'), paper ('A4' | '80mm' | '58mm'), title. */
+/* Popups: a page opened with window.open() hands its document here so the same
+   agent-or-dialog decision applies. kind 'report' and 'invoice' both mean the
+   A4 office printer; 'receipt' keeps the thermal printer. */
+window.printPopup = function (docHtml, opts) {
+    var o = opts || {};
+    var paper = o.paper === '80mm' ? '80mm 297mm' : o.paper === '58mm' ? '58mm 297mm' : 'A4';
+    var margin = paper === 'A4' ? '10mm' : '0';
+    var css = '<style>@page { size: ' + paper + '; margin: ' + margin + '; }</style>';
+    var html = String(docHtml || '');
+    var withHead = html.replace(/<head[^>]*>/i, function (m) { return m + css; });
+    if (withHead === html) withHead = css + html;
+    window.printHtml(withHead, { kind: o.kind || 'report', title: o.title || 'Print', paper: paper });
+};
+
 window.printElement = function (el, opts) {
     var o = opts || {};
     if (!el) return;

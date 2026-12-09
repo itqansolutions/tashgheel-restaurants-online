@@ -421,7 +421,7 @@ window.printVendorReport = function printVendorReport(vendorId) {
                 </div>
 
                 <div class="no-print" style="text-align: center; margin-top: 20px;">
-                    <button onclick="window.print()" class="btn btn-primary" style="padding: 10px 20px;">🖨️ ${t('Print Report', 'طباعة التقرير')}</button>
+                    <button onclick="(window.printElement && document.getElementById('reportModal')) ? window.printElement(document.getElementById('reportModal').firstElementChild || document.getElementById('reportModal'), { kind: 'report', paper: 'A4', title: 'Vendor Report' }) : window.print()" class="btn btn-primary" style="padding: 10px 20px;">🖨️ ${t('Print Report', 'طباعة التقرير')}</button>
                     <button onclick="document.getElementById('reportModal').remove()" class="btn btn-secondary" style="padding: 10px 20px; margin-left: 10px;">${t('Close', 'إغلاق')}</button>
                 </div>
             </div>
@@ -521,7 +521,7 @@ window.printAllVendorsReport = function () {
             <div class="no-print" style="text-align: center; margin-top: 40px;">
                 <button onclick="window.print()" style="padding: 10px 20px; background: #34495e; color: white; border: none; cursor: pointer;">🖨️ Print</button>
             </div>
-            <script>window.onload = () => window.print();</script>
+            <script>window.onload = () => { const w = window.opener || window.parent; if (w && w.printPopup) { w.printPopup(document.documentElement.outerHTML, { kind: 'report', paper: 'A4', title: 'Vendor Statement' }); } else { window.print(); } };</script>
         </body>
         </html>
     `;

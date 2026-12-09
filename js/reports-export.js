@@ -93,9 +93,7 @@ window.ReportExport = {
         printWindow.document.write(element.innerHTML);
         printWindow.document.write('</body></html>');
         printWindow.document.close();
-        setTimeout(() => {
-            printWindow.print();
-            printWindow.close();
-        }, 500);
+        printWindow.document.write('<script>window.onload = function () { var w = window.opener || window.parent; if (w && w.printPopup) { w.printPopup(document.documentElement.outerHTML, { kind: "report", paper: "A4", title: "Report" }); window.close(); } else { window.print(); } };<\/script>');
+        printWindow.document.close();
     }
 };

@@ -652,7 +652,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                     <div class="row bold" style="font-size: 15px;"><span>TOTAL:</span><span>${formatCurrency(grandTotal)} EGP</span></div>
                     <div class="divider"></div>
                     <div class="center" style="margin-top: 15px; font-size: 11px;">*** Pre-Bill / Unpaid Draft ***<br>Please proceed to cashier to settle.</div>
-                    <script>window.onload = function() { window.print(); };</script>
+                    <script>window.onload = function() { var w = window.opener || window.parent; if (w && w.printPopup) { w.printPopup(document.documentElement.outerHTML, { kind: 'receipt', paper: '58mm', title: 'Pre-Bill' }); } else { window.print(); } };</script>
                 </body>
                 </html>
             `);

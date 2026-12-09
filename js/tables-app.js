@@ -283,7 +283,7 @@
             + '<h1 style="margin:0 0 4px">' + esc(t.name) + '</h1><p style="margin:0 0 16px;color:#555">Scan to order / امسح للطلب</p>'
             + qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true }).replace('<svg', '<svg style="width:300px;height:300px"')
             + '<p style="font-size:11px;color:#888;word-break:break-all">' + esc(url) + '</p>'
-            + '<button onclick="window.print()" style="margin-top:12px;padding:8px 20px">Print</button></body>');
+            + '<button onclick="var w=window.opener||window.parent; if(w&&w.printPopup){w.printPopup(document.documentElement.outerHTML,{kind:\'report\',paper:\'A4\',title:\'QR\'});}else{window.print();}" style="margin-top:12px;padding:8px 20px">Print</button></body>');
         w.document.close();
     }
 
