@@ -206,7 +206,7 @@ window.posErrorInfo = function (e) {
   let text = raw, code = '';
   const json = raw.match(/\{[\s\S]*\}/);
   if (json) {
-    try { const o = JSON.parse(json[0]); text = o.error || o.message || ''; code = o.code || ''; }
+    try { const o = JSON.parse(json[0]); text = o.error || o.message || o.msg || ''; code = o.code || ''; }
     catch (_) { text = raw.replace(/^[^{]*\{/, '').replace(/\}.*$/, '').replace(/^"error"\s*:\s*/, '').replace(/^"|"$/g, ''); }
   }
   if (/no open shift/i.test(text) || code === 'no_open_shift') {
@@ -222,10 +222,15 @@ window.posErrorInfo = function (e) {
     };
   }
   const plain = !!text && !/^[\[{]/.test(text) && !/"error"\s*:/.test(text);
+  // A body with no readable message used to leave the cashier with a sentence that
+  // said nothing about why. The status alone separates a refusal (403/404), a
+  // rejected order (400/409) and a server fault (500), in both languages.
+  const status = Number(e && e.status) || 0;
+  const tag = status ? ' (' + status + ')' : '';
   return {
     kind: 'generic',
-    en: plain ? text : 'The server did not confirm the request. Nothing was saved.',
-    ar: plain ? ('السيرفر ماردّش تأكيد: ' + text) : 'السيرفر ماردّش تأكيد على الطلب. مفيش أي حاجة اتحفظت.'
+    en: plain ? text : ('The server did not confirm the request' + tag + '. Nothing was saved.'),
+    ar: plain ? ('السيرفر ماردّش تأكيد: ' + text) : ('السيرفر ماردّش تأكيد على الطلب' + tag + '. مفيش أي حاجة اتحفظت.')
   };
 };
 const shiftTimeLocale = () => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : undefined);

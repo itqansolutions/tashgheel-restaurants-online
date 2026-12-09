@@ -730,7 +730,12 @@
                 }
 
                 const text = await response.text();
-                throw new Error(text || response.status);
+                /* The status travels with the error: a body that carries no readable
+                 * message still has to tell the cashier's dialog what kind of refusal
+                 * it was (403 branch, 409 rejected order, 500 server fault). */
+                const httpErr = new Error(text || String(response.status));
+                httpErr.status = response.status;
+                throw httpErr;
             }
 
             const text = await response.text();
