@@ -406,7 +406,7 @@ function viewServiceInvoice(visitId) {
                 </div>
                 
                 <div style="text-align:center; margin-top:20px;">
-                    <button onclick="window.printElement(document.getElementById('invoiceModal').firstElementChild || document.getElementById('invoiceModal'), { kind: 'invoice', paper: (window.PrintAgent && window.PrintAgent.getMap().invoicePaper) || 'A4', title: 'Invoice' })" class="btn btn-primary" style="padding:10px 20px;">🖨️ ${t('Print', 'طباعة')}</button>
+                    <button onclick="window.printElement(document.getElementById('invoiceModal').firstElementChild || document.getElementById('invoiceModal'), { kind: 'invoice', paper: (window.PrintAgent && window.PrintAgent.getMap().invoicePaper) || ((window.PrintAgent && window.PrintAgent.getMap().paperWidth === '58') ? '58mm' : '80mm'), title: 'Invoice' })" class="btn btn-primary" style="padding:10px 20px;">🖨️ ${t('Print', 'طباعة')}</button>
                     <button onclick="document.getElementById('invoiceModal').remove()" class="btn btn-secondary" style="padding:10px 20px; margin-left:10px;">${t('Close', 'إغلاق')}</button>
                 </div>
             </div>

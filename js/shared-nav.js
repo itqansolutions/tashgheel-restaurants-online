@@ -492,6 +492,30 @@ window.printHtml = function (html, opts) {
     var settings = (window.getPrintSettings ? window.getPrintSettings() : {});
     var agentPrinter = o.printer || (window.PrintAgent ? window.PrintAgent.printerFor(kind, settings.station) : '');
 
+    var ar = (localStorage.getItem('pos_language') === 'ar');
+
+    /* Reports can be saved as a PDF on this PC instead of printed. */
+    if (kind === 'report' && settings && settings.reportMode === 'pdf' && window.PrintAgent && window.PrintAgent.isPaired() && window.PrintAgent.savePdf) {
+        window.PrintAgent.savePdf(html, { title: o.title || 'Report' }).then(function (res) {
+            if (res && res.saved) {
+                window.PrintAgent.showBanner(ar
+                    ? 'اتحفظ التقرير: ' + (res.path || res.file || '')
+                    : 'Report saved: ' + (res.path || res.file || ''));
+                return;
+            }
+            window.PrintAgent.showBanner(ar
+                ? 'التقارير كـPDF محتاجة تحديث برنامج الطباعة. الطباعة هتطلع نافذة المتصفح لحد ما تحدّثه.'
+                : 'Saving reports as PDF needs an updated print helper. Printing through the browser dialog for now.');
+            window.printViaFrame(html);
+        }, function () {
+            window.PrintAgent.showBanner(ar
+                ? 'مقدرتش أحفظ التقرير كـPDF. الطباعة هتطلع نافذة المتصفح.'
+                : 'Could not save the report as PDF. Printing through the browser dialog.');
+            window.printViaFrame(html);
+        });
+        return;
+    }
+
     // Local print agent on this PC: print silently to the mapped printer.
     // Anything that goes wrong falls through to the browser dialog below.
     if (window.PrintAgent && window.PrintAgent.isPaired() && agentPrinter) {

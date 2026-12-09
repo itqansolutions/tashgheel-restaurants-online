@@ -92,7 +92,10 @@
     /* ─── printer choice ─────────────────────────────────────────────── */
     function printerFor(kind, station) {
         var map = getMap();
-        if (kind === 'invoice' || kind === 'report') return map.invoice || '';
+        /* Cashier printer: receipt, pre-bill and the normal invoice all go there. */
+        if (kind === 'invoice') return map.receipt || '';
+        /* Reports: their own printer, or a PDF saved on this PC instead. */
+        if (kind === 'report') return map.reportPrinter || '';
         if (kind === 'kitchen') {
             var s = String(station || '').trim();
             return (s && map.stations && map.stations[s]) ? map.stations[s] : '';
@@ -148,6 +151,24 @@
 
         testPrint: function (printer) {
             return request('/test-print', { method: 'POST', body: { printer: printer }, timeout: 30000 });
+        },
+
+        /* Save one document as a PDF on this PC instead of printing it.
+           Needs a helper that serves /save-pdf; until then the app explains
+           that and prints through the dialog. Never throws. */
+        savePdf: function (html, opts) {
+            opts = opts || {};
+            if (!getToken()) return Promise.resolve({ saved: false, reason: 'not-paired' });
+            return request('/save-pdf', {
+                method: 'POST',
+                body: { html: String(html || ''), title: opts.title || '' },
+                timeout: 30000
+            }).then(function (res) {
+                var path = (res && (res.path || res.file)) || '';
+                return { saved: !!(res && (res.saved || path)), path: path, result: res };
+            }, function (err) {
+                return { saved: false, reason: err && err.offline ? 'offline' : 'error', error: err && err.message };
+            });
         },
 
         /* Print one document to one printer. Never throws. */

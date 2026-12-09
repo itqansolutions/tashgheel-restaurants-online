@@ -1001,17 +1001,18 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const map = window.PrintAgent.getMap();
-    box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">' + agentT('Receipts printer', 'طابعة الإيصالات') + '</label>' +
+    box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">' + agentT('Cashier printer (receipt, pre-bill and invoice)', 'طابعة الكاشير (الإيصال والفاتورة المبدئية والفاتورة)') + '</label>' +
       '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
       '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> ' + agentT('Open the cash drawer when a receipt prints', 'افتح درج الكاشير مع طباعة الإيصال') + '</label>' +
       '<p class="text-xs text-slate-500">' + agentT('The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.', 'الدرج لازم يكون متوصل في مخرج الدرج في الطابعة (RJ11) والطابعة تقبل أوامر ESC/POS. تيكيت المطبخ مش بيفتح الدرج.') + '</p>' +
-      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Invoices printer (A4 paper)', 'طابعة الفواتير (ورق A4)') + '</label>' +
-      '<select id="agentPrinterInvoice" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.invoice || '') + '</select>' +
-      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Invoice paper size', 'مقاس ورق الفاتورة') + '</label>' +
-      '<select id="agentInvoicePaper" class="w-full md:w-40 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' +
-      ['A4', '80mm', '58mm'].map(function (v) { return '<option value="' + v + '"' + ((map.invoicePaper || 'A4') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') +
+      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Reports printer (A4 paper)', 'طابعة التقارير (ورق A4)') + '</label>' +
+      '<select id="agentPrinterReport" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.reportPrinter || '') + '</select>' +
+      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Reports output', 'طريقة إخراج التقارير') + '</label>' +
+      '<select id="agentReportMode" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' +
+      '<option value="printer"' + ((map.reportMode || 'printer') === 'printer' ? ' selected' : '') + '>' + agentT('Print on the reports printer', 'طباعة على طابعة التقارير') + '</option>' +
+      '<option value="pdf"' + (map.reportMode === 'pdf' ? ' selected' : '') + '>' + agentT('Save a PDF on this PC', 'حفظ PDF على الجهاز') + '</option>' +
       '</select>' +
-      '<p class="text-xs text-slate-500">' + agentT('Invoices go to their own printer, usually an A4 office printer. Receipts keep the printer above.', 'الفواتير بتطبع على طابعة لوحدها، غالباً طابعة مكتب A4. الإيصالات بتفضل على الطابعة اللي فوق.') + '</p>' +
+      '<p class="text-xs text-slate-500">' + agentT('Reports print on their own A4 printer, or get saved as a PDF you can find later. Invoices print on the cashier printer above.', 'التقارير بتطبع على طابعة A4 لوحدها، أو بتتحفظ PDF تلاقيه بعدين. الفواتير بتطبع على طابعة الكاشير اللي فوق.') + '</p>' +
       '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">' + agentT('Print test page', 'اطبع صفحة اختبار') + '</button></div>';
     window.loadStations();
     showToast(agentT('Found ' + printers.length + ' printer(s) on this computer.', 'لقيت ' + printers.length + ' طابعة على الكمبيوتر ده.'));
@@ -1064,19 +1065,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const receipt = receiptSel ? receiptSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().receipt : '') || '');
     const drawerEl = document.getElementById('agentDrawerOnPrint');
     const drawerOnPrint = drawerEl ? !!drawerEl.checked : (window.PrintAgent ? window.PrintAgent.drawerOnPrint() : true);
-    const invoiceSel = document.getElementById('agentPrinterInvoice');
-    const invoicePaperSel = document.getElementById('agentInvoicePaper');
-    const invoice = invoiceSel ? invoiceSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().invoice : '') || '');
-    const invoicePaper = invoicePaperSel ? invoicePaperSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().invoicePaper : '') || 'A4');
-    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint, invoice: invoice, invoicePaper: invoicePaper } });
+    const reportSel = document.getElementById('agentPrinterReport');
+    const reportModeSel = document.getElementById('agentReportMode');
+    const reportPrinter = reportSel ? reportSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().reportPrinter : '') || '');
+    const reportMode = reportModeSel ? reportModeSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().reportMode : '') || 'printer');
+    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint, reportPrinter: reportPrinter, reportMode: reportMode } });
     if (window.EnhancedSecurity?.storeSecureData) window.EnhancedSecurity.storeSecureData('shop_settings', updated);
     if (window.PrintAgent) {
       const m = window.PrintAgent.getMap();
       m.stations = stations;
       m.receipt = receipt;
       m.drawerOnPrint = drawerOnPrint;
-      m.invoice = invoice;
-      m.invoicePaper = invoicePaper;
+      m.reportPrinter = reportPrinter;
+      m.reportMode = reportMode;
       window.PrintAgent.setMap(m);
     }
     refreshMappingStationOptions();
@@ -1202,8 +1203,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     const patch = {};
     if (!map.receipt) patch.receipt = pick();
-    if (!map.invoice) patch.invoice = pick();
-    if (!map.invoicePaper) patch.invoicePaper = 'A4';
+    if (!map.reportPrinter) patch.reportPrinter = pick();
+    if (!map.reportMode) patch.reportMode = 'printer';
     if (map.drawerOnPrint === undefined) patch.drawerOnPrint = true;
     if (Object.keys(patch).length) window.savePrintMap(patch);
     const m2 = window.PrintAgent.getMap();
