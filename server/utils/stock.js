@@ -39,7 +39,7 @@ async function applyStock(tx,tenantId,branchId,items,warnings) {
             const movements = [];
             // A bundle is one sale line but many stock movements: expand it into its components.
             const components = items.flatMap(item => {
-                const own = [item, ...(item.addons || []).map(addon => ({ id: addon.id, qty: item.qty * (addon.qty || 1) }))];
+                const own = [item, ...(item.addons || []).map(addon => ({ id: addon.id, qty: item.qty * (addon.qty || 1) })), ...(item.options || []).map(option => ({ id: option.productId ?? option.id, qty: item.qty * (option.qty || 1) }))];
                 return own.flatMap(entry => {
                     if (!Array.isArray(entry.bundleComponents) || !entry.bundleComponents.length) return [entry];
                     return entry.bundleComponents.map(component => ({ id: component.productId, productId: component.productId, qty: Number(entry.qty) * Number(component.qty), sizeId: component.sizeId, sizeName: component.sizeName }));

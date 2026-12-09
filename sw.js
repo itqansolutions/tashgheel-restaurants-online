@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v41-categories';
+const CACHE_NAME = 'tashgheel-cache-v42-option-groups';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

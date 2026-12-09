@@ -9,7 +9,7 @@ function currentDraftIntent(){
  const type=document.querySelector('input[name="orderType"]:checked')?.value||'take_away';
  const subtotal=cart.reduce((s,i)=>s+i.qty*i.price,0);let discount=cart.reduce((s,i)=>s+(i.discount?.type==='percent'?i.qty*i.price*i.discount.value/100:i.discount?.type==='value'?Number(i.discount.value):0),0);discount+=globalDiscountType==='percent'?(subtotal-discount)*globalDiscountValue/100:globalDiscountType==='value'?globalDiscountValue:0;
  const tax=currentOrderTaxes.reduce((s,t)=>s+(subtotal-discount)*Number(t.percentage||0)/100,0);
- return {orderType:type,items:cart.map(i=>({id:String(i.product_id),name:i.name,code:i.code||'',qty:i.qty,price:i.price,sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:i.note||'',discount:i.discount||{type:'none',value:0},lineId:i.lineId||null})),discount,tax,deliveryFee:type==='delivery'?Number(currentDeliveryFee||0):0,customer:currentCustomer?{...currentCustomer,address:type==='delivery'?selectedAddress:null}:null,salesman:document.getElementById('salesmanSelect')?.value||'',note:document.getElementById('orderNoteInput')?.value||'',pricing:{globalDiscountType,globalDiscountValue,currentOrderTaxes}};
+ return {orderType:type,items:cart.map(i=>({id:String(i.product_id),name:i.name,code:i.code||'',qty:i.qty,price:i.price,sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],options:i.options||[],note:i.note||'',discount:i.discount||{type:'none',value:0},lineId:i.lineId||null})),discount,tax,deliveryFee:type==='delivery'?Number(currentDeliveryFee||0):0,customer:currentCustomer?{...currentCustomer,address:type==='delivery'?selectedAddress:null}:null,salesman:document.getElementById('salesmanSelect')?.value||'',note:document.getElementById('orderNoteInput')?.value||'',pricing:{globalDiscountType,globalDiscountValue,currentOrderTaxes}};
 }
 // "Did the order change since it was sent?" compares what the cashier can actually
 // change - the lines and the money - instead of a serialized snapshot. The old check
@@ -179,7 +179,7 @@ function newLineId(){try{return crypto.randomUUID();}catch(e){return 'L-'+Date.n
 function ensureCartLineIds(){cart.forEach(line=>{if(!line.lineId)line.lineId=newLineId();});}
 // How much of each cart line already went to the kitchen, keyed by the line id
 // the server keeps on the draft. Survives a reload because it comes from the draft.
-function kitchenLineSignature(i){return [String(i.id||i.product_id||''),String(i.sizeId||''),(i.addons||[]).map(a=>String(a.id)).sort().join('+'),String(i.note||'')].join('|');}
+function kitchenLineSignature(i){return [String(i.id||i.product_id||''),String(i.sizeId||''),(i.addons||[]).map(a=>String(a.id)).sort().join('+'),(i.options||[]).map(o=>String(o.groupId)+':'+String(o.productId)).sort().join('+'),String(i.note||'')].join('|');}
 // Drafts created before line ids existed still count: match those lines by
 // their content instead of pretending nothing was ever sent.
 function draftSentQty(){const sent={};(currentKitchenDraft?.items||[]).forEach(i=>{const k=i.lineId?('L:'+i.lineId):('S:'+kitchenLineSignature(i));sent[k]=(sent[k]||0)+(Number(i.qty)||0);});return sent;}
@@ -191,7 +191,7 @@ function pendingKitchenLines(){
  cart.forEach(line=>{
   const already=sent['L:'+line.lineId]??sent['S:'+kitchenLineSignature(line)]??0;const delta=(Number(line.qty)||0)-already;
   if(!(delta>0))return;
-  out.push({lineId:newLineId(),id:String(line.product_id),name:line.name,code:line.code||'',qty:delta,price:line.price,sizeId:line.sizeId||null,sizeName:line.sizeName||'',addons:line.addons||[],note:line.note||'',discount:line.discount||{type:'none',value:0}});
+  out.push({lineId:newLineId(),id:String(line.product_id),name:line.name,code:line.code||'',qty:delta,price:line.price,sizeId:line.sizeId||null,sizeName:line.sizeName||'',addons:line.addons||[],options:line.options||[],note:line.note||'',discount:line.discount||{type:'none',value:0}});
  });
  return out;
 }

@@ -2062,6 +2062,38 @@ window.removeFromCart = function (index) {
 let pendingProduct = null;
 let selectedAddons = [];
 let selectedSize = null; // {id, name, price}
+let selectedOptions = []; // [{groupId, groupName, productId, name, priceDelta}]
+
+// Option groups: "choose 2 from these", "choose 4 from those". A group carries a
+// minimum, a maximum and its own list of choices, each with a price delta that
+// may be zero (the choice is already inside the box price).
+function optionGroupsOf(product) {
+  const groups = product && Array.isArray(product.optionGroups) ? product.optionGroups : [];
+  return groups.filter(g => g && String(g.name || '').trim() && Array.isArray(g.choices) && g.choices.length);
+}
+function optionGroupLimits(group) {
+  const max = Number(group.max);
+  const min = Number(group.min);
+  const required = group.required !== false;
+  const limit = Number.isFinite(max) && max > 0 ? Math.floor(max) : ((group.choices || []).length);
+  const low = Number.isFinite(min) && min > 0 ? Math.floor(min) : 0;
+  return { min: required ? Math.max(1, low) : low, max: limit, required: required };
+}
+function optionGroupChoices(group) {
+  const parts = window.DB.getParts();
+  return (group.choices || []).map(function (choice) {
+    const id = String(choice && (choice.productId ?? choice.id));
+    const part = parts.find(function (p) { return String(p.id) === id; });
+    if (!part || part.isActive === false) return null;
+    return { productId: id, name: part.name, priceDelta: Number(choice && choice.priceDelta) || 0 };
+  }).filter(Boolean);
+}
+function optionsSignature(options) {
+  return (options || []).map(function (o) { return String(o.groupId) + ':' + String(o.productId); }).sort().join(',');
+}
+function optionsPrice(options) {
+  return (options || []).reduce(function (sum, o) { return sum + (Number(o.priceDelta) || 0); }, 0);
+}
 
 function addToCart(product) {
   if (!hasOpenShift()) { window.requireOpenShift(); return; }
@@ -2069,6 +2101,7 @@ function addToCart(product) {
   if (isBundleProduct) {
     if (product.isActive === false) { posAlert('This offer is stopped, so it cannot be sold.', 'العرض موقوف، فمش ينفع يتباع.'); return; }
     if (product.recipeAvailable === false) { posAlert('This offer is not available: ' + (product.recipeUnavailableReason || 'check the offer items'), 'العرض غير متاح: ' + (product.recipeUnavailableReason || 'راجع أصناف العرض')); return; }
+    if (optionGroupsOf(product).length) { prodWithAddons(product); return; }
     addItemToCartFinal(product, [], null);
     return;
   }
@@ -2081,8 +2114,9 @@ function addToCart(product) {
   const hasSpecificAddons = product.allowedAddons && product.allowedAddons.length > 0;
   const allowsAll = !!product.allowAllAddons;
   const hasSizes = !!product.hasSizes;
+  const hasOptions = optionGroupsOf(product).length > 0;
 
-  if (hasSizes || hasSpecificAddons || allowsAll) {
+  if (hasSizes || hasSpecificAddons || allowsAll || hasOptions) {
     prodWithAddons(product);
   } else {
     addItemToCartFinal(product, [], null);
@@ -2093,6 +2127,7 @@ function prodWithAddons(product) {
   pendingProduct = product;
   selectedAddons = [];
   selectedSize = null;
+  selectedOptions = [];
 
   const modal = document.getElementById('addonsModal');
   document.getElementById('addonsProductTitle').textContent = product.name;
@@ -2131,6 +2166,8 @@ function prodWithAddons(product) {
     sizeArea.style.display = 'none';
     selectedSize = null; // Single product
   }
+
+  renderOptionGroups(product);
 
   // Setup Addons
   const list = document.getElementById('addonsList');
@@ -2171,6 +2208,86 @@ function prodWithAddons(product) {
   }
 }
 
+function renderOptionGroups(product) {
+  const area = document.getElementById('option-groups-area');
+  if (!area) return;
+  const groups = optionGroupsOf(product);
+  area.innerHTML = '';
+  if (!groups.length) { area.style.display = 'none'; return; }
+  const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+  area.style.display = 'block';
+  groups.forEach(function (group) {
+    const limits = optionGroupLimits(group);
+    const box = document.createElement('div');
+    box.style.cssText = 'border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;margin-bottom:8px;background:#f8fafc;';
+    const head = document.createElement('div');
+    head.style.cssText = 'font-weight:800;font-size:13px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px;';
+    const title = document.createElement('span');
+    title.textContent = group.name;
+    const hint = document.createElement('span');
+    const need = limits.min === limits.max ? String(limits.max) : (limits.min + '-' + limits.max);
+    hint.textContent = (ar ? 'اختار ' : 'choose ') + need;
+    hint.style.cssText = 'color:#b45309;font-weight:700;font-size:12px;';
+    head.appendChild(title); head.appendChild(hint);
+    box.appendChild(head);
+    const choices = optionGroupChoices(group);
+    if (!choices.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'font-size:12px;color:#b91c1c;';
+      empty.textContent = ar ? 'مفيش أصناف متاحة في المجموعة دي.' : 'No available items in this group.';
+      box.appendChild(empty);
+    }
+    choices.forEach(function (choice) {
+      const label = document.createElement('label');
+      label.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:5px 2px;cursor:pointer;font-size:13px;';
+      const left = document.createElement('span');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = choice.productId;
+      cb.dataset.groupId = String(group.id ?? group.name);
+      cb.dataset.groupName = String(group.name);
+      cb.dataset.name = choice.name;
+      cb.dataset.price = String(choice.priceDelta);
+      cb.onchange = function () { toggleOptionSelection(cb); };
+      left.appendChild(cb);
+      left.appendChild(document.createTextNode(' ' + choice.name));
+      const right = document.createElement('span');
+      right.style.cssText = 'color:' + (choice.priceDelta > 0 ? '#b45309' : '#64748b') + ';font-weight:700;';
+      right.textContent = choice.priceDelta > 0 ? '+' + choice.priceDelta.toFixed(2) : (ar ? 'داخل السعر' : 'included');
+      label.appendChild(left); label.appendChild(right);
+      box.appendChild(label);
+    });
+    area.appendChild(box);
+  });
+}
+
+function toggleOptionSelection(cb) {
+  const groupId = String(cb.dataset.groupId);
+  const groups = optionGroupsOf(pendingProduct);
+  const group = groups.find(function (g) { return String(g.id ?? g.name) === groupId; });
+  const limits = optionGroupLimits(group || {});
+  const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+  if (cb.checked) {
+    const already = selectedOptions.filter(function (o) { return String(o.groupId) === groupId; }).length;
+    if (limits.max && already >= limits.max) {
+      cb.checked = false;
+      posAlert('You can choose up to ' + limits.max + ' from "' + (group ? group.name : '') + '".', 'تقدر تختار ' + limits.max + ' بس من "' + (group ? group.name : '') + '".');
+      return;
+    }
+    selectedOptions.push({
+      groupId: groupId,
+      groupName: cb.dataset.groupName,
+      productId: String(cb.value),
+      name: cb.dataset.name,
+      priceDelta: parseFloat(cb.dataset.price) || 0
+    });
+  } else {
+    selectedOptions = selectedOptions.filter(function (o) {
+      return !(String(o.groupId) === groupId && String(o.productId) === String(cb.value));
+    });
+  }
+}
+
 function toggleAddonSelection(cb) {
   // Keep original ID type — may be string (MongoDB) or int (localStorage)
   const rawId = cb.value;
@@ -2193,8 +2310,29 @@ function confirmAddons() {
       return;
     }
 
+    // Every option group must be satisfied before the line can go into the cart.
+    const groups = optionGroupsOf(pendingProduct);
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      const limits = optionGroupLimits(group);
+      const groupId = String(group.id ?? group.name);
+      const count = selectedOptions.filter(function (o) { return String(o.groupId) === groupId; }).length;
+      if (!limits.required && count === 0) continue;
+      if (count < limits.min) {
+        posAlert(
+          (limits.min === limits.max ? 'Choose exactly ' + limits.min : 'Choose at least ' + limits.min) + ' from "' + group.name + '".',
+          (limits.min === limits.max ? 'اختار ' + limits.min : 'اختار ' + limits.min + ' على الأقل') + ' من "' + group.name + '".'
+        );
+        return;
+      }
+      if (count > limits.max) {
+        posAlert('Choose at most ' + limits.max + ' from "' + group.name + '".', 'اختار ' + limits.max + ' كتير من "' + group.name + '".');
+        return;
+      }
+    }
+
     const note = document.getElementById('addonModalNote').value.trim();
-    addItemToCartFinal(pendingProduct, selectedAddons, selectedSize, note);
+    addItemToCartFinal(pendingProduct, selectedAddons, selectedSize, note, selectedOptions);
     closeAddonsModal();
   }
 }
@@ -2204,38 +2342,44 @@ function closeAddonsModal() {
   pendingProduct = null;
   selectedAddons = [];
   selectedSize = null;
+  selectedOptions = [];
+  const area = document.getElementById('option-groups-area');
+  if (area) { area.innerHTML = ''; area.style.display = 'none'; }
 }
 
 window.confirmAddons = confirmAddons;
 window.closeAddonsModal = closeAddonsModal;
 window.toggleAddonSelection = toggleAddonSelection;
 
-function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
+function addItemToCartFinal(product, addons = [], sizeObj = null, note = '', options = []) {
   addons.sort((a, b) => a.id - b.id);
   const addonSignature = addons.map(a => a.id).join(',');
   const sizeSignature = sizeObj ? sizeObj.id : 'single';
+  const optionSignature = optionsSignature(options);
 
   // Snapshot Cost
   const baseCost = sizeObj ? (sizeObj.cost || 0) : (product.cost || 0);
-  let totalCost = baseCost;
-  addons.forEach(a => totalCost += (a.cost || 0)); // Assuming add-ons have cost property snapshot?
-  // Add-ons usually just price in 'addon-select', we might need to fetch cost.
-  // The 'addons' array processed in toggleAddonSelection doesn't have cost. 
-  // Let's fix that. We need to look up cost.
 
   // Re-fetch add-on costs from DB to be safe
   const addonCosts = addons.reduce((sum, a) => {
     const part = window.DB.getPart(a.id);
     return sum + (part ? (part.cost || 0) : 0);
   }, 0);
+  // A chosen option that is a stocked item leaves stock with the box, so its
+  // cost belongs to the line too.
+  const optionCosts = (options || []).reduce((sum, o) => {
+    const part = window.DB.getPart(o.productId);
+    return sum + (part ? (part.cost || 0) : 0);
+  }, 0);
 
-  totalCost = baseCost + addonCosts;
+  const totalCost = baseCost + addonCosts + optionCosts;
 
-  // Unique signature covers Size + Addons
+  // Unique signature covers Size + Addons + chosen options
   const existingItem = cart.find(i =>
     i.product_id === product.id &&
     i.addonSignature === addonSignature &&
-    i.sizeSignature === sizeSignature
+    i.sizeSignature === sizeSignature &&
+    (i.optionSignature || '') === optionSignature
   );
 
   // If Size selected, use Size Price. Else Product Price.
@@ -2247,6 +2391,7 @@ function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
   } else {
     let unitPrice = basePrice;
     addons.forEach(a => unitPrice += a.price);
+    unitPrice += optionsPrice(options);
 
     cart.push({
       lineId: (function () { try { return crypto.randomUUID(); } catch (e) { return 'L-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); } })(),
@@ -2263,6 +2408,10 @@ function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
       addonSignature: addonSignature,
       sizeSignature: sizeSignature,
       sizeId: sizeObj ? sizeObj.id : null,
+      options: (options || []).map(function (o) {
+        return { groupId: o.groupId, groupName: o.groupName, productId: String(o.productId), name: o.name, priceDelta: Number(o.priceDelta) || 0, qty: 1 };
+      }),
+      optionSignature: optionSignature,
       bundleItems: bundleIsProduct ? (product.bundleItems || []).map(line => {
         const component = window.DB.getPart(line.productId);
         return { productId: String(line.productId), name: component ? component.name : '', qty: Number(line.qty) || 1, sizeName: line.sizeName || '' };
@@ -2372,6 +2521,7 @@ window.selectCartSize = function(sizeId) {
       if (item.addons) {
         item.addons.forEach(a => unitPrice += a.price);
       }
+      unitPrice += optionsPrice(item.options);
       item.price = unitPrice;
       item.basePrice = basePrice;
 
@@ -2380,7 +2530,11 @@ window.selectCartSize = function(sizeId) {
         const part = window.DB.getPart(a.id);
         return sum + (part ? (part.cost || 0) : 0);
       }, 0);
-      item.cost = baseCost + addonCosts;
+      const optionCosts = (item.options || []).reduce((sum, o) => {
+        const part = window.DB.getPart(o.productId);
+        return sum + (part ? (part.cost || 0) : 0);
+      }, 0);
+      item.cost = baseCost + addonCosts + optionCosts;
 
       updateCartDisplay();
     }
@@ -2440,6 +2594,11 @@ function updateCartDisplay() {
     if (item.addons && item.addons.length > 0) {
       addonsHtml = `<div class="text-[9px] text-slate-400 mt-0.5 ml-1">` +
         item.addons.map(a => `+ ${a.name}`).join(', ') +
+        `</div>`;
+    }
+    if (item.options && item.options.length > 0) {
+      addonsHtml += `<div class="text-[9px] text-emerald-600 font-bold mt-0.5 ml-1">` +
+        item.options.map(o => `• ${o.name}${Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : ''}`).join(', ') +
         `</div>`;
     }
 
@@ -2889,6 +3048,7 @@ async function completeSale(method) {
       basePrice: item.basePrice,
       cost: item.cost,
       sizeId: item.sizeId,
+      options: item.options || [],
       discount: item.discount,
       note: [item.note || '', item.bundleItems && item.bundleItems.length ? 'عرض يشمل: ' + item.bundleItems.map(b => b.name + (b.sizeName ? ' (' + b.sizeName + ')' : '') + ' ×' + b.qty).join(' + ') : ''].filter(Boolean).join(' | '),
       addons: item.addons || []
@@ -3207,10 +3367,18 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     if (item.addons && item.addons.length > 0) {
       addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
     }
+    // The choices inside the box print under the item, priced when they carry a delta.
+    const optionNames = (item.options || []).map(function (o) {
+      return o.name + (Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : '');
+    });
+    if (optionNames.length) {
+      addonsText += `<div style="font-size:10px; color:#555;">• ${optionNames.join(' • ')}</div>`;
+    }
 
     receiptItemRows.push({
       name: itemName,
       addons: (item.addons && item.addons.length) ? item.addons.map(a => a.name).join(', ') : '',
+      options: optionNames.join(' • '),
       qty: qty,
       price: price.toFixed(2),
       total: originalTotal.toFixed(2),

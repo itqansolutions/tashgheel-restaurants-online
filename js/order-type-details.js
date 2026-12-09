@@ -143,6 +143,7 @@
 
         var body = (rows || []).map(function (row) {
             var nameCell = '<td style="text-align:left;word-break:break-word;">' + esc(row.name);
+            if (row.options) nameCell += '<div style="font-size:0.85em;color:#555;">\u2022 ' + esc(row.options) + '</div>';
             if (row.addons) nameCell += '<div style="font-size:0.85em;color:#555;">+ ' + esc(row.addons) + '</div>';
             nameCell += '</td>';
 

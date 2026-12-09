@@ -510,10 +510,17 @@ window.printStoredReceipt = async function (receiptId) {
         if (item.addons && item.addons.length > 0) {
             addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
         }
+        const optionNames = (item.options || []).map(function (o) {
+            return o.name + (Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : '');
+        });
+        if (optionNames.length) {
+            addonsText += `<div style="font-size:10px; color:#555;">\u2022 ${optionNames.join(' \u2022 ')}</div>`;
+        }
 
         receiptItemRows.push({
             name: itemName,
             addons: (item.addons && item.addons.length) ? item.addons.map(a => a.name).join(', ') : '',
+            options: optionNames.join(' \u2022 '),
             qty: qty,
             price: price.toFixed(2),
             total: originalTotal.toFixed(2),

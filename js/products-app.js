@@ -347,6 +347,8 @@ function loadProducts() {
 
 // Global Add-ons & Sizes State
 let allowedAddons = []; // Array of Product IDs
+// Option groups: { id, name, min, max, required, choices: [{ productId, priceDelta }] }
+let currentOptionGroups = [];
 let currentBundleItems = []; // [{ productId, sizeId, sizeName, qty }] for bundle/box products
 let currentSizes = []; // { id: timestamp, name, price, cost: 0, recipe: [] }
 let currentSingleRecipe = [];
@@ -371,6 +373,12 @@ function openProductModal() {
   // Bundle Reset
   currentBundleItems = [];
   renderBundleItems();
+
+  // Option groups Reset
+  currentOptionGroups = [];
+  renderOptionGroups();
+  const groupNameInput = document.getElementById('option-group-name');
+  if (groupNameInput) groupNameInput.value = '';
 
   // Addons Reset
   allowedAddons = [];
@@ -598,6 +606,110 @@ window.addAllowedAddon = addAllowedAddon;
 window.removeAllowedAddon = removeAllowedAddon;
 window.toggleAddonsContainer = toggleAddonsContainer;
 
+// ---- Option groups: "choose 2" / "choose 4" boxes -------------------------
+function optionChoiceProducts() {
+  const editing = String(document.getElementById('product-id')?.value || '');
+  return window.DB.getParts().filter(function (p) {
+    if (String(p.id) === editing) return false;
+    return !(p.itemType === 'bundle' || p.type === 'bundle');
+  });
+}
+
+window.addOptionGroup = function () {
+  const name = (document.getElementById('option-group-name').value || '').trim();
+  const min = parseInt(document.getElementById('option-group-min').value, 10);
+  const max = parseInt(document.getElementById('option-group-max').value, 10);
+  const required = document.getElementById('option-group-required').checked;
+  if (!name) return alert(M('Give the group a name', 'اكتب اسم المجموعة'));
+  if (!Number.isFinite(max) || max < 1) return alert(M('The maximum must be at least 1', 'الأكثر لازم يكون 1 على الأقل'));
+  if (!Number.isFinite(min) || min < 0) return alert(M('The minimum cannot be negative', 'الأقل مش ينفع يكون بالسالب'));
+  if (min > max) return alert(M('The minimum cannot be more than the maximum', 'الأقل مش ينفع يكون أكبر من الأكثر'));
+  if (required && min === 0) return alert(M('A required group needs a minimum of at least 1', 'المجموعة الإجبارية لازم الأقل فيها 1 على الأقل'));
+  currentOptionGroups.push({ id: 'G' + Date.now() + Math.floor(Math.random() * 1000), name: name, min: min, max: max, required: required, choices: [] });
+  document.getElementById('option-group-name').value = '';
+  renderOptionGroups();
+};
+
+window.removeOptionGroup = function (index) {
+  currentOptionGroups.splice(index, 1);
+  renderOptionGroups();
+};
+
+window.addOptionChoice = function (groupIndex) {
+  const select = document.getElementById('option-choice-select-' + groupIndex);
+  const deltaInput = document.getElementById('option-choice-delta-' + groupIndex);
+  if (!select || !select.value) return alert(M('Pick an item to offer', 'اختار صنف يتعرض'));
+  const delta = parseFloat(deltaInput && deltaInput.value) || 0;
+  if (delta < 0) return alert(M('A choice cannot make the price lower', 'الاختيار مش ينفع يقلل السعر'));
+  const group = currentOptionGroups[groupIndex];
+  if (!group) return;
+  if ((group.choices || []).some(function (choice) { return String(choice.productId) === String(select.value); })) {
+    return alert(M('This item is already in the group', 'الصنف ده موجود في المجموعة بالفعل'));
+  }
+  group.choices.push({ productId: String(select.value), priceDelta: delta });
+  if (deltaInput) deltaInput.value = '0';
+  renderOptionGroups();
+};
+
+window.removeOptionChoice = function (groupIndex, choiceIndex) {
+  const group = currentOptionGroups[groupIndex];
+  if (!group) return;
+  group.choices.splice(choiceIndex, 1);
+  renderOptionGroups();
+};
+
+window.renderOptionGroups = function () {
+  const list = document.getElementById('option-groups-list');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!currentOptionGroups.length) {
+    list.innerHTML = '<p class="text-xs text-slate-400">' + M('No choices yet. Add a group when the item asks the cashier to pick, like a box of 6 that says "choose 4".', 'لسه مفيش اختيارات. ضيف مجموعة لو الصنف بيطلب من الكاشير يختار، زي بوكس 6 مكتوب عليه "اختار 4".') + '</p>';
+    return;
+  }
+  const products = optionChoiceProducts();
+  currentOptionGroups.forEach(function (group, groupIndex) {
+    const card = document.createElement('div');
+    card.className = 'border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2';
+    const need = Number(group.min) === Number(group.max) ? String(group.max) : (group.min + ' - ' + group.max);
+    const head = document.createElement('div');
+    head.className = 'flex items-center justify-between gap-2';
+    head.innerHTML = '<div><span class="font-bold text-sm text-slate-800">' + group.name + '</span>'
+      + '<span class="ml-2 text-[11px] px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold">' + M('choose ', 'اختار ') + need + '</span>'
+      + '<span class="ml-2 text-[11px] px-2 py-0.5 rounded ' + (group.required !== false ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600') + ' font-bold">'
+      + (group.required !== false ? M('required', 'إجباري') : M('optional', 'اختياري')) + '</span></div>'
+      + '<button type="button" onclick="removeOptionGroup(' + groupIndex + ')" class="text-red-500 hover:text-red-700 font-bold text-sm">' + M('Remove group', 'حذف المجموعة') + '</button>';
+    card.appendChild(head);
+
+    const choices = document.createElement('div');
+    choices.className = 'space-y-1';
+    if (!(group.choices || []).length) {
+      choices.innerHTML = '<p class="text-xs text-slate-400">' + M('No items in this group yet.', 'مفيش أصناف في المجموعة دي لسه.') + '</p>';
+    }
+    (group.choices || []).forEach(function (choice, choiceIndex) {
+      const part = window.DB.getPart(choice.productId);
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5';
+      row.innerHTML = '<span class="text-sm text-slate-700">' + (part ? part.name : M('Item #', 'صنف #') + choice.productId) + '</span>'
+        + '<span class="flex items-center gap-3"><span class="text-xs font-bold ' + (Number(choice.priceDelta) > 0 ? 'text-amber-700' : 'text-slate-500') + '">'
+        + (Number(choice.priceDelta) > 0 ? '+' + Number(choice.priceDelta).toFixed(2) : M('included', 'داخل السعر')) + '</span>'
+        + '<button type="button" onclick="removeOptionChoice(' + groupIndex + ',' + choiceIndex + ')" class="text-red-500 hover:text-red-700 font-bold">x</button></span>';
+      choices.appendChild(row);
+    });
+    card.appendChild(choices);
+
+    const adder = document.createElement('div');
+    adder.className = 'flex flex-wrap gap-2 items-center';
+    const optionsHtml = products.map(function (p) {
+      return '<option value="' + p.id + '">' + (p.name || '') + '</option>';
+    }).join('');
+    adder.innerHTML = '<select id="option-choice-select-' + groupIndex + '" class="flex-1 min-w-[160px] px-3 py-2 border border-slate-200 rounded-lg bg-white text-sm">' + optionsHtml + '</select>'
+      + '<input type="number" id="option-choice-delta-' + groupIndex + '" step="0.01" min="0" value="0" class="w-24 px-3 py-2 border border-slate-200 rounded-lg text-sm" title="' + M('Price added by this choice', 'السعر اللي بيزيد بالاختيار') + '">'
+      + '<button type="button" onclick="addOptionChoice(' + groupIndex + ')" class="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold">' + M('+ Add choice', '+ إضافة اختيار') + '</button>';
+    card.appendChild(adder);
+    list.appendChild(card);
+  });
+};
+
 // CRUD
 async function handleAddProduct(e) {
   e.preventDefault();
@@ -709,6 +821,19 @@ async function handleAddProduct(e) {
 
     hasSizes: hasSizes,
     sizes: hasSizes ? finalSizes : [],
+    // Choices inside the item ("choose 2" boxes). Empty means the item has none.
+    optionGroups: currentOptionGroups.map(function (group) {
+      return {
+        id: String(group.id),
+        name: String(group.name || '').trim(),
+        min: Number(group.min) || 0,
+        max: Number(group.max) || 0,
+        required: group.required !== false,
+        choices: (group.choices || []).map(function (choice) {
+          return { productId: String(choice.productId), priceDelta: Number(choice.priceDelta) || 0 };
+        })
+      };
+    }).filter(function (group) { return group.name && group.choices.length; }),
     createdAt: id ? undefined : new Date().toISOString()
   };
 
@@ -893,6 +1018,19 @@ window.editProduct = (id) => {
     }
   }
   setItemType(type);
+
+  // Load option groups
+  currentOptionGroups = Array.isArray(product.optionGroups)
+    ? product.optionGroups.map(group => ({
+        id: group.id != null ? group.id : Date.now() + Math.random(),
+        name: group.name || '',
+        min: Number(group.min) || 0,
+        max: Number(group.max) || 0,
+        required: group.required !== false,
+        choices: (group.choices || []).map(choice => ({ productId: String(choice.productId ?? choice.id), priceDelta: Number(choice.priceDelta) || 0 }))
+      }))
+    : [];
+  renderOptionGroups();
 
   // Load bundle items
   currentBundleItems = Array.isArray(product.bundleItems) ? product.bundleItems.map(line => ({ ...line })) : [];

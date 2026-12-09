@@ -844,6 +844,7 @@ window.buildKitchenTicketHtml = function (sale, ps) {
                         <div class="name">${esc(item.name)}</div>
                         ${item.sizeName ? `<div>(${esc(item.sizeName)})</div>` : ''}
                         ${itemNote ? `<span class="item-note">** ${esc(itemNote)} **</span>` : ''}
+                        ${(item.options || []).map(function (o) { return `<div class="addons">• ${esc(o.name)}</div>`; }).join('')}
                         ${(item.addons || []).map(function (a) { return `<div class="addons">+ ${esc(a.name)}</div>`; }).join('')}
                     </div>
                 </div>
