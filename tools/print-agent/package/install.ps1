@@ -53,12 +53,16 @@ try {
   Write-Host '[4/5] بشغّل البرنامج...'
   $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
   $trayVbs = Join-Path $installDir 'launch-tray.vbs'
-  Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $trayVbs) -WindowStyle Hidden | Out-Null
+  # Give the tray its own output handles: without this it inherits whatever console
+  # or pipe started the install (a CI log pipe, for one) and holds it open forever.
+  $trayOut = Join-Path $env:TEMP 'tashgheel-tray-launch.out'
+  $trayErr = Join-Path $env:TEMP 'tashgheel-tray-launch.err'
+  Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $trayVbs) -WindowStyle Hidden -RedirectStandardOutput $trayOut -RedirectStandardError $trayErr | Out-Null
   $h = Wait-TashgheelAgent -Port $port -Seconds 30
   if (-not $h) {
     # The previous tray may still have held its single-instance lock.
     Start-Sleep -Seconds 2
-    Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $trayVbs) -WindowStyle Hidden | Out-Null
+    Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $trayVbs) -WindowStyle Hidden -RedirectStandardOutput $trayOut -RedirectStandardError $trayErr | Out-Null
     $h = Wait-TashgheelAgent -Port $port -Seconds 30
   }
   if (-not $h) { throw ('the print agent did not answer on 127.0.0.1:' + $port) }

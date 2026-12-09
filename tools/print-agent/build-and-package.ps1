@@ -21,7 +21,7 @@ $packageSrc = Join-Path $agentDir 'package'
 $exe = Join-Path $agentDir 'TashgheelPrintAgent.exe'
 $sumatra = Join-Path $agentDir 'SumatraPDF.exe'
 
-function Step { param([string]$Text) Write-Host ''; Write-Host ('=== ' + $Text) }
+function Step { param([string]$Text) Write-Host ''; Write-Host ('=== ' + $Text + '  (' + (Get-Date).ToString('HH:mm:ss') + ')') }
 
 Step 'version'
 $agentSource = Get-Content -LiteralPath (Join-Path $agentDir 'agent.js') -Raw

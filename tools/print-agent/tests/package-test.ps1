@@ -65,7 +65,14 @@ function Invoke-Bat {
   param([string]$Bat, [string]$Arguments)
   $dir = Split-Path -Parent $Bat
   $leaf = Split-Path -Leaf $Bat
-  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c {0} {1}' -f $leaf, $Arguments) -WorkingDirectory $dir -Wait -PassThru -NoNewWindow
+  # Start-Process -Wait also waits for every process the batch file leaves behind,
+  # and INSTALL.bat leaves the tray and the agent running, so it would never return.
+  # Wait for cmd.exe itself only, with a cap so a stuck install fails instead of hanging.
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c {0} {1}' -f $leaf, $Arguments) -WorkingDirectory $dir -PassThru -NoNewWindow
+  if (-not $p.WaitForExit(180000)) {
+    try { $p.Kill() } catch { }
+    return 124
+  }
   return $p.ExitCode
 }
 

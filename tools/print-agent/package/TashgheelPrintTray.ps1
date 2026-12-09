@@ -60,7 +60,11 @@ function Start-AgentHidden {
   }
   $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
   try {
-    Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $script:LaunchAgentVbs) -WindowStyle Hidden | Out-Null
+    # Own output handles, so the agent never inherits (and holds open) the console
+    # or pipe the tray itself was started from.
+    $agentOut = Join-Path $env:TEMP 'tashgheel-agent-launch.out'
+    $agentErr = Join-Path $env:TEMP 'tashgheel-agent-launch.err'
+    Start-Process -FilePath $wscript -ArgumentList ('"{0}"' -f $script:LaunchAgentVbs) -WindowStyle Hidden -RedirectStandardOutput $agentOut -RedirectStandardError $agentErr | Out-Null
   } catch {
     Write-TrayLog ('could not start the agent: ' + $_.Exception.Message)
     return $false
