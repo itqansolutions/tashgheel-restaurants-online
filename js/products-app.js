@@ -1225,7 +1225,9 @@ function renderRecipeSizeButtons() {
 
   currentSizes.forEach(function (s) {
     const active = String(currentEditingSizeId) === String(s.id);
-    const count = (s.recipe || []).length;
+    // The size being edited keeps its lines in currentSingleRecipe until the
+    // recipe is flushed, so show the live count for it.
+    const count = active ? currentSingleRecipe.length : (s.recipe || []).length;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 12px;border-radius:10px;border:1px solid ' +
