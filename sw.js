@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v68-perm-nav';
+const CACHE_NAME = 'tashgheel-cache-v69-print-loopback';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
