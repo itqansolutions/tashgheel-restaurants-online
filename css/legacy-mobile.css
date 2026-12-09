@@ -11,7 +11,7 @@
   .top-bar h1 { font-size: 1.05rem; margin: 0; }
   .content-area { padding: 12px; }
   .lm-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 10px; background: #1e293b; color: #fff; font-size: 22px; cursor: pointer; }
-  .language-switcher { top: 8px; right: 8px; gap: 4px; }
+  .language-switcher { position: fixed !important; top: 6px; right: 8px !important; left: auto !important; bottom: auto !important; gap: 4px; z-index: 9500; }
   .language-switcher .lang-btn { padding: 5px 10px; font-size: .75rem; }
   .summary-card, .summary-cards { grid-template-columns: 1fr !important; display: grid; gap: 10px; }
   .summary-item h3, .summary-card h3 { font-size: 1.5rem; }
