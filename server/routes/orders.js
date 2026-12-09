@@ -141,9 +141,9 @@ router.patch('/:id/items',async(req,res)=>{
                 const candidate={...(existing||{}),...(existing?.modifiers?.stockSelection||{}),...input};
                 if(existing && String(input.productId ?? input.id ?? existing.productId)!==String(existing.productId)) fail('Product cannot be changed on an existing line',400);
                 const item=(req.userRole==='customer'?await customerOrderItems(tx,req.tenantId,[candidate],catalog):snapshotItems([candidate],catalog))[0];
-                const data={qty:item.qty,price:item.price,note:item.note,cost:item.cost,modifiers:{stockSelection:{sizeId:item.sizeId,sizeName:item.sizeName,addons:item.addons||[]}}};
+                const data={qty:item.qty,price:item.price,note:item.note,cost:item.cost,modifiers:{stockSelection:{sizeId:item.sizeId,sizeName:item.sizeName,addons:item.addons||[],options:item.options||[]}}};
                 if(existing) await tx.orderItem.update({where:{id:existing.id},data});
-                else await tx.orderItem.create({data:{...data,orderId:order.id,productId:String(item.id),productCode:item.productCode||item.code,name:item.name,addedBy:req.userRole==='customer'?'customer':req.userId||'waiter',lineId:item.lineId||genLineId(),modifiers:{stockSelection:{sizeId:item.sizeId,sizeName:item.sizeName,addons:item.addons||[]}}}});
+                else await tx.orderItem.create({data:{...data,orderId:order.id,productId:String(item.id),productCode:item.productCode||item.code,name:item.name,addedBy:req.userRole==='customer'?'customer':req.userId||'waiter',lineId:item.lineId||genLineId(),modifiers:{stockSelection:{sizeId:item.sizeId,sizeName:item.sizeName,addons:item.addons||[],options:item.options||[]}}}});
             }
             return tx.order.update({where:{id:order.id},data:{version:{increment:1},lastActivityAt:new Date()},include:{items:true}});
         });res.json({success:true,version:order.version,order:customerOrderView(req,order)});

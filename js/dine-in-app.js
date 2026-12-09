@@ -375,6 +375,9 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                             <span class="material-symbols-outlined text-[11px]">${s.icon}</span>${s.label}
                         </span>
                     </div>
+                    ${((item.modifiers && item.modifiers.stockSelection && item.modifiers.stockSelection.options) || []).length
+                        ? `<p class="text-[11px] text-emerald-400 font-bold truncate mt-0.5">• ${(item.modifiers.stockSelection.options).map(o => fbText(o.name) + (Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : '')).join(' • ')}</p>`
+                        : ''}
                     ${item.note ? `<p class="text-xs text-amber-400/80 truncate mt-0.5">📝 ${fbText(item.note)}</p>` : ''}
                     <p class="text-xs text-slate-400 mt-1">
                         ${item.qty} × ${formatCurrency(item.price)} = <span class="font-bold text-amber-400 font-mono">${formatCurrency(itemLineTotal)} EGP</span>
@@ -480,11 +483,151 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         if (!activeOrderId) return;
         const p = products.find(prod => String(prod.id) === String(productId));
         if (!p) return;
+        // A box that asks the waiter to pick ("choose 4") opens the chooser first.
+        if (dineInOptionGroups(p).length) return openOptionChooser(p);
+        return submitLine(p, []);
+    }
 
+    // ---- choices inside an item (option groups), same rules as the POS --------
+    function dineInOptionGroups(product) {
+        const groups = product && Array.isArray(product.optionGroups) ? product.optionGroups : [];
+        return groups.filter(g => g && String(g.name || '').trim() && Array.isArray(g.choices) && g.choices.length);
+    }
+    function dineInGroupLimits(group) {
+        const max = Number(group.max);
+        const min = Number(group.min);
+        const required = group.required !== false;
+        const limit = Number.isFinite(max) && max > 0 ? Math.floor(max) : ((group.choices || []).length);
+        const low = Number.isFinite(min) && min > 0 ? Math.floor(min) : 0;
+        return { min: required ? Math.max(1, low) : low, max: limit, required: required };
+    }
+    function dineInOptionChoices(group) {
+        return (group.choices || []).map(choice => {
+            const id = String(choice && (choice.productId ?? choice.id));
+            const part = products.find(x => String(x.id) === id);
+            if (!part || part.isActive === false) return null;
+            return { productId: id, name: part.name, priceDelta: Number(choice && choice.priceDelta) || 0 };
+        }).filter(Boolean);
+    }
+    function openOptionChooser(product) {
+        const groups = dineInOptionGroups(product);
+        const chosen = [];
+        const old = document.getElementById('dineOptionChooser');
+        if (old) old.remove();
+        const dlg = document.createElement('dialog');
+        dlg.id = 'dineOptionChooser';
+        dlg.setAttribute('dir', localStorage.getItem('pos_language') === 'ar' ? 'rtl' : 'ltr');
+        dlg.style.cssText = 'margin:auto;padding:0;border:0;border-radius:16px;width:460px;max-width:94vw;max-height:88vh;overflow:hidden;background:#0f172a;color:#e2e8f0;box-shadow:0 24px 60px rgba(0,0,0,.45)';
+        const head = document.createElement('div');
+        head.style.cssText = 'padding:14px 18px;border-bottom:1px solid #1e293b;font-weight:800;font-size:15px;display:flex;justify-content:space-between;gap:10px;align-items:center';
+        head.innerHTML = '<span>' + fbText(product.name) + '</span><span id="dineOptionPrice" style="color:#fbbf24;font-size:14px"></span>';
+        const body = document.createElement('div');
+        body.style.cssText = 'padding:12px 18px;max-height:58vh;overflow:auto';
+        const foot = document.createElement('div');
+        foot.style.cssText = 'padding:12px 18px;border-top:1px solid #1e293b;display:flex;gap:10px';
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.textContent = label('Add to order', 'إضافة للطلب');
+        confirmBtn.style.cssText = 'flex:1;padding:11px;border:0;border-radius:10px;background:#f59e0b;color:#0f172a;font-weight:800;cursor:pointer';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = label('Cancel', 'إلغاء');
+        cancelBtn.style.cssText = 'flex:1;padding:11px;border:1px solid #334155;border-radius:10px;background:transparent;color:#cbd5e1;font-weight:700;cursor:pointer';
+        cancelBtn.onclick = () => dlg.close();
+        foot.append(confirmBtn, cancelBtn);
+
+        const priceOf = () => (Number(product.price) || 0) + chosen.reduce((sum, o) => sum + o.priceDelta, 0);
+        const paint = () => {
+            const el = document.getElementById('dineOptionPrice');
+            if (el) el.textContent = formatCurrency(priceOf());
+        };
+
+        groups.forEach(group => {
+            const limits = dineInGroupLimits(group);
+            const groupId = String(group.id ?? group.name);
+            const box = document.createElement('div');
+            box.style.cssText = 'border:1px solid #1e293b;border-radius:12px;padding:10px 12px;margin-bottom:10px;background:#111c30';
+            const title = document.createElement('div');
+            title.style.cssText = 'font-weight:800;font-size:13px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px';
+            const need = limits.min === limits.max ? String(limits.max) : (limits.min + '-' + limits.max);
+            title.innerHTML = '<span>' + fbText(group.name) + '</span><span style="color:#fbbf24;font-size:12px">'
+                + label('choose ', 'اختار ') + need + '</span>';
+            box.appendChild(title);
+            const choices = dineInOptionChoices(group);
+            if (!choices.length) {
+                const empty = document.createElement('div');
+                empty.style.cssText = 'font-size:12px;color:#f87171';
+                empty.textContent = label('No available items in this group.', 'مفيش أصناف متاحة في المجموعة دي.');
+                box.appendChild(empty);
+            }
+            choices.forEach(choice => {
+                const row = document.createElement('label');
+                row.style.cssText = 'display:flex;justify-content:space-between;gap:10px;padding:6px 2px;cursor:pointer;font-size:13px';
+                const left = document.createElement('span');
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.value = choice.productId;
+                cb.onchange = () => {
+                    if (cb.checked) {
+                        const already = chosen.filter(o => o.groupId === groupId).length;
+                        if (limits.max && already >= limits.max) {
+                            cb.checked = false;
+                            showToast(label('You can choose up to ' + limits.max + ' from this group.', 'تقدر تختار ' + limits.max + ' بس من المجموعة دي.'), 'error');
+                            return;
+                        }
+                        chosen.push({ groupId: groupId, groupName: String(group.name), productId: choice.productId, name: choice.name, priceDelta: choice.priceDelta });
+                    } else {
+                        const at = chosen.findIndex(o => o.groupId === groupId && o.productId === choice.productId);
+                        if (at >= 0) chosen.splice(at, 1);
+                    }
+                    paint();
+                };
+                left.appendChild(cb);
+                left.appendChild(document.createTextNode(' ' + choice.name));
+                const right = document.createElement('span');
+                right.style.cssText = 'font-weight:700;color:' + (choice.priceDelta > 0 ? '#fbbf24' : '#64748b');
+                right.textContent = choice.priceDelta > 0 ? '+' + choice.priceDelta.toFixed(2) : label('included', 'داخل السعر');
+                row.append(left, right);
+                box.appendChild(row);
+            });
+            body.appendChild(box);
+        });
+
+        confirmBtn.onclick = () => {
+            for (const group of groups) {
+                const limits = dineInGroupLimits(group);
+                const groupId = String(group.id ?? group.name);
+                const count = chosen.filter(o => o.groupId === groupId).length;
+                if (!limits.required && count === 0) continue;
+                if (count < limits.min) {
+                    showToast((limits.min === limits.max ? label('Choose exactly ', 'اختار بالظبط ') + limits.min : label('Choose at least ', 'اختار ' + limits.min + ' على الأقل من '))
+                        + ' — ' + group.name, 'error');
+                    return;
+                }
+                if (count > limits.max) {
+                    showToast(label('Choose at most ' + limits.max + ' from ', 'اختار ' + limits.max + ' كتير من ') + group.name, 'error');
+                    return;
+                }
+            }
+            dlg.close();
+            submitLine(product, chosen.slice());
+        };
+
+        dlg.append(head, body, foot);
+        document.body.append(dlg);
+        paint();
+        dlg.showModal();
+    }
+
+    async function submitLine(p, options) {
         // Check if already in pending items — increase qty instead (match by productId)
-        const existing = activeOrder?.items?.find(i =>
-            (i.productId === String(p.id) || i.id === String(p.id)) && i.kitchenStatus === 'pending'
-        );
+        const wanted = (options || []).map(o => o.groupId + ':' + o.productId).sort().join(',');
+        const existing = activeOrder?.items?.find(i => {
+            if (!((i.productId === String(p.id) || i.id === String(p.id)) && i.kitchenStatus === 'pending')) return false;
+            const have = ((i.modifiers && i.modifiers.stockSelection && i.modifiers.stockSelection.options) || [])
+                .map(o => o.groupId + ':' + o.productId).sort().join(',');
+            return have === wanted;
+        });
 
         let updatedItems;
         if (existing) {
@@ -501,6 +644,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                 price: p.price || 0,
                 cost: p.cost || 0,
                 note: '',
+                options: options || [],
                 addedBy: 'waiter'
             }];
         }
@@ -590,6 +734,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                             price: i.price,
                             sizeName: (i.modifiers && i.modifiers.stockSelection && i.modifiers.stockSelection.sizeName) || '',
                             addons: (i.modifiers && i.modifiers.stockSelection && i.modifiers.stockSelection.addons) || [],
+                            options: (i.modifiers && i.modifiers.stockSelection && i.modifiers.stockSelection.options) || [],
                             note: i.note || ''
                         }));
                     if (batchItems.length && window.printKitchenTickets) {
