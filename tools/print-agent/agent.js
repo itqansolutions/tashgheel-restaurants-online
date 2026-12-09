@@ -25,7 +25,7 @@ const { execFile } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.7';
+const VERSION = '0.3.8';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -38,6 +38,9 @@ const CONFIG_FILE = path.join(HOME_DIR, 'config.json');
 const CODE_FILE = path.join(HOME_DIR, 'pairing-code.txt');
 const LOG_FILE = path.join(HOME_DIR, 'agent.log');
 const OUT_DIR = path.join(HOME_DIR, 'out');
+/* Saved reports are the user's own files, so they live in Documents where he
+   can find them, and they are never swept by the cleanup that prunes out/. */
+const REPORTS_DIR = path.join(os.homedir(), 'Documents', 'Tashgheel', 'Reports');
 const MAX_BODY = 2 * 1024 * 1024;
 const PAIR_CODE_TTL_MS = 60 * 60 * 1000;
 const PRINT_RATE_PER_MIN = 120;
@@ -482,6 +485,35 @@ async function handle(req, res) {
   if (req.method === 'GET' && url.pathname === '/printers') {
     const printers = await listPrinters();
     return json(res, 200, { printers }, origin);
+  }
+
+  /* Save a document as a PDF the user keeps. Same renderer as a print, but the
+     file is written where he can find it and nothing is sent to a printer. */
+  if (req.method === 'POST' && url.pathname === '/save-pdf') {
+    const ctype = String(req.headers['content-type'] || '');
+    if (!ctype.includes('application/json')) return json(res, 415, { error: 'application/json required' }, origin);
+    if (!printAllowed()) return json(res, 429, { error: 'too fast', code: 'busy' }, origin);
+    const body = await readBody(req);
+    const html = body && typeof body.html === 'string' ? body.html : '';
+    if (!html) return json(res, 400, { error: 'html is required' }, origin);
+    const title = body && typeof body.title === 'string' ? body.title.trim() : '';
+    const safeTitle = (title || 'report').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'report';
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const outPath = path.join(REPORTS_DIR, `${safeTitle}-${stamp}.pdf`);
+    try { fs.mkdirSync(REPORTS_DIR, { recursive: true }); } catch (err) {
+      log(`save-pdf: cannot create ${REPORTS_DIR}: ${err.message}`);
+      return json(res, 500, { error: `cannot create the reports folder: ${err.message}`, code: 'save-failed' }, origin);
+    }
+    try {
+      await renderPdf(html, title || 'report', outPath);
+    } catch (err) {
+      log(`save-pdf failed for "${title || 'report'}": ${err.message}`);
+      return json(res, 502, { error: err.message, code: 'render-failed' }, origin);
+    }
+    log(`report saved: ${outPath}`);
+    return json(res, 200, { saved: true, path: outPath, folder: REPORTS_DIR }, origin);
   }
 
   if (req.method === 'POST' && url.pathname === '/print') {
