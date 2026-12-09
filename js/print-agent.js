@@ -260,7 +260,7 @@
             // only a receipt kicks the drawer, never a kitchen ticket or a pre-bill
             var wantsDrawer = opts.drawer === false ? false : (kind === 'receipt' && map.drawerOnPrint !== false);
             if (!getToken()) return Promise.resolve({ printed: false, reason: 'not-paired' });
-            if (!printer) return Promise.resolve({ printed: false, reason: 'no-printer', kind: kind });
+            if (!printer) return Promise.resolve({ printed: false, reason: 'no-printer', kind: kind, station: opts.station || '' });
             return PrintAgent.health().then(function (h) {
                 if (!h || h.status !== 'ok') return { printed: false, reason: 'offline' };
                 if (!h.paired) { clearToken(); return { printed: false, reason: 'not-paired' }; }
@@ -291,7 +291,7 @@
                 }, function (err) {
                     if (err.offline) return { printed: false, reason: 'offline' };
                     var code = (err.data && err.data.code) || (err.status === 401 ? 'not-paired' : '');
-                    return { printed: false, reason: 'error', code: code, status: err.status || 0, error: err.message, printer: printer };
+                    return { printed: false, reason: 'error', code: code, status: err.status || 0, error: err.message, printer: printer, kind: kind, station: opts.station || '' };
                 });
             }, function () {
                 return { printed: false, reason: 'offline' };
@@ -318,6 +318,12 @@
                     : 'This computer is not paired with the print agent. Pair it in Admin > Printing.';
             }
             if (res.reason === 'no-printer') {
+                var station = String(res.station || '').trim();
+                if (res.kind === 'kitchen' && station) {
+                    return ar
+                        ? 'مفيش طابعة مختارة لمحطة "' + station + '" على الكمبيوتر ده. افتح Admin > Printing، اختار طابعة للمحطة دي، واضغط "حفظ الربط".'
+                        : 'No printer is chosen for the "' + station + '" station on this computer. Open Admin > Printing, pick a printer for that station and save it.';
+                }
                 return ar
                     ? 'مفيش طابعة مختارة لـ' + what + ' على الكمبيوتر ده. اختارها من Admin > Printing بعد ما تدوس "اكتشف الطابعات".'
                     : 'No printer is chosen for ' + what + ' on this computer. Choose one in Admin > Printing.';

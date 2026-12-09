@@ -32,13 +32,49 @@ router.post('/',async(req,res)=>{try{
  if(!['take_away','delivery'].includes(body.orderType))fail('Use existing dine-in order workflow for tables',400);
  if(!Array.isArray(body.items)||!body.items.length||body.items.length>100)fail('Invalid draft items',400);
  for(const i of body.items){if(typeof i.qty!=='number'||!Number.isFinite(i.qty)||i.qty<=0)fail('Invalid item quantity',400);if(!Array.isArray(i.addons||[]))fail('Invalid addons',400);}
- const catalog=await readCatalog(tx,req.tenantId);const items=snapshotItems(body.items,catalog).map(i=>({id:i.id,code:i.code||'',name:i.name||'',qty:i.qty,price:money(i.price,'price'),sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:String(i.note||''),discount:i.discount||{type:'none',value:0}}));
+ const catalog=await readCatalog(tx,req.tenantId);const sentAt=new Date().toISOString();const items=snapshotItems(body.items,catalog).map(i=>({lineId:String(i.lineId||crypto.randomUUID()),id:i.id,code:i.code||'',name:i.name||'',qty:i.qty,price:money(i.price,'price'),sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:String(i.note||''),discount:i.discount||{type:'none',value:0},kitchenBatch:1,kitchenSentAt:sentAt}));
  const doc=await tx.data.findUnique({where:{key_tenantId:{key:'ingredients',tenantId:req.tenantId}}});const ingredients=doc?JSON.parse(doc.value):[];
  for(const i of items)for(const c of [i,...i.addons.map(a=>({id:a.id,qty:i.qty*(a.qty||1)}))])recipeLines(catalog.find(p=>String(p.id)===String(c.id)),c,ingredients);
  for(const i of items){if(!['none','value','percent'].includes(i.discount.type))fail('Invalid line discount',400);money(i.discount.value,'line discount');if(i.discount.type==='percent'&&i.discount.value>100)fail('Invalid line discount',400);if(i.discount.type==='value'&&i.discount.value>i.price*i.qty)fail('Line discount exceeds line total',400);}
  const subtotal=cents(items.reduce((s,i)=>s+i.price*i.qty,0));const discount=money(body.discount??0,'discount'),tax=money(body.tax??0,'tax'),deliveryFee=money(body.deliveryFee??0,'delivery fee');if(discount>subtotal)fail('Discount exceeds subtotal',400);
- const d={id:body.id,branchId:req.branchId,status:'open',kitchenStatus:'pending',version:1,sentAt:new Date().toISOString(),openedBy:req.userId,orderType:body.orderType,items,note:String(body.note||''),customer:body.customer||null,salesman:String(body.salesman||''),subtotal,discount,tax,deliveryFee,total:cents(subtotal-discount+tax+deliveryFee),requestHash:hash,pricing:body.pricing||{},intentFingerprint:JSON.stringify(Object.fromEntries(Object.entries(body).filter(([k])=>k!=='id')))};
+ const d={id:body.id,branchId:req.branchId,status:'open',kitchenStatus:'pending',version:1,currentBatch:1,sentAt:new Date().toISOString(),openedBy:req.userId,orderType:body.orderType,items,note:String(body.note||''),customer:body.customer||null,salesman:String(body.salesman||''),subtotal,discount,tax,deliveryFee,total:cents(subtotal-discount+tax+deliveryFee),requestHash:hash,pricing:body.pricing||{},intentFingerprint:JSON.stringify(Object.fromEntries(Object.entries(body).filter(([k])=>k!=='id')))};
  await tx.data.create({data:{key:key(d.id),tenantId:req.tenantId,value:JSON.stringify(d)}});return d;});res.json({success:true,draft});
+}catch(e){res.status(e.status||500).json({error:e.message});}});
+// A real order keeps growing: the cashier adds a round and sends it again. Only
+// the lines added since the last send go to the kitchen, each stamped with the
+// batch they went in, so nothing is ever printed twice and a reload loses nothing.
+router.post('/:id/items',async(req,res)=>{try{
+ const result=await prisma.$transaction(async tx=>{
+  await lock(tx,req);const d=await get(tx,req);
+  if(d.status!=='open')fail('Draft is not open');
+  const body=req.body||{};const intent=body.intent;
+  if(!intent||typeof intent!=='object')fail('Intent is required',400);
+  const fingerprint=JSON.stringify(Object.fromEntries(Object.entries(intent).filter(([k])=>k!=='id')));
+  const known=new Set((d.items||[]).map(i=>String(i.lineId||'')));
+  const fresh=(Array.isArray(body.newLines)?body.newLines:[]).filter(i=>i&&i.lineId&&!known.has(String(i.lineId)));
+  if(!fresh.length){d.intentFingerprint=fingerprint;await save(tx,req,d);return {success:true,nothingNew:true,draft:d,batchNo:d.currentBatch||1,addedItems:[]};}
+  if((d.items||[]).length+fresh.length>200)fail('Too many lines in one order',413);
+  for(const i of fresh){if(typeof i.qty!=='number'||!Number.isFinite(i.qty)||i.qty<=0)fail('Invalid item quantity',400);if(!Array.isArray(i.addons||[]))fail('Invalid addons',400);}
+  const catalog=await readCatalog(tx,req.tenantId);
+  const doc=await tx.data.findUnique({where:{key_tenantId:{key:'ingredients',tenantId:req.tenantId}}});const ingredients=doc?JSON.parse(doc.value):[];
+  const batchNo=(d.currentBatch||1)+1;const sentAt=new Date().toISOString();
+  const items=snapshotItems(fresh,catalog).map(i=>({lineId:String(i.lineId),id:i.id,code:i.code||'',name:i.name||'',qty:i.qty,price:money(i.price,'price'),sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:String(i.note||''),discount:i.discount||{type:'none',value:0},kitchenBatch:batchNo,kitchenSentAt:sentAt}));
+  for(const i of items)for(const c of [i,...i.addons.map(a=>({id:a.id,qty:i.qty*(a.qty||1)}))])recipeLines(catalog.find(p=>String(p.id)===String(c.id)),c,ingredients);
+  for(const i of items){if(!['none','value','percent'].includes(i.discount.type))fail('Invalid line discount',400);money(i.discount.value,'line discount');if(i.discount.type==='percent'&&i.discount.value>100)fail('Invalid line discount',400);if(i.discount.type==='value'&&i.discount.value>i.price*i.qty)fail('Line discount exceeds line total',400);}
+  d.items=(d.items||[]).concat(items);
+  const subtotal=cents(d.items.reduce((s,i)=>s+i.price*i.qty,0));
+  const discount=money(Number(intent.discount)||0,'discount'),tax=money(Number(intent.tax)||0,'tax'),deliveryFee=money(Number(intent.deliveryFee)||0,'delivery fee');
+  if(discount>subtotal)fail('Discount exceeds subtotal',400);
+  d.subtotal=subtotal;d.discount=discount;d.tax=tax;d.deliveryFee=deliveryFee;d.total=cents(subtotal-discount+tax+deliveryFee);
+  if(intent.customer!==undefined)d.customer=intent.customer||null;
+  if(intent.note!==undefined)d.note=String(intent.note||'');
+  if(intent.salesman!==undefined)d.salesman=String(intent.salesman||'');
+  if(intent.pricing)d.pricing=intent.pricing;
+  d.intentFingerprint=fingerprint;d.currentBatch=batchNo;d.version=(d.version||1)+1;
+  await save(tx,req,d);
+  return {success:true,draft:d,batchNo,addedItems:items};
+ });
+ res.json(result);
 }catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/status',async(req,res)=>{try{const draft=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);if(d.status!=='open'&&d.status!=='closed')fail('Draft is not open');const status=req.body.status;if(!['preparing','ready'].includes(status))fail('Invalid kitchen status',400);if(d.kitchenStatus==='ready'&&status!=='ready')fail('Cannot move kitchen state backwards');if(d.kitchenStatus!==status){d.kitchenStatus=status;d.version++;await save(tx,req,d);}return d;});res.json({success:true,draft});}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/close',async(req,res)=>{const stockWarnings=[];try{const result=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);

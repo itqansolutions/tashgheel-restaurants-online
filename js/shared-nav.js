@@ -703,6 +703,205 @@ window.groupItemsByStation = function (items, products, settings) {
     return order.map(function (k) { return groups[k]; });
 };
 
+// ─── Kitchen tickets ─────────────────────────────────────────────────────
+// One ticket per station, each to that station's own printer. The POS calls
+// this when an order is sent to the kitchen and the kitchen screen calls it
+// for its Print button, so both produce the same ticket.
+window.printMenuForKitchen = function () {
+    try { if (window.DB && typeof window.DB.getParts === 'function') return window.DB.getParts() || []; } catch (e) {}
+    try { return JSON.parse(localStorage.getItem('spare_parts') || localStorage.getItem('products') || '[]'); } catch (e) { return []; }
+};
+
+window.buildKitchenTicketHtml = function (sale, ps) {
+    var pset = ps || (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, station: '' });
+    var paperWidth = pset.paperWidth || 80;
+    var contentWidth = pset.contentWidthMm || (paperWidth === 58 ? 48 : 72);
+    var small = paperWidth === 58;
+    var esc = function (v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    };
+    var date = sale.date ? new Date(sale.date) : new Date();
+    var time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    var addition = sale._addition === true;
+
+    return `
+    <html>
+    <head>
+        <title>Kitchen Ticket #${esc(sale.receiptNo)}</title>
+        <style>
+            @page { size: ${paperWidth}mm 297mm; margin: 0; }
+            body { font-family: 'Courier New', monospace; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; }
+            .header { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 10px; margin-bottom: 10px; }
+            .title { font-size: 24px; font-weight: bold; display: block; }
+            .meta { font-size: 14px; margin-top: 5px; }
+            .item { display: flex; align-items: flex-start; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+            .qty { font-size: 20px; font-weight: bold; width: 40px; }
+            .details { flex: 1; }
+            .name { font-size: 18px; font-weight: bold; }
+            .note { font-size: 16px; font-weight: bold; background: #000; color: #fff; padding: 2px 4px; display: inline-block; margin-top: 2px; }
+            .item-note { font-size: 14px; font-weight: bold; display: block; margin-top: 2px; text-decoration: underline;}
+            .addons { font-size: 12px; margin-top: 2px; }
+            .footer { border-top: 2px dashed #000; padding-top: 10px; margin-top: 10px; text-align: center; font-weight: bold; }
+            .unmapped { font-size: ${small ? 9 : 11}px; margin-top: 4px; border: 1px dashed #000; display: inline-block; padding: 2px 4px; }
+            .station { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: 1px; margin-top: 4px; border: 2px solid #000; display: inline-block; padding: 2px 6px; }
+            .addition { font-size: ${small ? 12 : 16}px; font-weight: bold; border: 3px solid #000; padding: 4px; margin-top: 6px; display: block; }
+            ${small ? `
+            .title { font-size: 18px; }
+            .meta { font-size: 11px; }
+            .qty { font-size: 16px; width: 30px; }
+            .name { font-size: 14px; }
+            .note { font-size: 12px; }
+            .item-note { font-size: 11px; }
+            .addons { font-size: 10px; }` : ''}
+        </style>
+    </head>
+    <body>
+        <div class="header">
+            <span class="title">${addition ? 'KITCHEN ADDITIONS' : 'KITCHEN TICKET'}</span>
+            ${addition ? `<span class="addition">NEW ITEMS ONLY${sale._batchNo ? ' \u2022 SEND #' + esc(sale._batchNo) : ''}</span>` : ''}
+            ${pset.station ? `<div class="station">STATION: ${esc(pset.station)}</div>` : ''}
+            ${sale._unmappedNote ? `<div class="unmapped">Includes categories with no station mapped: ${esc(sale._unmappedNote)}</div>` : ''}
+            ${sale.isKitchenDraft ? (sale.status === 'closed' ? '<strong>PAID \u2022 KITCHEN COPY</strong>' : '<strong>UNPAID OPEN DRAFT \u2022 NOT A STOCK RESERVATION</strong>') : ''}
+            <div class="meta">
+                #${esc(sale.receiptNo)}<br>
+                ${sale.tableName ? `Table: ${esc(sale.tableName)}<br>` : ''}
+                Server: ${esc(sale.cashier || 'Staff')}<br>
+                Time: ${time}
+            </div>
+            ${sale.note ? `<div class="note">NOTE: ${esc(sale.note)}</div>` : ''}
+        </div>
+
+        <div class="items">
+            ${(sale.items || []).map(function (item) {
+                return `
+                <div class="item">
+                    <div class="qty">${esc(item.qty)}</div>
+                    <div class="details">
+                        <div class="name">${esc(item.name)}</div>
+                        ${item.fromBundle ? `<div class="addons">\u0645\u0646 \u0639\u0631\u0636: ${esc(item.fromBundle)}</div>` : ''}
+                        ${item.sizeName ? `<div>(${esc(item.sizeName)})</div>` : ''}
+                        ${item.note ? `<span class="item-note">** ${esc(item.note)} **</span>` : ''}
+                        ${item.addons && item.items ? '' : (item.addons || []).map(function (a) { return `<div class="addons">+ ${esc(a.name)}</div>`; }).join('')}
+                    </div>
+                </div>
+            `;
+            }).join('')}
+        </div>
+
+        <div class="footer">
+            ${addition ? 'DO NOT REMAKE THE ITEMS ALREADY SENT' : 'END OF TICKET'}
+        </div>
+    </body>
+    </html>
+    `;
+};
+
+/* Print the kitchen ticket(s) for one sale. Returns
+ * { printed, tickets: [{station, printer, ok}], notPrinted: [station labels] }.
+ * Nothing is ever dropped silently: a station with no printer on this PC, or a
+ * printer name the machine does not have, is reported to the operator.
+ * opts: { addition: true, batchNo: 2 } for an additions ticket. */
+window.printKitchenTickets = function (sale, opts) {
+    var o = opts || {};
+    var ps = window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, station: '' };
+    var items = ((sale && sale.items) || []).filter(function (i) { return i && Number(i.qty) > 0; });
+    var summary = { printed: false, tickets: [], notPrinted: [] };
+    if (!items.length) { summary.reason = 'no-items'; return Promise.resolve(summary); }
+
+    var products = window.printMenuForKitchen();
+    var groups = window.groupItemsByStation
+        ? window.groupItemsByStation(items, products, ps)
+        : [{ station: '', items: items, categories: [] }];
+
+    // Lines whose category has no station ride on this device's station ticket
+    // when it has one, otherwise they get their own ticket.
+    var unmapped = groups.filter(function (g) { return !g.station; });
+    var jobs = groups.filter(function (g) { return !!g.station; });
+    if (unmapped.length) {
+        var host = ps.station ? jobs.filter(function (j) { return j.station === ps.station; })[0] : null;
+        if (host) {
+            host.items = host.items.concat(unmapped[0].items);
+            host.categories = (host.categories || []).concat(unmapped[0].categories);
+        } else {
+            jobs.push(unmapped[0]);
+        }
+    }
+
+    var agent = window.PrintAgent;
+    var paired = !!(agent && agent.isPaired());
+    var stationPrinters = {};
+    try { stationPrinters = (agent && agent.getMap().stations) || {}; } catch (e) { stationPrinters = {}; }
+    var printerNames = Object.keys(stationPrinters).filter(function (k) { return !!stationPrinters[k]; });
+    // A shop with one station printer has nothing to route: lines with no
+    // station go there instead of being refused.
+    var onlyPrinter = printerNames.length === 1 ? stationPrinters[printerNames[0]] : '';
+
+    if (!paired) {
+        var offline = agent ? agent.explain({ reason: 'offline', kind: 'kitchen' }) : '';
+        if (offline) agent.showBanner(offline);
+    }
+
+    var chain = Promise.resolve();
+    jobs.forEach(function (job) {
+        chain = chain.then(function () {
+            var printer = agent ? agent.printerFor('kitchen', job.station) : '';
+            if (!printer && !job.station && onlyPrinter) printer = onlyPrinter;
+            var ticket = Object.assign({}, sale, {
+                items: job.items,
+                _addition: !!o.addition,
+                _batchNo: o.batchNo || null,
+                _unmappedNote: (job.categories || []).length ? job.categories.join(', ') : ''
+            });
+            var html = window.buildKitchenTicketHtml(ticket, Object.assign({}, ps, { station: job.station }));
+
+            if (paired && printer) {
+                return agent.printDocument(html, { kind: 'kitchen', station: job.station, title: 'Kitchen ticket ' + (job.station || 'unmapped') })
+                    .then(function (res) {
+                        if (res && res.printed) {
+                            summary.printed = true;
+                            summary.tickets.push({ station: job.station, printer: printer, ok: true });
+                            return;
+                        }
+                        summary.tickets.push({ station: job.station, printer: printer, ok: false, reason: res && res.reason, code: res && res.code });
+                        var why = agent.explain(res);
+                        if (why) agent.showBanner(why);
+                        summary.notPrinted.push(job.station || 'items with no station');
+                    });
+            }
+            if (paired) {
+                // Paired, but nothing is chosen for this station on this PC.
+                var whyNo = agent.explain({ reason: 'no-printer', kind: 'kitchen', station: job.station });
+                if (whyNo) agent.showBanner(whyNo);
+                summary.notPrinted.push(job.station || 'items with no station');
+                return;
+            }
+            // No print program on this PC: the browser dialog still prints it,
+            // so a ticket is never lost.
+            window.printViaFrame(html);
+            summary.printed = true;
+            summary.tickets.push({ station: job.station, printer: '', ok: true, dialog: true });
+        });
+    });
+    return chain.then(function () { return summary; });
+};
+
+// One plain sentence for the operator when a kitchen ticket did not print.
+window.kitchenPrintMessage = function (summary) {
+    if (!summary) return '';
+    var ar = false;
+    try { ar = (localStorage.getItem('pos_language') || 'en') === 'ar'; } catch (e) {}
+    if (summary.reason === 'no-items') return ar ? 'مفيش أصناف في التيكيت.' : 'This ticket has no items.';
+    if (summary.notPrinted && summary.notPrinted.length) {
+        var list = summary.notPrinted.join('\u060C ');
+        return ar
+            ? 'التيكيت اتحفظ بس مطبعتش على محطة: ' + list + '. اختار طابعة لكل محطة من Admin > Printing.'
+            : 'The ticket was saved but did not print for: ' + summary.notPrinted.join(', ') + '. Choose a printer for each station in Admin > Printing.';
+    }
+    return '';
+};
+
 // @page rule so the browser print dialog stops defaulting to A4 on a roll printer.
 window.printPageCss = function (ps) {
     var p = ps || window.getPrintSettings();

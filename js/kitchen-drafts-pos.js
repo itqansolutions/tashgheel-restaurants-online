@@ -9,7 +9,7 @@ function currentDraftIntent(){
  const type=document.querySelector('input[name="orderType"]:checked')?.value||'take_away';
  const subtotal=cart.reduce((s,i)=>s+i.qty*i.price,0);let discount=cart.reduce((s,i)=>s+(i.discount?.type==='percent'?i.qty*i.price*i.discount.value/100:i.discount?.type==='value'?Number(i.discount.value):0),0);discount+=globalDiscountType==='percent'?(subtotal-discount)*globalDiscountValue/100:globalDiscountType==='value'?globalDiscountValue:0;
  const tax=currentOrderTaxes.reduce((s,t)=>s+(subtotal-discount)*Number(t.percentage||0)/100,0);
- return {orderType:type,items:cart.map(i=>({id:String(i.product_id),name:i.name,code:i.code||'',qty:i.qty,price:i.price,sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:i.note||'',discount:i.discount||{type:'none',value:0}})),discount,tax,deliveryFee:type==='delivery'?Number(currentDeliveryFee||0):0,customer:currentCustomer?{...currentCustomer,address:type==='delivery'?selectedAddress:null}:null,salesman:document.getElementById('salesmanSelect')?.value||'',note:document.getElementById('orderNoteInput')?.value||'',pricing:{globalDiscountType,globalDiscountValue,currentOrderTaxes}};
+ return {orderType:type,items:cart.map(i=>({id:String(i.product_id),name:i.name,code:i.code||'',qty:i.qty,price:i.price,sizeId:i.sizeId||null,sizeName:i.sizeName||'',addons:i.addons||[],note:i.note||'',discount:i.discount||{type:'none',value:0},lineId:i.lineId||null})),discount,tax,deliveryFee:type==='delivery'?Number(currentDeliveryFee||0):0,customer:currentCustomer?{...currentCustomer,address:type==='delivery'?selectedAddress:null}:null,salesman:document.getElementById('salesmanSelect')?.value||'',note:document.getElementById('orderNoteInput')?.value||'',pricing:{globalDiscountType,globalDiscountValue,currentOrderTaxes}};
 }
 function restoreDraft(d){
  d=JSON.parse(JSON.stringify(d));currentKitchenDraft=d;currentDineInOrder=null;currentOnlineOrderId=null;cart=JSON.parse(JSON.stringify(d.items)).map(i=>({...i,product_id:i.id}));
@@ -42,19 +42,81 @@ function draftStatusPanel(){
  const _kdLang=localStorage.getItem('pos_language')||'en';const _kdT=(en,ar)=>_kdLang==='ar'?ar:en;panel.innerHTML='<strong>'+draftText(_kdT('Open order','طلب مفتوح'))+' '+draftText(currentKitchenDraft.id.slice(-8))+' \u2022 '+draftText(currentKitchenDraft.total.toFixed(2))+' EGP</strong><button type="button" id="openKitchenDrafts" style="border:0;background:#fde68a;color:#78350f;font-weight:800;padding:4px 8px;border-radius:6px;font-size:12px;cursor:pointer;">'+draftText(_kdT('View open orders','عرض الطلبات المفتوحة'))+'</button><button type="button" id="detachKitchenDraft" style="border:0;background:transparent;color:#78350f;text-decoration:underline;padding:0;font-size:12px;cursor:pointer;">'+draftText(_kdT('Start a new cart','ابدأ سلة جديدة'))+'</button>';panel.querySelector('#openKitchenDrafts').onclick=openKitchenDrafts;const detach=panel.querySelector('#detachKitchenDraft');if(detach)detach.onclick=()=>{if(localStorage.getItem(tenderKey()))return alert('يوجد إغلاق غير مؤكد. راجع آخر طلب قبل بدء سلة أخرى.');if(confirm('سيبقى الطلب مفتوحًا على الخادم دون إغلاق أو إلغاء. متابعة؟')){clearDraftReference(currentKitchenDraft.id);currentKitchenDraft=null;cart=[];updateCartDisplay();draftStatusPanel();}};
 }
 async function openKitchenDrafts(){try{const drafts=await apiFetch('/kitchen-drafts');let modal=document.getElementById('kitchenDraftList');if(!modal){modal=document.createElement('dialog');modal.id='kitchenDraftList';modal.style.cssText='margin:auto;max-width:95vw;max-height:90vh;overflow:auto;width:540px;padding:20px;direction:rtl;border-radius:12px;color:#1e293b;background:white';document.body.append(modal);}modal.innerHTML='<h2>طلبات المطبخ غير المغلقة</h2><p>ليست مبيعات، ولا تحجز المخزون. لا تحذف هذه القائمة أي طلب.</p><div id="draftRows"></div><button id="closeDraftList">إغلاق القائمة</button>';for(const d of drafts){const row=document.createElement('button');row.style.cssText='display:block;width:100%;text-align:start;padding:12px;border-bottom:1px solid #cbd5e1';row.textContent=d.id.slice(-8)+' | '+d.total.toFixed(2)+' EGP | '+d.items.map(i=>i.qty+'x '+i.name).join('، ');row.onclick=async()=>{try{if(cart.length&&!confirm('استرجاع الطلب سيستبدل السلة الحالية. متابعة؟'))return;if(localStorage.getItem(draftIntentKey())||localStorage.getItem(tenderKey()))throw Error('راجع آخر طلب غير محسوم أولًا قبل استرجاع طلب مختلف.');const fresh=await apiFetch('/kitchen-drafts/'+d.id);if(fresh.status!=='open')throw Error('الطلب أُغلق بالفعل، حدّث القائمة.');localStorage.setItem(activeDraftKey(),fresh.id);const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(pending?.payload?.id===fresh.id)localStorage.removeItem(draftIntentKey());restoreDraft(fresh);modal.close();}catch(e){alert(e.message);}};modal.querySelector('#draftRows').append(row);}modal.querySelector('#closeDraftList').onclick=()=>modal.close();modal.showModal();}catch(e){alert(e.message);}}
+function newLineId(){try{return crypto.randomUUID();}catch(e){return 'L-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}}
+function ensureCartLineIds(){cart.forEach(line=>{if(!line.lineId)line.lineId=newLineId();});}
+// How much of each cart line already went to the kitchen, keyed by the line id
+// the server keeps on the draft. Survives a reload because it comes from the draft.
+function kitchenLineSignature(i){return [String(i.id||i.product_id||''),String(i.sizeId||''),(i.addons||[]).map(a=>String(a.id)).sort().join('+'),String(i.note||'')].join('|');}
+// Drafts created before line ids existed still count: match those lines by
+// their content instead of pretending nothing was ever sent.
+function draftSentQty(){const sent={};(currentKitchenDraft?.items||[]).forEach(i=>{const k=i.lineId?('L:'+i.lineId):('S:'+kitchenLineSignature(i));sent[k]=(sent[k]||0)+(Number(i.qty)||0);});return sent;}
+// The lines added since the last kitchen send: new lines, plus the extra
+// quantity of a line that was already sent.
+function pendingKitchenLines(){
+ ensureCartLineIds();
+ const sent=draftSentQty(),out=[];
+ cart.forEach(line=>{
+  const already=sent['L:'+line.lineId]??sent['S:'+kitchenLineSignature(line)]??0;const delta=(Number(line.qty)||0)-already;
+  if(!(delta>0))return;
+  out.push({lineId:newLineId(),id:String(line.product_id),name:line.name,code:line.code||'',qty:delta,price:line.price,sizeId:line.sizeId||null,sizeName:line.sizeName||'',addons:line.addons||[],note:line.note||'',discount:line.discount||{type:'none',value:0}});
+ });
+ return out;
+}
+function draftAsTicket(draft){return {...draft,receiptNo:'KOT-'+String(draft.id).slice(-8),date:draft.sentAt||new Date().toISOString(),cashier:draft.openedBy||'',isKitchenDraft:true};}
+async function printDraftTicket(draft,items,addition,batchNo){
+ try{
+  if(!window.printKitchenTickets||!items||!items.length)return;
+  const summary=await window.printKitchenTickets(Object.assign(draftAsTicket(draft),{items}),{addition:!!addition,batchNo:batchNo});
+  const why=window.kitchenPrintMessage?window.kitchenPrintMessage(summary):'';
+  if(why)alert(why);
+ }catch(e){console.error('Kitchen ticket print failed',e);}
+}
 async function sendOrdinaryKitchenDraft(){
  if(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')return alert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');
- if(currentDineInOrder){try{const r=await apiFetch('/orders/'+(currentDineInOrder.id||currentDineInOrder._id)+'/send',{method:'POST'});return alert(r?.nothingToSend?'مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص.':r?.success?'أُرسل طلب الطاولة دون خصم المخزون.':'لم يتأكد الإرسال.');}catch(e){return alert('لم يتأكد الإرسال: '+e.message);}}
- if(currentKitchenDraft)return alert('الطلب ده اتبعت للمطبخ خلاص — مفيش حاجة جديدة تتبعت. أغلق فاتورته أو استرجعه لاحقًا.');
- if(localStorage.getItem(activeDraftKey())){await recoverLastKitchenDraft();return alert('راجع الطلب المسترجع قبل أي إرسال جديد.');}
- if(!cart.length)return alert('Cart is empty');
+ if(currentDineInOrder){
+  try{
+   const orderId=currentDineInOrder.id||currentDineInOrder._id;
+   const r=await apiFetch('/orders/'+orderId+'/send',{method:'POST'});
+   if(r?.nothingToSend)return alert('مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص.');
+   if(!r?.success)return alert('لم يتأكد الإرسال.');
+   try{
+    const order=await apiFetch('/orders/'+orderId);
+    const batchItems=((order&&order.items)||[]).filter(i=>i.kitchenStatus!=='cancelled'&&Number(i.batchNo)===Number(r.batchNo)).map(i=>({id:i.productId,name:i.name,qty:i.qty,price:i.price,sizeName:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.sizeName)||'',addons:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.addons)||[],note:i.note||''}));
+    const user=(typeof getCurrentUser==='function')?getCurrentUser():null;
+    if(batchItems.length&&window.printKitchenTickets)await window.printKitchenTickets({receiptNo:'KOT-'+String(orderId).slice(-4),date:new Date().toISOString(),tableName:(order&&order.tableName)||currentDineInOrder.tableName||'',cashier:(user&&(user.fullName||user.username))||'',items:batchItems},{addition:Number(r.batchNo)>1,batchNo:r.batchNo});
+   }catch(e){console.error('Kitchen ticket print failed',e);}
+   return alert('أُرسل طلب الطاولة للمطبخ'+(r.sentCount?' ('+r.sentCount+' صنف)':'')+' دون خصم المخزون.');
+  }catch(e){return alert('لم يتأكد الإرسال: '+e.message);}
+ }
+ if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){await recoverLastKitchenDraft();return alert('راجع الطلب المسترجع قبل أي إرسال جديد.');}
+ if(!cart.length)return alert('السلة فاضية.');
  if(foreignDraftReference())return alert('راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');
  if(window.kitchenDraftSending)return;window.kitchenDraftSending=true;
- const sendKey=draftIntentKey(),sendBranch=localStorage.getItem('activeBranchId');try{const type=document.querySelector('input[name="orderType"]:checked')?.value||'take_away';if(type==='dine_in')throw Error('استخدم طلب الطاولة الحالي من إدارة الصالة.');
- if(type==='delivery'&&(!currentCustomer||!selectedAddress))throw Error('حدد عميل وعنوان التوصيل أولًا.');
- const intent=currentDraftIntent();
- const fingerprint=JSON.stringify(intent);let saved=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(saved&&saved.fingerprint!==fingerprint)throw Error('يوجد إرسال غير مؤكد بمحتوى مختلف. استرجع الطلب السابق من قائمة المطبخ قبل بدء إرسال جديد.');if(!saved){saved={fingerprint,payload:{id:crypto.randomUUID(),...intent}};localStorage.setItem(draftIntentKey(),JSON.stringify(saved));}
- const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(saved.payload)});if(!r?.success)throw Error('لم يؤكد الخادم حفظ الطلب.');if(sendKey!==draftIntentKey()||sendBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الإرسال. مرجع الطلب محفوظ في الفرع الأصلي، استرجعه هناك.');if(r.draft.status!=='open')throw Error('الطلب أُغلق بالفعل. استرجع حالة الطلب قبل المتابعة.');restoreDraft(r.draft);localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());draftStatusPanel();alert('حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');
+ const sendKey=draftIntentKey(),sendBranch=localStorage.getItem('activeBranchId');
+ try{
+  const type=document.querySelector('input[name="orderType"]:checked')?.value||'take_away';
+  if(type==='dine_in')throw Error('استخدم طلب الطاولة الحالي من إدارة الصالة.');
+  if(type==='delivery'&&(!currentCustomer||!selectedAddress))throw Error('حدد عميل وعنوان التوصيل أولًا.');
+  const intent=currentDraftIntent();
+
+  // This order already went to the kitchen once: send only what was added since,
+  // and print an additions ticket with only those lines.
+  if(currentKitchenDraft){
+   const newLines=pendingKitchenLines();
+   if(!newLines.length)return alert('مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص. ضيف صنف جديد لو عايز تبعت تاني.');
+   const r=await apiFetch('/kitchen-drafts/'+currentKitchenDraft.id+'/items',{method:'POST',body:JSON.stringify({intent,newLines})});
+   if(!r?.success)throw Error(r?.error||'لم يؤكد الخادم إضافة الأصناف.');
+   currentKitchenDraft=r.draft;draftStatusPanel();
+   const sentLines=(r.addedItems&&r.addedItems.length)?r.addedItems:newLines;
+   await printDraftTicket(r.draft,sentLines,true,r.batchNo);
+   return alert('اتبعت للمطبخ '+sentLines.length+' صنف جديد. الأصناف اللي اتبعتت قبل كده مش هتتطبع تاني.');
+  }
+
+  const fingerprint=JSON.stringify(intent);let saved=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(saved&&saved.fingerprint!==fingerprint)throw Error('يوجد إرسال غير مؤكد بمحتوى مختلف. استرجع الطلب السابق من قائمة المطبخ قبل بدء إرسال جديد.');if(!saved){saved={fingerprint,payload:{id:newLineId(),...intent}};localStorage.setItem(draftIntentKey(),JSON.stringify(saved));}
+  const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(saved.payload)});if(!r?.success)throw Error('لم يؤكد الخادم حفظ الطلب.');if(sendKey!==draftIntentKey()||sendBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الإرسال. مرجع الطلب محفوظ في الفرع الأصلي، استرجعه هناك.');if(r.draft.status!=='open')throw Error('الطلب أُغلق بالفعل. استرجع حالة الطلب قبل المتابعة.');
+  restoreDraft(r.draft);localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());draftStatusPanel();
+  await printDraftTicket(r.draft,r.draft.items,false,1);
+  alert('حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');
  }catch(e){alert('لم يكتمل تأكيد الإرسال: '+e.message+'\nالسلة كما هي. أعد المحاولة بنفس المحتوى، أو استرجع قائمة الطلبات.');}finally{window.kitchenDraftSending=false;}
 }
 async function closeOrdinaryKitchenDraft(method){

@@ -578,6 +578,30 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                 const order = await apiFetch(`/orders/${activeOrderId}`);
                 if (order) { activeOrder = order; renderOrderPanel(order); }
                 await loadTables();
+                // Only the lines in this batch go on the ticket: the first send
+                // prints the whole order, later ones print just the additions.
+                try {
+                    const batchItems = ((order && order.items) || [])
+                        .filter(i => i.kitchenStatus !== 'cancelled' && Number(i.batchNo) === Number(res.batchNo))
+                        .map(i => ({
+                            id: i.productId,
+                            name: i.name,
+                            qty: i.qty,
+                            price: i.price,
+                            sizeName: (i.modifiers && i.modifiers.stockSelection && i.modifiers.stockSelection.sizeName) || '',
+                            addons: (i.modifiers && i.modifiers.stockSelection && i.modifiers.stockSelection.addons) || [],
+                            note: i.note || ''
+                        }));
+                    if (batchItems.length && window.printKitchenTickets) {
+                        await window.printKitchenTickets({
+                            receiptNo: 'KOT-' + String(activeOrderId).slice(-4),
+                            date: new Date().toISOString(),
+                            tableName: (order && order.tableName) || '',
+                            cashier: (typeof getCurrentUser === 'function' && (getCurrentUser()?.fullName || getCurrentUser()?.username)) || '',
+                            items: batchItems
+                        }, { addition: Number(res.batchNo) > 1, batchNo: res.batchNo });
+                    }
+                } catch (e) { console.error('Kitchen ticket print failed', e); }
             }
         } catch (e) {
             showToast(e.message, 'error');

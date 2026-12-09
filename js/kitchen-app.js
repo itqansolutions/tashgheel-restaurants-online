@@ -166,92 +166,23 @@ function printTicketViaDialog(html) {
 
 window.printKitchenTicket = async function (saleId) {
     try {
-        // We need full order details. Depending on API, list might have it or we fetch single.
-        // For now, let's assume we need to fetch or filter from current list.
-        // Since list is local to loadKitchenOrders, we'll quickly re-fetch specific order or just use the list if we made it global.
-        // Simplest: Fetch single order or reuse API. 
-        // Strategy: We will fetch the specific order for printing to ensure fresh data.
-        // Endpoint might not exist? We used /kitchen/orders (returns all).
-        // Let's use /reports/receipt/:id if available or just find in DOM if we stored data.
-
-        // BETTER: Let's fetch all active orders again and find it (since we don't have get-single yet and it's cheap)
+        // The card list is the freshest source; re-read it so the ticket shows
+        // what the kitchen has now rather than what it had when the page loaded.
         const kitchenOrders = await fetchKitchenDisplayOrders();
         const sale = kitchenOrders.find(s => (s._id || s.id) === saleId);
-
         if (!sale) {
             alert("Order not found or already completed.");
             return;
         }
-
-        const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, station: '', printers: {} });
-
-        // One ticket per station, each to that station's own printer. Nothing is
-        // merged across stations, and an item whose category has no station is
-        // kept rather than dropped.
-        const products = JSON.parse(localStorage.getItem('products') || '[]');
-        const groups = (window.groupItemsByStation
-            ? window.groupItemsByStation(sale.items || [], products, ps)
-            : [{ station: '', items: sale.items || [], categories: [] }]);
-
-        // Unmapped items print where the operator is: they ride on this device's
-        // station ticket when it has one, otherwise they get their own ticket.
-        const unmappedGroups = groups.filter(g => !g.station);
-        const jobs = groups.filter(g => g.station);
-        if (unmappedGroups.length) {
-            const host = ps.station ? jobs.find(j => j.station === ps.station) : null;
-            if (host) {
-                host.items = host.items.concat(unmappedGroups[0].items);
-                host.categories = (host.categories || []).concat(unmappedGroups[0].categories);
-            } else {
-                jobs.push(unmappedGroups[0]);
-            }
-        }
-        if (!jobs.length) {
+        if (!(sale.items || []).length) {
             alert('This order has no items to print.');
             return;
         }
-
-        const agentPaired = !!(window.PrintAgent && window.PrintAgent.isPaired());
-        const printEverythingHere = !agentPaired && !ps.station;
-        const notPrinted = [];
-        let printedAny = false;
-
-        for (const job of jobs) {
-            const ticketSale = Object.assign({}, sale, {
-                items: job.items,
-                _unmappedNote: (job.categories || []).length ? job.categories.join(', ') : ''
-            });
-            const ticketPs = Object.assign({}, ps, { station: job.station });
-            const html = generateKitchenTicketHtml(ticketSale, ticketPs);
-            const printer = window.PrintAgent ? window.PrintAgent.printerFor('kitchen', job.station) : '';
-
-            if (agentPaired && printer) {
-                const res = await window.PrintAgent.printDocument(html, {
-                    kind: 'kitchen', station: job.station, title: 'Kitchen ticket ' + (job.station || 'unmapped')
-                });
-                if (res && res.printed) { printedAny = true; continue; }
-                notPrinted.push(job.station || 'items with no station');
-                const why = window.PrintAgent.explain(res);
-                if (why) window.PrintAgent.showBanner(why);
-                continue;
-            }
-
-            const isThisDevice = printEverythingHere || (ps.station ? job.station === ps.station : !job.station);
-            if (isThisDevice) {
-                await printTicketViaDialog(html);
-                printedAny = true;
-            } else {
-                notPrinted.push(job.station || 'items with no station');
-            }
-        }
-
-        if (notPrinted.length) {
-            alert('No printer on this computer for: ' + notPrinted.join(', ') +
-                '.\nChoose a printer for each station in Admin > Printing, or set this device to print as one of those stations.');
-        } else if (!printedAny) {
-            alert('Nothing was printed.');
-        }
-
+        // The same ticket the POS prints when an order is sent: one per station,
+        // each on that station's own printer.
+        const summary = await window.printKitchenTickets(sale, {});
+        const why = window.kitchenPrintMessage ? window.kitchenPrintMessage(summary) : '';
+        if (why) alert(why);
     } catch (err) {
         console.error("Print Error:", err);
         alert("Failed to print ticket.");
@@ -259,79 +190,7 @@ window.printKitchenTicket = async function (saleId) {
 };
 
 function generateKitchenTicketHtml(sale, ps) {
-    const pset = ps || (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, station: '' });
-    const paperWidth = pset.paperWidth || 80;
-    const contentWidth = pset.contentWidthMm || (paperWidth === 58 ? 48 : 72);
-    const small = paperWidth === 58;
-    const date = new Date(sale.date);
-    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-    return `
-    <html>
-    <head>
-        <title>Kitchen Ticket #${fbText(sale.receiptNo)}</title>
-        <style>
-            @page { size: ${paperWidth}mm 297mm; margin: 0; }
-            body { font-family: 'Courier New', monospace; padding: 4px; width: ${contentWidth}mm; margin: 0 auto; color: #000; font-size: ${small ? 11 : 14}px; }
-            .header { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 10px; margin-bottom: 10px; }
-            .title { font-size: 24px; font-weight: bold; display: block; }
-            .meta { font-size: 14px; margin-top: 5px; }
-            .item { display: flex; align-items: flex-start; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
-            .qty { font-size: 20px; font-weight: bold; width: 40px; }
-            .details { flex: 1; }
-            .name { font-size: 18px; font-weight: bold; }
-            .note { font-size: 16px; font-weight: bold; background: #000; color: #fff; padding: 2px 4px; display: inline-block; margin-top: 2px; }
-            .item-note { font-size: 14px; font-weight: bold; display: block; margin-top: 2px; text-decoration: underline;}
-            .addons { font-size: 12px; margin-top: 2px; }
-            .footer { border-top: 2px dashed #000; padding-top: 10px; margin-top: 10px; text-align: center; font-weight: bold; }
-            .unmapped { font-size: ${small ? 9 : 11}px; margin-top: 4px; border: 1px dashed #000; display: inline-block; padding: 2px 4px; }
-            .station { font-size: ${small ? 12 : 15}px; font-weight: bold; letter-spacing: 1px; margin-top: 4px; border: 2px solid #000; display: inline-block; padding: 2px 6px; }
-            ${small ? `
-            .title { font-size: 18px; }
-            .meta { font-size: 11px; }
-            .qty { font-size: 16px; width: 30px; }
-            .name { font-size: 14px; }
-            .note { font-size: 12px; }
-            .item-note { font-size: 11px; }
-            .addons { font-size: 10px; }` : ''}
-        </style>
-    </head>
-    <body>
-        <div class="header">
-            <span class="title">KITCHEN TICKET</span>
-            ${pset.station ? `<div class="station">STATION: ${fbText(pset.station)}</div>` : ''}
-            ${sale._unmappedNote ? `<div class="unmapped">Includes categories with no station mapped: ${fbText(sale._unmappedNote)}</div>` : ''}
-            ${sale.isKitchenDraft?(sale.status === 'closed' ? '<strong>PAID • KITCHEN COPY</strong>' : '<strong>UNPAID OPEN DRAFT • NOT A STOCK RESERVATION</strong>'):''}
-            <div class="meta">
-                #${fbText(sale.receiptNo)}<br>
-                ${sale.tableName ? `Table: ${fbText(sale.tableName)}<br>` : ''}
-                Server: ${fbText(sale.cashier || 'Staff')}<br>
-                Time: ${time}
-            </div>
-            ${sale.note ? `<div class="note">NOTE: ${fbText(sale.note)}</div>` : ''}
-        </div>
-
-        <div class="items">
-            ${sale.items.map(item => `
-                <div class="item">
-                    <div class="qty">${item.qty}</div>
-                    <div class="details">
-                        <div class="name">${fbText(item.name)}</div>
-                        ${item.fromBundle ? `<div class="addons">من عرض: ${fbText(item.fromBundle)}</div>` : ''}
-                        ${item.sizeName ? `<div>(${fbText(item.sizeName)})</div>` : ''}
-                        ${item.note ? `<span class="item-note">** ${fbText(item.note)} **</span>` : ''}
-                        ${item.addons && item.items ? '' : (item.addons || []).map(a => `<div class="addons">+ ${fbText(a.name)}</div>`).join('')}
-                    </div>
-                </div>
-            `).join('')}
-        </div>
-
-        <div class="footer">
-            END OF TICKET
-        </div>
-    </body>
-    </html>
-    `;
+    return window.buildKitchenTicketHtml(sale, ps);
 }
 
 async function fetchKitchenDisplayOrders(){

@@ -1890,6 +1890,7 @@ function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
     addons.forEach(a => unitPrice += a.price);
 
     cart.push({
+      lineId: (function () { try { return crypto.randomUUID(); } catch (e) { return 'L-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); } })(),
       product_id: product.id,
       code: product.partNumber,
       name: product.name,
