@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const net = require('net');
 
-const VERSION = '0.3.1';
+const VERSION = '0.3.4';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -372,6 +372,19 @@ async function handle(req, res) {
     );
   }
 
+  // Lets the admin page ask the running agent for the code it is expecting,
+  // so nobody has to read a file or retype six digits. Loopback only, and only
+  // the app's own origins get an answer.
+  if (req.method === 'GET' && url.pathname === '/pair-code') {
+    const cfgNow = readConfig();
+    if (cfgNow.tokenHash) return json(res, 200, { paired: true }, origin);
+    if (!pairing.code || Date.now() > pairing.expiresAt) {
+      const fresh = newPairingCode();
+      return json(res, 200, { code: fresh, expiresAt: new Date(pairing.expiresAt).toISOString(), fresh: true }, origin);
+    }
+    return json(res, 200, { code: pairing.code, expiresAt: new Date(pairing.expiresAt).toISOString() }, origin);
+  }
+
   if (req.method === 'POST' && url.pathname === '/pair') {
     const ctype = String(req.headers['content-type'] || '');
     if (!ctype.includes('application/json')) return json(res, 415, { error: 'application/json required' }, origin);
@@ -381,7 +394,13 @@ async function handle(req, res) {
       return json(res, 409, { error: 'pairing code expired, look at the agent tray window' }, origin);
     }
     if (!body || typeof body.code !== 'string' || !safeEqual(body.code.trim(), pairing.code)) {
-      log('pairing attempt with a wrong code');
+      const mask = (v) => {
+        const str = String(v == null ? '' : v).trim();
+        if (!str) return '(empty)';
+        const ascii = str.replace(/[^0-9]/g, '');
+        return `${str.slice(0, 2)}**** len=${str.length} digits=${ascii.length} ascii=${/^[0-9]+$/.test(str)}`;
+      };
+      log(`pairing attempt rejected: received ${mask(body && body.code)} expected ${mask(pairing.code)}`);
       return json(res, 401, { error: 'wrong pairing code' }, origin);
     }
     const token = crypto.randomBytes(32).toString('base64url');
@@ -533,7 +552,6 @@ function testPageHtml(printerName) {
 function start() {
   ensureHome();
   writeConfig(readConfig());
-  const code = newPairingCode();
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err && err.status ? err.status : 500;
@@ -550,6 +568,9 @@ function start() {
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
+    // Only the copy that owns the port issues a code, so the code file can
+    // never belong to a second copy that failed to bind and died.
+    const code = newPairingCode();
     log(`Tashgheel print agent ${VERSION} listening on http://${HOST}:${PORT} (dryRun=${DRY_RUN})`);
     log(`allowed origins: ${ALLOWED_ORIGINS.join(', ')}`);
     log(`pairing code: ${code}`);
