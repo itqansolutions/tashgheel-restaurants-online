@@ -89,3 +89,11 @@ jobs:
             tools/print-agent/TashgheelPrintAgent.exe
             tools/print-agent/*.txt
             tools/print-agent/*.json
+
+      - name: Package, test and publish the print agent
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/print-agent/build-and-package.ps1
+          if ($LASTEXITCODE -ne 0) { throw "the packaging script failed with exit code $LASTEXITCODE" }
