@@ -772,7 +772,7 @@ document.addEventListener('DOMContentLoaded', () => {
         html += '<option value="' + agentEsc(cat) + '"' + (cat === current ? ' selected' : '') + '>' + agentEsc(cat) + '</option>';
       });
       if (current && categories.indexOf(current) === -1) {
-        html += '<option value="' + agentEsc(current) + '" selected>' + agentEsc(current) + ' (not in the menu now)</option>';
+        html += '<option value="' + agentEsc(current) + '" selected>' + agentEsc(current) + '</option>';
       }
       sel.innerHTML = html;
     });

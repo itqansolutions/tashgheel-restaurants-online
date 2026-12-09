@@ -344,6 +344,7 @@
         "Save stations": "حفظ المحطات",
         "Station": "المحطة",
         "-- Select Station --": "-- اختر المحطة --",
+        "-- No menu categories yet --": "-- مفيش أقسام في المنيو لسه --",
         "Add Printer Designation": "إضافة محطة طباعة",
         "Save Mappings": "حفظ الربط",
         "Checking whether the print agent is running...": "جارٍ التحقق من تشغيل برنامج الطباعة...",
