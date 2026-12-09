@@ -25,3 +25,36 @@
   table.data-table td[colspan], table.vendor-table td[colspan] { display: block; text-align: center; }
   table.data-table td[colspan]::before, table.vendor-table td[colspan]::before { content: none; }
 }
+
+/* These two pages use the older sidebar shell, so the shared nav's Tailwind classes have no stylesheet here.
+   Give the injected menu plain CSS so the links are readable and clickable. */
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+.sidebar .sidebar-header h2 { margin: 0; font-size: 1rem; }
+.sidebar nav a {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 24px; color: #cbd5e1; text-decoration: none;
+  font-size: 14px; font-weight: 500; line-height: 1.2;
+}
+.sidebar nav a:hover { color: #fff; background: #1e293b; }
+.sidebar nav a.bg-slate-800 { color: #fff; background: #1e293b; border-inline-start: 4px solid #3b82f6; }
+.sidebar nav a span:last-child { white-space: normal; }
+.sidebar nav a span.text-xs { font-size: 12px; }
+.sidebar nav button {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 24px; background: none; border: 0; cursor: pointer;
+  color: #f87171; font-size: 14px; font-weight: 500; text-align: start;
+}
+.sidebar nav button:hover { color: #fca5a5; background: #1e293b; }
