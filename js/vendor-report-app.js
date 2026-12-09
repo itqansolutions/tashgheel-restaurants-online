@@ -62,7 +62,4 @@ async function renderVendorReport() {
     ).join('') : '<tr><td colspan="4" style="text-align:center;">No payments recorded.</td></tr>';
 }
 
-function setLanguage(lang) {
-    localStorage.setItem('pos_language', lang);
-    location.reload();
-}
+// setLanguage comes from translations.js. A local copy that reloads the page made this page reload forever.
