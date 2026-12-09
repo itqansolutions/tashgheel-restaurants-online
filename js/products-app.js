@@ -820,7 +820,6 @@ window.uploadProductImage = async function (fileInput) {
     fileInput.value = '';
     return;
   }
-  const fileInput = document.getElementById('product-image-file');
   const button = fileInput && fileInput.nextElementSibling ? fileInput.nextElementSibling.querySelector('button') : null;
   if (button) button.disabled = true;
   productImageStatus(M('Uploading...', 'بيرفع...'));
