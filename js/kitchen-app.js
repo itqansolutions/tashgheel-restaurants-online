@@ -317,6 +317,7 @@ function generateKitchenTicketHtml(sale, ps) {
                     <div class="qty">${item.qty}</div>
                     <div class="details">
                         <div class="name">${fbText(item.name)}</div>
+                        ${item.fromBundle ? `<div class="addons">من عرض: ${fbText(item.fromBundle)}</div>` : ''}
                         ${item.sizeName ? `<div>(${fbText(item.sizeName)})</div>` : ''}
                         ${item.note ? `<span class="item-note">** ${fbText(item.note)} **</span>` : ''}
                         ${item.addons && item.items ? '' : (item.addons || []).map(a => `<div class="addons">+ ${fbText(a.name)}</div>`).join('')}

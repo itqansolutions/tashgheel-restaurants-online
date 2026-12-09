@@ -526,7 +526,8 @@ window.groupItemsByStation = function (items, products, settings) {
     var ps = settings || (window.getPrintSettings ? window.getPrintSettings() : {});
     var map = ps.printers || {};
     var groups = {}, order = [];
-    (items || []).forEach(function (it) {
+
+    function addLine(it) {
         var cat = (window.printItemCategory ? window.printItemCategory(it, products) : (it.category || '')) || '';
         var station = String(map[cat] || '').trim();
         var key = station || '__unmapped__';
@@ -539,7 +540,40 @@ window.groupItemsByStation = function (items, products, settings) {
             var label = cat || '(no category)';
             if (groups[key].categories.indexOf(label) === -1) groups[key].categories.push(label);
         }
+    }
+
+    function findProduct(id) {
+        var list = products || [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && String(list[i].id) === String(id)) return list[i];
+        }
+        return null;
+    }
+
+    (items || []).forEach(function (it) {
+        // A bundle is one line at one price, but the kitchen still has to make
+        // every component on its own station. Expand the line here, keeping its
+        // quantity and note, so nothing is dropped and nothing is counted twice.
+        var components = it && (it.bundleComponents || it.bundleItems);
+        if (components && components.length) {
+            var lineQty = Number(it.qty) || 1;
+            components.forEach(function (c) {
+                var component = findProduct(c.productId || c.id);
+                addLine({
+                    id: c.productId || c.id,
+                    name: c.name || (component ? component.name : '') || '',
+                    qty: lineQty * (Number(c.qty) || 1),
+                    sizeId: c.sizeId || null,
+                    sizeName: c.sizeName || '',
+                    note: it.note || '',
+                    fromBundle: it.name || ''
+                });
+            });
+            return;
+        }
+        addLine(it);
     });
+
     return order.map(function (k) { return groups[k]; });
 };
 
