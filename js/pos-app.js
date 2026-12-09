@@ -1515,7 +1515,15 @@ function holdTransaction() {
     note: noteEl ? noteEl.value.trim() : '',
     discountType: globalDiscountType,
     discountValue: globalDiscountValue,
-    total: Math.round((Number(window.currentGrandTotal) || 0) * 100) / 100
+    // What the cashier will actually charge: the line total less the discount plus
+    // tax and delivery. window.currentGrandTotal was not always up to date when a
+    // hold was taken, so the card showed the pre-discount amount.
+    ...(function () {
+      const intent = currentDraftIntent();
+      const subtotal = (intent.items || []).reduce((s, i) => s + Number(i.qty || 0) * Number(i.price || 0), 0);
+      const total = subtotal - Number(intent.discount || 0) + Number(intent.tax || 0) + Number(intent.deliveryFee || 0);
+      return { subtotal: Math.round(subtotal * 100) / 100, total: Math.round(total * 100) / 100 };
+    })()
   };
 
   const pending = readHeldOrders();
@@ -1543,8 +1551,8 @@ function holdTransaction() {
   resetCartAfterHold();
   updatePendingCount();
   posAlert(
-    'Order held. Open it again with the ⏳ button next to "Current Order".',
-    'تم تعليق الطلب. ترجعه من زر ⏳ اللي جنب "الطلب الحالي".',
+    'Order held. Open it again from the ⏳ button at the top of the cart.',
+    'تم تعليق الطلب. ترجعه من زر ⏳ اللي فوق في السلة.',
     { titleAr: 'تم التعليق', titleEn: 'Order held', okAr: 'تمام', okEn: 'OK' }
   );
 }
@@ -1602,7 +1610,15 @@ function openPendingOrders() {
     div.style.gap = '8px';
 
     const lineTotal = (order.cart || []).reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
-    const orderTotal = Number.isFinite(Number(order.total)) && Number(order.total) > 0 ? Number(order.total) : lineTotal;
+    // A hold taken before the total was stored has no number: rebuild it from its own
+    // discount and delivery so the card never shows the pre-discount amount.
+    const legacyDiscount = String(order.discountType || 'none') === 'percent'
+      ? lineTotal * Number(order.discountValue || 0) / 100
+      : String(order.discountType || 'none') === 'value' ? Number(order.discountValue || 0) : 0;
+    const rebuilt = lineTotal - legacyDiscount + Number(order.deliveryFee || 0);
+    const orderTotal = Number.isFinite(Number(order.total)) && Number(order.total) > 0
+      ? Number(order.total)
+      : Math.round(rebuilt * 100) / 100;
     // The order number is assigned when the order is opened. Orders parked
     // before that existed only have the old hold number, so fall back to it
     // rather than print "undefined" or a bare "#".
@@ -2095,7 +2111,7 @@ function optionsPrice(options) {
   return (options || []).reduce(function (sum, o) { return sum + (Number(o.priceDelta) || 0); }, 0);
 }
 
-function addToCart(product) {
+async function addToCart(product) {
   if (!hasOpenShift()) { window.requireOpenShift(); return; }
   const isBundleProduct = product.itemType === 'bundle' || product.type === 'bundle';
   if (isBundleProduct) {
@@ -2106,6 +2122,16 @@ function addToCart(product) {
     return;
   }
   if(product.isActive===false || product.recipeAvailable===false) {posAlert('This item is not available: its recipe is missing or invalid. Check the item setup.', 'الصنف غير متاح: الريسبي ناقصة أو غير صالحة، راجع إعدادات الصنف.');return;}
+  // The server refuses a sale whose stock would go negative, but that used to
+  // surface only at payment. Ask at the moment the item goes in. Zero stock is
+  // also how an untracked item looks, so the cashier decides, not the code.
+  if (product.stock !== undefined && product.stock !== null && Number(product.stock) <= 0
+      && product.itemType !== 'bundle' && product.itemType !== 'service') {
+    const goOn = await posConfirm('"' + product.name + '" has no stock left. Add it anyway?',
+      '"' + product.name + '" مخزونه صفر. تحبه في الطلب برضه؟',
+      { titleAr: 'المخزون صفر', titleEn: 'No stock', okAr: 'ضيفه', okEn: 'Add it', cancelAr: 'رجوع', cancelEn: 'Back' });
+    if (!goOn) return;
+  }
   // Logic: 
   // 1. If hasSizes -> Open Modal (Force size selection).
   // 2. If allowAllAddons or specific addons -> Open Modal.
@@ -2621,7 +2647,7 @@ function updateCartDisplay() {
           <span class="text-[10px] text-slate-400 font-medium ml-1">x ${parseFloat(item.price || 0).toFixed(2)}${discountText}</span>
         </div>
         ${addonsHtml}
-        ${item.note ? `<p class="text-[10px] text-amber-600 font-bold italic mt-0.5">Note: ${item.note}</p>` : ''}
+        ${item.note ? `<p class="text-[10px] text-amber-600 font-bold italic mt-0.5">${posText('Note', 'ملاحظة')}: ${item.note}</p>` : ''}
       </div>
       <div class="flex flex-col items-end gap-1">
         <p class="text-xs font-black text-slate-800 dark:text-slate-100">${(finalPrice * item.qty).toFixed(2)}</p>
