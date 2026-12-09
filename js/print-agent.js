@@ -174,25 +174,60 @@
                     return { printed: true, printer: printer, result: res };
                 }, function (err) {
                     if (err.offline) return { printed: false, reason: 'offline' };
-                    return { printed: false, reason: 'error', error: err.message, printer: printer };
+                    var code = (err.data && err.data.code) || (err.status === 401 ? 'not-paired' : '');
+                    return { printed: false, reason: 'error', code: code, status: err.status || 0, error: err.message, printer: printer };
                 });
             }, function () {
                 return { printed: false, reason: 'offline' };
             });
         },
 
-        /* Human-readable reason for the banner. */
+        /* Human-readable reason for the banner: one plain sentence, in the
+         * operator's language, that says what went wrong and what to do. */
         explain: function (res) {
             if (!res) return '';
+            var ar = false;
+            try { ar = (localStorage.getItem('pos_language') || 'en') === 'ar'; } catch (e) {}
+            var printer = res.printer || '';
+            var what = res.kind === 'kitchen' ? (ar ? 'تيكيت المطبخ' : 'kitchen tickets') : (ar ? 'الإيصالات' : 'receipts');
+
             if (res.reason === 'offline') {
-                return 'The print agent is not running on this computer, so the print dialog is being used instead. Start "Tashgheel Print Agent" from the Start menu, or ask your IT to reinstall it.';
+                return ar
+                    ? 'برنامج الطباعة مش شغال على الكمبيوتر ده. شغّله وسيبه مفتوح، وبعدين جرّب الطباعة تاني.'
+                    : 'The print agent is not running on this computer, so the print dialog is being used instead.';
+            }
+            if (res.reason === 'not-paired' || res.code === 'not-paired') {
+                return ar
+                    ? 'الكمبيوتر ده مش مربوط ببرنامج الطباعة. روح Admin > Printing واضغط "اربط هذا الكمبيوتر".'
+                    : 'This computer is not paired with the print agent. Pair it in Admin > Printing.';
             }
             if (res.reason === 'no-printer') {
-                return 'No printer is chosen for ' + (res.kind === 'kitchen' ? 'this kitchen station' : 'receipts') +
-                    ' on this computer. Choose one in Admin > Printing > Print agent.';
+                return ar
+                    ? 'مفيش طابعة مختارة لـ' + what + ' على الكمبيوتر ده. اختارها من Admin > Printing بعد ما تدوس "اكتشف الطابعات".'
+                    : 'No printer is chosen for ' + what + ' on this computer. Choose one in Admin > Printing.';
             }
             if (res.reason === 'error') {
-                return 'The print agent could not print to "' + (res.printer || 'the chosen printer') + '": ' + (res.error || 'unknown error') + '. The print dialog is being used instead.';
+                if (res.code === 'printer-not-found') {
+                    return ar
+                        ? 'الطابعة "' + printer + '" مش موجودة على الكمبيوتر ده دلوقتي (ممكن تكون اتشالت أو اتغير اسمها). افتح Admin > Printing واضغط "اكتشف الطابعات" واختار الطابعة الصح.'
+                        : 'The printer "' + printer + '" is not on this computer now. Detect printers in Admin > Printing and choose it again.';
+                }
+                if (res.code === 'render-failed') {
+                    return ar
+                        ? 'الكمبيوتر معرفش يجهّز صورة الإيصال (مشكلة في المتصفح اللي بيطبع). اقفل الصفحة وافتحها تاني، ولو تكرر شوف التفاصيل في ملف اللوج.'
+                        : 'The receipt could not be prepared for printing (browser render failed). Reload the page and check the agent log.';
+                }
+                if (res.code === 'print-failed') {
+                    return ar
+                        ? 'الطابعة "' + printer + '" استلمت الإيصال بس رفضت تطبعه. اتأكد إنها متوصلة ومفتوحة وفيها ورق، وإنها مش واقفة في طابور الطباعة.'
+                        : 'The printer "' + printer + '" refused the job. Check that it is connected, on, loaded, and not paused.';
+                }
+                if (res.code === 'busy') {
+                    return ar ? 'في طباعة كتير ورا بعضها. استنى ثانية وجرّب تاني.' : 'Too many prints at once. Wait a moment and retry.';
+                }
+                return ar
+                    ? 'الطباعة فشلت: ' + (res.error || 'سبب غير معروف') + '. التفاصيل في ملف اللوج على الكمبيوتر.'
+                    : 'The print agent could not print to "' + (printer || 'the chosen printer') + '": ' + (res.error || 'unknown error') + '.';
             }
             return '';
         }
