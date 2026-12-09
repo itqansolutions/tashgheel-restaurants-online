@@ -112,8 +112,13 @@ Nothing changed in printing, rendering, the cash drawer or pairing.
 $notesFile = Join-Path $buildRoot 'release-notes.txt'
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding($false)))
 
+# gh writes its progress to stderr, and with ErrorActionPreference Stop Windows
+# PowerShell turns that into a terminating error - which is what made this step
+# fail on "release not found" before it ever tried to create the release. Run the
+# gh calls with the default preference and decide by exit code instead.
+$ErrorActionPreference = 'Continue'
 $exists = $false
-& gh release view $tag --json tagName 2>$null | Out-Null
+$null = & gh release view $tag --json tagName 2>&1
 if ($LASTEXITCODE -eq 0) { $exists = $true }
 
 if ($exists) {
