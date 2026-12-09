@@ -1006,7 +1006,17 @@ window.handleTableChange = async function() {
 };
 
 window.clearCart = async function() {
-  if(currentKitchenDraft)return posAlert('An order that is open on the kitchen is not cleared from the cart. Leave it open and resume it later.', 'طلب المطبخ المفتوح مش بيتمسح من السلة. سيبه مفتوح وترجعه بعدين.');
+  /* A shop with no kitchen display has no kitchen state to keep: clearing the cart
+   * ends the kitchen order too, so nothing is left "waiting in the kitchen". */
+  if(currentKitchenDraft && window.kitchenEnabled && !window.kitchenEnabled()){
+    const endIt = await posConfirm('Clear the cart and cancel the kitchen ticket that was printed for it?',
+      'أمسح السلة وألغي تيكيت المطبخ اللي اطبع لها؟',
+      { titleAr: 'مسح السلة', titleEn: 'Clear cart', okAr: 'مسح وإلغاء', okEn: 'Clear and cancel', cancelAr: 'رجوع', cancelEn: 'Back', danger: true });
+    if (!endIt) return;
+    try { await window.apiFetch('/kitchen-drafts/' + currentKitchenDraft.id + '/void', { method: 'POST' }); } catch (e) { /* the cart clears regardless */ }
+    try { if (window.clearDraftReference) window.clearDraftReference(currentKitchenDraft.id); } catch (e) {}
+    currentKitchenDraft = null;
+  } else if(currentKitchenDraft) return posAlert('An order that is open on the kitchen is not cleared from the cart. Leave it open and resume it later.', 'طلب المطبخ المفتوح مش بيتمسح من السلة. سيبه مفتوح وترجعه بعدين.');
   const clearConfirmed = await posConfirm(t('confirm_clear_cart') || 'Clear the whole cart?', 'تمسح السلة كلها؟', { titleAr: 'مسح السلة', titleEn: 'Clear cart', okAr: 'مسح', okEn: 'Clear', danger: true });
   if (clearConfirmed) {
     cart = [];

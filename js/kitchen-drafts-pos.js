@@ -147,6 +147,10 @@ function draftIntentKey(){return draftUserPrefix()+localStorage.getItem('activeB
 function foreignDraftReference(){const prefix=draftUserPrefix();for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(prefix)&&!k.includes(':tender:')&&k!==draftIntentKey()&&k!==activeDraftKey())return k.slice(prefix.length).replace(/:active$/,'');}return null;}
 function draftStatusPanel(){
  if(!document.getElementById('kitchenDraftResponsive')){const style=document.createElement('style');style.id='kitchenDraftResponsive';style.textContent='@media(max-width:767px){html,body{max-width:100vw!important;overflow-x:clip!important}#cartSidebar:not(.hidden){width:100vw!important;max-width:100vw!important;min-width:0!important;left:0!important;right:0!important;box-sizing:border-box}#kitchenDraftStatus{overflow-wrap:anywhere}#kitchenDraftList{box-sizing:border-box}}';document.head.append(style);}
+ /* With no kitchen display nothing is ever pending in the kitchen: the ticket that
+  * printed is the whole delivery, so the strip that says "sent and not closed yet"
+  * has nothing to report and must not appear. */
+ if(!window.kitchenEnabled()){const off=document.getElementById('kitchenDraftStatus');if(off)off.remove();return;}
  let panel=document.getElementById('kitchenDraftStatus');if(!currentKitchenDraft){if(panel)panel.remove();return;}if(!panel){panel=document.createElement('div');panel.id='kitchenDraftStatus';panel.style.cssText='margin:8px 0;padding:8px 10px;border:1px solid #d97706;background:#fffbeb;color:#78350f;border-radius:8px;font-size:12px;line-height:1.6;display:flex;align-items:center;gap:8px;flex-wrap:wrap';document.getElementById('sendKitchenBtn')?.parentElement.after(panel);}
  const stalePanel=document.getElementById('kitchenDraftStatus');if(stalePanel)stalePanel.remove();if(!currentKitchenDraft)return;
 }

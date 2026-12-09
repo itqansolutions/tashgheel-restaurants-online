@@ -174,6 +174,18 @@ const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', t
       /attachKitchenDraft\(order\.kitchenDraftId\)/.test(pos));
   }
 
+  // ---- display off: nothing anywhere says "waiting in the kitchen" ----
+  {
+    const { sandbox } = makePage({ display: false, draft: openDraft });
+    sandbox.localStorage.setItem(sandbox.activeDraftKey(), 'd1');
+    sandbox.window.draftStatusPanel();
+    check('no kitchen strip is drawn', sandbox.document.getElementById('kitchenDraftStatus') === null);
+    const pos = fs.readFileSync(path.join(__dirname, '..', 'js', 'pos-app.js'), 'utf8');
+    check('clearing the cart ends the kitchen order instead of refusing',
+      /Clear the cart and cancel the kitchen ticket that was printed for it/.test(pos));
+    check('the kitchen order is voided when the cart is cleared', /\/kitchen-drafts\/' \+ currentKitchenDraft\.id \+ '\/void'/.test(pos));
+  }
+
   // ---- the button is in the page and never disabled ----
   {
     const html = fs.readFileSync(path.join(__dirname, '..', 'pos.html'), 'utf8');
