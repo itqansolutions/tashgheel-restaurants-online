@@ -207,6 +207,11 @@ try {
     $h = Get-TashgheelAgentHealth -Port $script:Port
     if ($h -and $h.status -eq 'ok') {
       $script:ItemStatus.Text = ('شغال - إصدار {0} - منفذ {1}' -f $h.version, $script:Port)
+      if ($h.elevated) {
+        # A copy started as administrator cannot be stopped by the till's own user and
+        # its autostart lands in the wrong place, so say it where he will see it.
+        $script:ItemStatus.Text = ('شغال بصلاحيات مسؤول على حساب {0} - اقفله وشغّله بدبل كليك عادي' -f $h.user)
+      }
       if ($h.paired) { $script:ItemPaired.Text = 'مربوط بالبرنامج' } else { $script:ItemPaired.Text = 'مش مربوط - اربطه من صفحة الإعدادات' }
     } else {
       $script:ItemStatus.Text = 'واقف - بحاول أشغله'
