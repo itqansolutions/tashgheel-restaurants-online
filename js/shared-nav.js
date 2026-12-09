@@ -15,6 +15,8 @@ const navigationTranslations = {
         online_ordering: 'Online Ordering',
         service_visits: 'Service Visits',
         vendors: 'Vendors',
+        vendor_summary: 'Vendor Summary',
+        vendor_report: 'Vendor Financial Report',
         customers: 'Customers',
         spare_parts: 'Spare Parts',
         receipts: 'Receipts',
@@ -36,6 +38,8 @@ const navigationTranslations = {
         online_ordering: 'الطلبات الأونلاين',
         service_visits: 'زيارات الصيانة',
         vendors: 'الموردين',
+        vendor_summary: 'ملخص الموردين',
+        vendor_report: 'التقرير المالي للموردين',
         customers: 'العملاء',
         spare_parts: 'قطع الغيار',
         receipts: 'الفواتير',
@@ -64,6 +68,8 @@ function renderNavigation(activePage) {
         { page: 'receipts', label: t.receipts, icon: 'receipt_long', href: 'receipts.html', key: 'nav_receipts' },
         { page: 'reports', label: t.reports, icon: 'assessment', href: 'reports.html', key: 'nav_reports' },
         { page: 'vendors', label: t.vendors, icon: 'store', href: 'vendors.html', key: 'nav_vendors' },
+        { page: 'vendor-summary', label: t.vendor_summary, icon: 'summarize', href: 'vendor-summary-report.html', key: 'nav_vendor_summary', sub: true, roles: ['admin', 'manager'] },
+        { page: 'vendor-report', label: t.vendor_report, icon: 'account_balance', href: 'vendor-report.html', key: 'nav_vendor_report', sub: true, roles: ['admin', 'manager'] },
         { page: 'expenses', label: t.expenses, icon: 'payments', href: 'expenses.html', key: 'nav_expenses' },
         { page: 'salesmen', label: t.employees, icon: 'badge', href: 'salesmen.html', key: 'nav_employees' },
         { page: 'backup', label: t.backup, icon: 'backup', href: 'backup.html', key: 'nav_backup', roles: ['admin', 'manager'] },
@@ -97,9 +103,9 @@ function renderNavigation(activePage) {
             : 'text-slate-400 hover:text-white hover:bg-slate-800 transition-colors';
 
         navHTML += `
-        <a class="flex items-center gap-3 px-6 py-3 ${activeClass}" href="${item.href}">
-            <span class="material-symbols-outlined text-xl">${item.icon}</span>
-            <span class="text-sm font-medium" data-i18n-key="${item.key}">${item.label}</span>
+        <a class="flex items-center gap-3 ${item.sub ? 'py-2' : 'px-6 py-3'} ${activeClass}" ${item.sub ? 'style="padding-inline-start:3rem;padding-inline-end:1.5rem"' : ''} href="${item.href}">
+            <span class="material-symbols-outlined ${item.sub ? 'text-lg' : 'text-xl'}">${item.icon}</span>
+            <span class="${item.sub ? 'text-xs' : 'text-sm'} font-medium" data-i18n-key="${item.key}">${item.label}</span>
         </a>
         `;
     });

@@ -1577,6 +1577,8 @@ function enforcePagePermissions() {
     const securedPages = [
         'visits.html',
         'vendors.html',
+        'vendor-report.html',
+        'vendor-summary-report.html',
         'customers.html',
         'products.html',
         'receipts.html',
@@ -1589,8 +1591,10 @@ function enforcePagePermissions() {
     ];
 
     // If current page is secured, STRICTLY check if it's in the allowed list
+    // The two vendor report pages follow the access of the vendors page.
+    const permPath = (path === 'vendor-report.html' || path === 'vendor-summary-report.html') ? 'vendors.html' : path;
     if (securedPages.includes(path)) {
-        if (!allowed.includes(path)) {
+        if (!allowed.includes(permPath)) {
             console.warn('⛔ Access Denied');
             alert('Access Denied: You do not have permission for this page. \nContact Admin.');
 

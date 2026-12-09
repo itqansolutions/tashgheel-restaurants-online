@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v18-receipt-footer';
+const CACHE_NAME = 'tashgheel-cache-v18-vendor-menu';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -75,7 +75,9 @@ const ASSETS_TO_CACHE = [
   '/js/table-order-app.js',
   '/js/online-store.js',
   '/js/vendor-report-app.js',
-  '/js/vendor-summary-report.js'
+  '/js/vendor-summary-report.js',
+  '/js/legacy-mobile.js',
+  '/css/legacy-mobile.css'
 ];
 
 const EXTERNAL_ASSETS_TO_CACHE = [

@@ -49,6 +49,8 @@ const translations = {
     nav_visits: { en: "Service Visits", ar: "زيارات الخدمة" },
     nav_upcoming: { en: "Upcoming Visits", ar: "الزيارات القادمة" },
     nav_vendors: { en: "Vendors", ar: "الموردين" },
+    nav_vendor_summary: { en: "Vendor Summary", ar: "ملخص الموردين" },
+    nav_vendor_report: { en: "Vendor Financial Report", ar: "التقرير المالي للموردين" },
     nav_customers: { en: "Customers", ar: "العملاء" },
     logout: { en: "Logout", ar: "تسجيل الخروج" },
 

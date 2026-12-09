@@ -1,5 +1,5 @@
 // Vendor Summary Report Logic
-window.currentPage = 'vendors';
+window.currentPage = 'vendor-summary';
 
 document.addEventListener('DOMContentLoaded', () => {
     // REMOVED: Legacy session check - auth.js handles this via cookies
@@ -50,10 +50,10 @@ async function loadVendorSummary() {
         return;
     }
     tbody.innerHTML = rows.map(r => '<tr>' +
-        '<td><strong>' + vsEsc(r.vendor.name) + '</strong></td>' +
-        '<td class="purchase">' + (r.failed ? '?' : '+' + r.purchases.toFixed(2)) + '</td>' +
-        '<td class="payment">' + (r.failed ? '?' : '-' + r.payments.toFixed(2)) + '</td>' +
-        '<td><strong>' + r.balance.toFixed(2) + '</strong>' +
+        '<td data-label="Vendor"><strong>' + vsEsc(r.vendor.name) + '</strong></td>' +
+        '<td class="purchase" data-label="Purchases">' + (r.failed ? '?' : '+' + r.purchases.toFixed(2)) + '</td>' +
+        '<td class="payment" data-label="Payments">' + (r.failed ? '?' : '-' + r.payments.toFixed(2)) + '</td>' +
+        '<td data-label="Balance"><strong>' + r.balance.toFixed(2) + '</strong>' +
         (r.mismatch ? ' <span title="' + vsEsc(tr('Balance differs from purchases minus payments in the ledger (older entries).', 'الرصيد مختلف عن المشتريات ناقص المدفوعات في السجل (قيود قديمة).')) + '">⚠</span>' : '') + '</td>' +
         '<td><a class="btn btn-sm btn-info" href="vendors.html">📄 ' + tr('Details', 'التفاصيل') + '</a></td>' +
         '</tr>').join('');
