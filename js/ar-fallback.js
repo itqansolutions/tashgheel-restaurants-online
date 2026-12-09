@@ -316,7 +316,59 @@
         'Yes, Confirm': 'نعم، تأكيد', 'e.g. HQ': 'مثال: MAIN', 'e.g. Hot Kitchen, Bar': 'مثال: مطبخ ساخن، بار',
         'e.g. VAT, Service Charge': 'مثال: ضريبة القيمة المضافة، رسوم الخدمة', 'e.g. 14': 'مثال: 14',
 
-        'All Types': 'كل الأنواع', 'Select Backup File': 'اختر ملف النسخة الاحتياطية', 'No folder selected': 'لم يتم اختيار مجلد', 'Choose File': 'اختيار ملف', 'No file chosen': 'لم يتم اختيار ملف', 'Welcome,': 'أهلًا بك،', 'System Administrator': 'مدير النظام', ',': '،', ', or': '، أو'
+        'All Types': 'كل الأنواع', 'Select Backup File': 'اختر ملف النسخة الاحتياطية', 'No folder selected': 'لم يتم اختيار مجلد', 'Choose File': 'اختيار ملف', 'No file chosen': 'لم يتم اختيار ملف', 'Welcome,': 'أهلًا بك،', 'System Administrator': 'مدير النظام', ',': '،', ', or': '، أو',
+        "Printing": "الطباعة",
+        "Receipt paper width": "عرض ورق الإيصال",
+        "80 mm (standard thermal)": "80 مم (حراري قياسي)",
+        "58 mm (small thermal)": "58 مم (حراري صغير)",
+        "Sets the page size and layout used for receipts, kitchen tickets and pre-bills.": "تحدد حجم الصفحة والتنسيق المستخدم في الإيصالات وتذاكر المطبخ والفواتير الأولية.",
+        "Silent print: skip the preview and print immediately": "طباعة صامتة: تخطَّ المعاينة واطبع على الفور",
+        "This does not remove the print dialog by itself. A dialog-free print only happens when this machine's browser runs in kiosk printing mode (a Chrome shortcut with --kiosk-printing) and a default printer is set in Windows. Without kiosk mode, turning this on just skips the on-screen preview and opens the dialog straight away.": "هذا وحده لا يزيل نافذة الطباعة. الطباعة بدون نافذة تحدث فقط عندما يعمل المتصفح على هذا الجهاز في وضع الطباعة الصامتة (اختصار كروم بخيار --kiosk-printing) مع وجود طابعة افتراضية في ويندوز. بدون وضع الكشك، تشغيل هذا الخيار يتخطى المعاينة ويفتح نافذة الطباعة مباشرة.",
+        "This device prints as": "هذا الجهاز يطبع باسم",
+        "e.g. Hot Kitchen, Bar, Cashier": "مثال: مطبخ ساخن، بار، كاشير",
+        "Saved on this machine only. When set, the kitchen screen here prints only the categories mapped to this station and stamps the station name on the ticket. It prints to this machine's own default printer; the app never sends a job to another computer.": "محفوظ على هذا الجهاز فقط. عند ضبطه، شاشة المطبخ هنا تطبع الأقسام المرتبطة بهذه المحطة فقط وتضع اسم المحطة على التذكرة. تطبع على الطابعة الافتراضية لهذا الجهاز، والتطبيق لا يرسل أي طباعة إلى جهاز آخر.",
+        "Print agent (this computer)": "برنامج الطباعة (هذا الكمبيوتر)",
+        "Not paired on this computer yet. Install the agent, then click \"Pair this computer\".": "لم يتم الربط على هذا الكمبيوتر بعد. ثبّت البرنامج ثم اضغط \"اربط هذا الكمبيوتر\".",
+        "Pair this computer": "اربط هذا الكمبيوتر",
+        "Detect printers": "اكتشاف الطابعات",
+        "Save printer map": "حفظ خريطة الطابعات",
+        "Detect the printers on this PC to choose which one prints receipts and which prints each kitchen station.": "اكتشف الطابعات على هذا الكمبيوتر لتختار أيها يطبع الإيصالات وأيها يطبع كل محطة مطبخ.",
+        "Printer names belong to this PC only. Without the agent, printing falls back to the browser print dialog and a red banner explains why.": "أسماء الطابعات خاصة بهذا الكمبيوتر فقط. بدون البرنامج، ترجع الطباعة إلى نافذة المتصفح ويظهر شريط أحمر يشرح السبب.",
+        "Paper width and silent print apply to the whole account.": "عرض الورق والطباعة الصامتة يسريان على الحساب كله.",
+        "Save Print Settings": "حفظ إعدادات الطباعة",
+        "Multiple Kitchen Printers": "محطات طباعة المطبخ المتعددة",
+        "Add one station per printer (for example Bar, Grill, Shisha). Give each station its printer on this computer, then map every menu category to a station. An order that has items from three stations prints three tickets, each on that station's own printer.": "أضف محطة لكل طابعة (مثال: بار، جريل، شيشة). حدد لكل محطة طابعتها على هذا الكمبيوتر، ثم اربط كل قسم في القائمة بمحطة. الطلب الذي فيه أصناف من ثلاث محطات يطبع ثلاث تذاكر، كل واحدة على طابعة محطتها.",
+        "Stations and their printers (this computer)": "المحطات وطابعاتها (هذا الكمبيوتر)",
+        "No stations yet. Detect printers above, then add a station for each printer.": "لا توجد محطات بعد. اكتشف الطابعات من الأعلى ثم أضف محطة لكل طابعة.",
+        "Add station": "إضافة محطة",
+        "Save stations": "حفظ المحطات",
+        "Station": "المحطة",
+        "-- Select Station --": "-- اختر المحطة --",
+        "Add Printer Designation": "إضافة محطة طباعة",
+        "Save Mappings": "حفظ الربط",
+        "Checking whether the print agent is running...": "جارٍ التحقق من تشغيل برنامج الطباعة...",
+        "Print agent client did not load on this page.": "لم يتم تحميل برنامج الطباعة على هذه الصفحة.",
+        "The print agent is not running on this computer. Printing will use the browser dialog.": "برنامج الطباعة لا يعمل على هذا الكمبيوتر. الطباعة ستستخدم نافذة المتصفح.",
+        "Looking for printers on this computer...": "جارٍ البحث عن طابعات على هذا الكمبيوتر...",
+        "Windows reports no printers on this computer. Install the printer, then detect again.": "ويندوز لا يرى أي طابعة على هذا الكمبيوتر. ثبّت الطابعة ثم أعد الاكتشاف.",
+        "Receipts printer": "طابعة الإيصالات",
+        "Station name, e.g. Bar": "اسم المحطة، مثال: بار",
+        "(no printer)": "(بدون طابعة)",
+        "Type the 6-digit pairing code shown by the print agent tray icon on this computer:": "اكتب كود الربط المكوّن من 6 أرقام الظاهر بجوار أيقونة برنامج الطباعة على هذا الكمبيوتر:",
+        "✅ This computer is paired with the print agent.": "✅ تم ربط هذا الكمبيوتر ببرنامج الطباعة.",
+        "✅ Printer mappings saved successfully!": "✅ تم حفظ ربط الطابعات.",
+        "⚠️ Print settings saved on this device only (server sync failed).": "⚠️ تم حفظ إعدادات الطباعة على هذا الجهاز فقط (فشلت المزامنة مع السيرفر).",
+        "✅ Print settings saved.": "✅ تم حفظ إعدادات الطباعة.",
+        "✅ Stations and their printers saved for this computer.": "✅ تم حفظ المحطات وطابعاتها لهذا الكمبيوتر.",
+        "⚠️ Choose a printer first.": "⚠️ اختر طابعة أولًا.",
+        "Enter Custom Role": "أدخل دورًا مخصصًا",
+        "Store ID": "رقم المتجر",
+        "Enter Store ID": "أدخل رقم المتجر",
+        "Active": "نشط",
+        "Inactive": "غير نشط",
+        "Deactivated": "موقوف",
+        "Deactivate": "إيقاف",
+        "Activate": "تفعيل",
     };
     // Case-insensitive lookup (headers are often uppercased in source)
     const L = {};
@@ -360,6 +412,13 @@
         const remzone = s.match(/^Remove geographic region from (.+)\?$/); if (remzone) return 'إزالة النطاق الجغرافي من ' + remzone[1] + '؟';
         const errx = s.match(/^Error: (.+)$/); if (errx && L[errx[1].toLowerCase()]) return 'خطأ: ' + L[errx[1].toLowerCase()];
         const enterl = s.match(/^Enter (.+)$/); if (enterl && L[enterl[1].toLowerCase()]) return 'أدخل ' + L[enterl[1].toLowerCase()];
+        const stub = s.match(/^⚠️ (.+) adapter is a stub — full implementation coming soon\.$/); if (stub) return '⚠️ ربط ' + stub[1] + ' لم يكتمل بعد — قيد التنفيذ.';
+        const agentv = s.match(/^Connected to the print agent \(version (.+)\)\. Printing goes straight to the chosen printer\.$/); if (agentv) return 'متصل ببرنامج الطباعة (إصدار ' + agentv[1] + '). الطباعة تذهب مباشرة إلى الطابعة المختارة.';
+        const foundp = s.match(/^Found (\d+) printer\(s\) on this computer\.$/); if (foundp) return 'تم العثور على ' + foundp[1] + ' طابعة على هذا الكمبيوتر.';
+        const testp = s.match(/^🖨️ Test page sent to (.+)\.$/); if (testp) return '🖨️ تم إرسال صفحة تجربة إلى ' + testp[1] + '.';
+        const testf = s.match(/^⚠️ Test print failed: (.+)$/); if (testf) return '⚠️ فشلت طباعة التجربة: ' + testf[1];
+        const notfound = s.match(/^(.+) \(not found now\)$/); if (notfound) return notfound[1] + ' (غير موجود الآن)';
+        const readp = s.match(/^Could not read the printers: (.+)$/); if (readp) return 'تعذر قراءة الطابعات: ' + readp[1];
         const m = s.match(/^([^A-Za-z0-9\u0600-\u06FF]*(?:\d+\.\s+)?)(.*?)([\s:*]*)$/);
         if (!m) return null;
         if (/^[a-z_0-9]+$/.test(m[2])) return null;
