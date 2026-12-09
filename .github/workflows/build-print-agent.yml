@@ -72,12 +72,14 @@ jobs:
           $body = @{ printer = $target; html = $html; title = 'ci-print'; drawer = $true } | ConvertTo-Json
           $r = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/print' -Headers $A -ContentType 'application/json' -Body $body -TimeoutSec 120
           $r | ConvertTo-Json -Depth 5 | Tee-Object print-result.json
+          $tp = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/test-print' -Headers $A -ContentType 'application/json' -Body (@{ printer = $target } | ConvertTo-Json) -TimeoutSec 120
+          $tp | ConvertTo-Json -Depth 5 | Tee-Object testprint-result.json
           $d = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/drawer' -Headers $A -ContentType 'application/json' -Body (@{ printer = $target } | ConvertTo-Json) -TimeoutSec 60
           $d | ConvertTo-Json -Depth 5 | Tee-Object drawer-result.json
           Start-Sleep -Seconds 5
           Get-PrintJob -PrinterName $target -ErrorAction SilentlyContinue | Format-Table | Out-String
           if (Test-Path $port) { "spool file bytes: " + (Get-Item $port).Length } else { "spool file: not created" }
-          Get-Content (Join-Path $env:TASHGHEEL_PRINT_HOME 'agent.log') -ErrorAction SilentlyContinue | Select-Object -Last 15
+          Get-Content (Join-Path $env:TASHGHEEL_PRINT_HOME 'agent.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
           Stop-Process -Id $p.Id -Force
       - uses: actions/upload-artifact@v4
         if: always()
