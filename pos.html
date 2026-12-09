@@ -1075,7 +1075,7 @@
 
       async function closeBill(force = false) {
         if (!selectedOrderId) return;
-        if (force && !(await posConfirm('Close this bill even though some items are not ready yet?', 'تقفل الفاتورة دي رغم إن فيه أصناف لسه مجهزتش؟', { titleAr: 'إغلاق الفاتورة', titleEn: 'Close bill', okAr: 'إغلاق', okEn: 'Close', danger: true }))) return;
+        if (force && !(await posConfirm('Close this bill even though some items are not ready yet?', 'تقفل الفاتورة دي رغم إن فيه أصناف لسه مجهزتش؟', { titleAr: 'إغلاق الفاتورة', titleEn: 'Close bill', okAr: 'إغلاق الفاتورة', okEn: 'Close bill', cancelAr: 'رجوع', cancelEn: 'Back' }))) return;
 
         const discountType = document.getElementById('dinein-close-discount-type').value;
         const discount = parseFloat(document.getElementById('dinein-close-discount-val').value) || 0;

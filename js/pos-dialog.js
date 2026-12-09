@@ -15,7 +15,17 @@
 (function () {
   if (window.posAlert && window.posConfirm) return;
 
-  const isArabic = () => (localStorage.getItem('pos_language') || 'en') === 'ar';
+  // Follow the language the cashier is actually looking at. The stored
+  // preference is only a fallback: if the page was switched to Arabic, the
+  // dialog must be Arabic even when that key is stale.
+  const isArabic = () => {
+    const dir = (document.body && document.body.dir) || document.documentElement.dir;
+    if (dir === 'rtl') return true;
+    if (dir === 'ltr') return false;
+    const lang = document.documentElement.lang || '';
+    if (lang) return lang.toLowerCase().indexOf('ar') === 0;
+    return (localStorage.getItem('pos_language') || 'en') === 'ar';
+  };
   const pick = (en, ar) => {
     const arabic = isArabic();
     if (arabic) return (ar === undefined || ar === null || ar === '') ? en : ar;
@@ -64,7 +74,8 @@
     if (isConfirm) {
       const cancelBtn = make('button', 'border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:700');
       cancelBtn.type = 'button';
-      cancelBtn.textContent = pick(opts.cancelEn || 'Cancel', opts.cancelAr || 'إلغاء');
+      // Never "Cancel" on a till: a cashier reads it as cancelling the sale.
+      cancelBtn.textContent = pick(opts.cancelEn || 'Back', opts.cancelAr || 'رجوع');
       cancelBtn.onclick = () => close(false);
       row.appendChild(cancelBtn);
     }

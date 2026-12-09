@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v24-held-dialog';
+const CACHE_NAME = 'tashgheel-cache-v25-dialog-language';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
