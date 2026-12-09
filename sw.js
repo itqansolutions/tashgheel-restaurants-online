@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v54-order-mode';
+const CACHE_NAME = 'tashgheel-cache-v55-kitchen-off';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

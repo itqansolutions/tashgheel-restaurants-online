@@ -48,7 +48,13 @@ router.post('/',async(req,res)=>{try{
  const body=req.body;key(body.id);if(Buffer.byteLength(JSON.stringify(body))>65536)fail('Draft too large',413);
  // Immutable kitchen snapshot. No stock reservation or sale is created here.
  const hash=crypto.createHash('sha256').update(stable(body)).digest('hex');
- const draft=await prisma.$transaction(async tx=>{await lock(tx,req);const old=parse(await tx.data.findUnique({where:{key_tenantId:{key:key(body.id),tenantId:req.tenantId}}}));if(old){if(old.branchId!==req.branchId||old.requestHash!==hash)fail('Draft id already used');return old;}
+ const draft=await prisma.$transaction(async tx=>{await lock(tx,req);
+ // The tenant has no kitchen: refuse rather than leave a draft that would gate the
+ // sale on a kitchen order nobody can ever complete.
+ const settingsDoc=await tx.data.findUnique({where:{key_tenantId:{key:'shop_settings',tenantId:req.tenantId}}});
+ const shopSettings=typeof settingsDoc?.value==='string'?JSON.parse(settingsDoc.value):settingsDoc?.value||{};
+ if(shopSettings.enableKitchen===false)fail('The kitchen is switched off for this tenant, so no kitchen order is created.',409);
+ const old=parse(await tx.data.findUnique({where:{key_tenantId:{key:key(body.id),tenantId:req.tenantId}}}));if(old){if(old.branchId!==req.branchId||old.requestHash!==hash)fail('Draft id already used');return old;}
  if(!['take_away','delivery'].includes(body.orderType))fail('Use existing dine-in order workflow for tables',400);
  if(!Array.isArray(body.items)||!body.items.length||body.items.length>100)fail('Invalid draft items',400);
  for(const i of body.items){if(typeof i.qty!=='number'||!Number.isFinite(i.qty)||i.qty<=0)fail('Invalid item quantity',400);if(!Array.isArray(i.addons||[]))fail('Invalid addons',400);}

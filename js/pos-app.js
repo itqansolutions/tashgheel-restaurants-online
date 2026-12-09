@@ -4072,6 +4072,8 @@ async function printReceiptPreview() {
 }
 
 async function sendToKitchen() {
+    // A shop with no kitchen has nothing to send, and the button is not on screen.
+    if (window.kitchenEnabled && !window.kitchenEnabled()) return posAlert('The kitchen is switched off for this shop, so there is nothing to send. Close the bill normally.', 'المطبخ متوقف في المحل ده، فمفيش حاجة تتبعت. اقفل الفاتورة عادي.');
     if (cart.length === 0) return posAlert('The cart is empty.', 'السلة فاضية.');
 
     if (currentOnlineOrderId) {

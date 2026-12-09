@@ -1,4 +1,19 @@
 // Staff-only durable kitchen drafts. They are not sales or stock reservations.
+/* A tenant can run the POS with no kitchen at all (admin switch enableKitchen).
+ * Then there is nothing to send, nothing to show, and above all no kitchen order
+ * that may stop the cashier from closing, clearing or holding a sale. Every path
+ * that touches a draft asks this first. */
+window.kitchenEnabled = function(){
+ try{
+  const asObj = v => (v && typeof v === 'object') ? v : null;
+  let s = null;
+  try { s = asObj(window.EnhancedSecurity && window.EnhancedSecurity.getSecureData && window.EnhancedSecurity.getSecureData('shop_settings')); } catch(_) {}
+  if (!s && window.DataCache) s = asObj(window.DataCache['shop_settings']);
+  if (!s) { const raw = localStorage.getItem('shop_settings'); if (raw) s = asObj(JSON.parse(raw)); }
+  if (s && s.enableKitchen === false) return false;
+ } catch(_) {}
+ return true;
+};
 let currentKitchenDraft=null;
 window.addEventListener('storage',e=>{if(e.key===activeDraftKey()&&currentKitchenDraft&&e.newValue!==currentKitchenDraft.id){currentKitchenDraft=null;cart=[];updateCartDisplay();draftStatusPanel();}});
 const draftText=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -69,7 +84,7 @@ function restoreDraft(d){
  const tableSection=document.getElementById('tableSelection');if(tableSection)tableSection.style.display='none';const salesmanSection=document.getElementById('salesmanSection');if(salesmanSection)salesmanSection.style.display=d.orderType==='delivery'?'block':'none';const addressSection=document.getElementById('addressSection');if(addressSection)addressSection.style.display=d.orderType==='delivery'?'block':'none';const addressSelect=document.getElementById('custAddressSelect');if(addressSelect){addressSelect.innerHTML='';if(selectedAddress){const opt=document.createElement('option');opt.textContent=typeof selectedAddress==='string'?selectedAddress:JSON.stringify(selectedAddress);addressSelect.append(opt);}}
  updateCartDisplay();draftStatusPanel();
 }
-async function recoverLastKitchenDraft(){if(window.draftRecovering)return;window.draftRecovering=true;const recoveryKey=draftIntentKey(),recoveryBranch=localStorage.getItem('activeBranchId');try{
+async function recoverLastKitchenDraft(){if(!window.kitchenEnabled())return;if(window.draftRecovering)return;window.draftRecovering=true;const recoveryKey=draftIntentKey(),recoveryBranch=localStorage.getItem('activeBranchId');try{
  const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');const id=localStorage.getItem(activeDraftKey())||pending?.payload?.id;if(!id)return posAlert('لا يوجد مرجع طلب محفوظ.');
  let d;if(pending){const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(pending.payload)});if(!r?.success)throw Error('لم يتأكد الطلب.');d=r.draft;}else d=await apiFetch('/kitchen-drafts/'+id);
  if(recoveryKey!==draftIntentKey()||recoveryBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الاسترجاع. ارجع لفرع الطلب.');
@@ -88,6 +103,9 @@ async function recoverLastKitchenDraft(){if(window.draftRecovering)return;window
   } else posAlert('تعذر استرجاع الطلب، البيع العادي متوقف حتى التحقق: '+e.message);
  }finally{window.draftRecovering=false;}}
 async function draftPaymentGate(){
+ // No kitchen for this tenant: no kitchen order exists to be checked, so nothing
+ // about the kitchen may stand between the cashier and the close button.
+ if(!window.kitchenEnabled()){currentKitchenDraft=null;return false;}
  // Closing a bill needs a shift to book the sale against, so it is refused here
  // with the same message and the same open-shift action as the cart and hold.
  if(window.hasOpenShift && !window.hasOpenShift()){ if(window.requireOpenShift)window.requireOpenShift(); return true; }
@@ -121,6 +139,7 @@ function draftIntentKey(){return draftUserPrefix()+localStorage.getItem('activeB
 function foreignDraftReference(){const prefix=draftUserPrefix();for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(prefix)&&!k.includes(':tender:')&&k!==draftIntentKey()&&k!==activeDraftKey())return k.slice(prefix.length).replace(/:active$/,'');}return null;}
 function draftStatusPanel(){
  if(!document.getElementById('kitchenDraftResponsive')){const style=document.createElement('style');style.id='kitchenDraftResponsive';style.textContent='@media(max-width:767px){html,body{max-width:100vw!important;overflow-x:clip!important}#cartSidebar:not(.hidden){width:100vw!important;max-width:100vw!important;min-width:0!important;left:0!important;right:0!important;box-sizing:border-box}#kitchenDraftStatus{overflow-wrap:anywhere}#kitchenDraftList{box-sizing:border-box}}';document.head.append(style);}
+ if(!window.kitchenEnabled()){const off=document.getElementById('kitchenDraftStatus');if(off)off.remove();return;}
  let panel=document.getElementById('kitchenDraftStatus');if(!currentKitchenDraft){if(panel)panel.remove();return;}if(!panel){panel=document.createElement('div');panel.id='kitchenDraftStatus';panel.style.cssText='margin:8px 0;padding:8px 10px;border:1px solid #d97706;background:#fffbeb;color:#78350f;border-radius:8px;font-size:12px;line-height:1.6;display:flex;align-items:center;gap:8px;flex-wrap:wrap';document.getElementById('sendKitchenBtn')?.parentElement.after(panel);}
  const stalePanel=document.getElementById('kitchenDraftStatus');if(stalePanel)stalePanel.remove();if(!currentKitchenDraft)return;
 }
@@ -225,6 +244,7 @@ async function printDraftTicket(draft,items,addition,batchNo){
  }catch(e){console.error('Kitchen ticket print failed',e);}
 }
 async function sendOrdinaryKitchenDraft(){
+ if(!window.kitchenEnabled())return posAlert('The kitchen is switched off for this shop, so there is nothing to send. Close the bill normally.', 'المطبخ متوقف في المحل ده، فمفيش حاجة تتبعت. اقفل الفاتورة عادي.');
  if(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')return posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');
  if(currentDineInOrder){
   try{
@@ -317,6 +337,18 @@ async function closeOrdinaryKitchenDraft(method){
    'لم يتأكد إغلاق الفاتورة: '+info.ar+'\nطلب المطبخ والسلة لم يُمسحا. لا تسجل بيعًا جديدًا لنفس الطلب. أعد المحاولة بنفس طريقة السداد، أو راجع الطلب المسترجع.',
    {titleAr:'الفاتورة متقفلتش', titleEn:'Bill not closed', okAr:'رجوع للفاتورة', okEn:'Back to bill'});}
 }
-window.addEventListener('DOMContentLoaded',()=>{draftStatusPanel();if(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey()))recoverLastKitchenDraft();});
+/* The Kitchen button belongs to a shop that has a kitchen. When the switch is off it
+ * is removed from the till, and the preview button takes the full row. */
+function applyKitchenAvailability(){
+ const on=window.kitchenEnabled();
+ const btn=document.getElementById('sendKitchenBtn');
+ if(btn){btn.style.display=on?'':'none';const row=btn.parentElement;if(row)row.style.gridTemplateColumns=on?'':'1fr';}
+ // The order note is a kitchen note only in a shop that has a kitchen.
+ const note=document.getElementById('orderNoteInput');
+ if(note){const ph=on?note.getAttribute('data-placeholder-kitchen'):note.getAttribute('data-placeholder-plain');if(ph)note.placeholder=ph;}
+ if(!on){const panel=document.getElementById('kitchenDraftStatus');if(panel)panel.remove();}
+}
+window.applyKitchenAvailability=applyKitchenAvailability;
+window.addEventListener('DOMContentLoaded',()=>{applyKitchenAvailability();draftStatusPanel();if(window.kitchenEnabled()&&(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey())))recoverLastKitchenDraft();});
 
-window.addEventListener('SystemDataReady',()=>{draftStatusPanel();if(!currentKitchenDraft&&(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey())))recoverLastKitchenDraft();});
+window.addEventListener('SystemDataReady',()=>{applyKitchenAvailability();draftStatusPanel();if(window.kitchenEnabled()&&!currentKitchenDraft&&(localStorage.getItem(activeDraftKey())||localStorage.getItem(draftIntentKey())))recoverLastKitchenDraft();});
