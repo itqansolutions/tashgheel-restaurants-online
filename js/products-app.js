@@ -44,6 +44,18 @@ window.applyProductModalLanguage = function () {
   try { renderSingleRecipeTable(); } catch (e) {}
   try { renderBundleItems(); } catch (e) {}
   try { updateItemTypeHint(); } catch (e) {}
+  // The shared file-input control is built once, in whatever language the page
+  // loaded in; relabel it so the image picker follows a language switch.
+  const fileInput = document.getElementById('product-image-file');
+  const wrap = fileInput && fileInput.nextElementSibling;
+  if (wrap && wrap.classList.contains('file-input-ui')) {
+    const choose = wrap.querySelector('button');
+    const name = wrap.querySelector('span');
+    if (choose) choose.textContent = menuLangIsAr() ? 'اختيار ملف' : 'Choose File';
+    if (name) name.textContent = fileInput.files && fileInput.files[0]
+      ? fileInput.files[0].name
+      : (menuLangIsAr() ? 'لم يتم اختيار ملف' : 'No file chosen');
+  }
 };
 
 
