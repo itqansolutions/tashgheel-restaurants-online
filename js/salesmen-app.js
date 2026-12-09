@@ -846,6 +846,10 @@ function closePayrollPeriod() {
 
 // Print
 function printPayrollReport() {
+  if (window.printPopup) {
+    window.printPopup(document.documentElement.outerHTML, { kind: 'report', paper: 'A4', title: 'Payroll Report' });
+    return;
+  }
   window.print();
 }
 

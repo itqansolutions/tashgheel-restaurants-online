@@ -86,7 +86,7 @@
                 <div class="card">
                     <div class="card-header">
                         <h2>All Vendors Summary</h2>
-                        <button class="btn btn-primary" onclick="window.print()">🖨️ Print Report</button>
+                        <button class="btn btn-primary" onclick="(window.printPopup) ? window.printPopup(document.documentElement.outerHTML, { kind: 'report', paper: 'A4', title: 'Vendor Summary' }) : window.print()">🖨️ Print Report</button>
                     </div>
                     <div class="card-body">
                         <!-- Summary Cards -->
@@ -132,6 +132,7 @@
   <script src="js/auth.js"></script>
     <script src="js/db.js"></script>
     <script>window.currentPage = 'vendors';</script>
+    <script src="js/print-agent.js"></script>
     <script src="js/shared-nav.js"></script>
     <script src="js/translations.js"></script>
     <script src="js/vendor-summary-report.js"></script>
