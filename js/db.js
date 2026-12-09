@@ -249,6 +249,16 @@ window.DB = window.DB || {
             const key = this._getTenantPrefix() + 'categories';
             const data = localStorage.getItem(key);
             if (data) return JSON.parse(data);
+            // The list may only exist on the server: a till that never created a
+            // category itself keeps the server copy in DataCache and in the login
+            // backup, never in the tenant key. Read those before giving up.
+            const cached = (window.DataCache && window.DataCache['categories'])
+                || (window.EnhancedSecurity && window.EnhancedSecurity.getSecureData
+                    ? window.EnhancedSecurity.getSecureData('categories') : null);
+            if (Array.isArray(cached) && cached.length) {
+                localStorage.setItem(key, JSON.stringify(cached));
+                return cached.slice();
+            }
             // Migrate legacy unscoped key if it exists (one-time migration)
             const legacy = localStorage.getItem('categories');
             if (legacy) {

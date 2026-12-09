@@ -650,8 +650,13 @@ function renderCategories() {
   const container = document.getElementById('categoryFilterContainer');
   if (!container) return;
 
-  // Get unique categories
-  const categories = ['All', ...new Set(allProducts.map(p => p.category).filter(Boolean))];
+  // The strip is the shop's category list unioned with the categories products
+  // actually carry: a category the shop created but has not filled with items yet
+  // must still be there, and an item whose category is not on the list must not
+  // disappear.
+  const storedCats = (window.DB && window.DB.getCategories ? window.DB.getCategories() : []) || [];
+  const usedCats = allProducts.map(p => p.category).filter(Boolean);
+  const categories = ['All', ...new Set([...storedCats, ...usedCats])];
 
   container.innerHTML = '';
   categories.forEach(cat => {

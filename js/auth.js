@@ -303,6 +303,20 @@ async function initializeDataSystem() {
         }
 
         // Unpack shop settings into separate localStorage keys for receipt rendering
+        // The server's category list is the shared truth: write it into the tenant
+        // key every till reads, so a category created on one machine shows on all of
+        // them. If the server has none yet, keep what this till has.
+        try {
+            const serverCats = window.DataCache && window.DataCache['categories'];
+            if (Array.isArray(serverCats) && serverCats.length && window.DB && window.DB.saveCategories) {
+                const tenantKey = (window.DB._getTenantPrefix ? window.DB._getTenantPrefix() : '') + 'categories';
+                const localCats = (function () { try { return JSON.parse(localStorage.getItem(tenantKey) || '[]'); } catch (e) { return []; } })();
+                const same = Array.isArray(localCats) && localCats.length === serverCats.length
+                    && serverCats.every(c => localCats.indexOf(c) !== -1);
+                if (!same) localStorage.setItem(tenantKey, JSON.stringify(serverCats));
+            }
+        } catch (e) { console.warn('Category sync skipped', e); }
+
         const shopSettings = window.DataCache['shop_settings'] || EnhancedSecurity.getSecureData('shop_settings');
         if (shopSettings) {
             if (shopSettings.shopName) localStorage.setItem('shopName', shopSettings.shopName);

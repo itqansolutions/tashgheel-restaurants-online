@@ -1328,11 +1328,16 @@ function handleAddCategory(e) {
   const cat = input.value.trim();
   if (!cat) return;
 
-  const categories = JSON.parse(localStorage.getItem("categories") || "[]");
-  if (!categories.includes(cat)) {
+  // This form used to write the legacy unscoped "categories" key directly, which
+  // nothing reads once the tenant-scoped key exists: the category vanished the
+  // moment it was saved and never reached the server or another till. Go through
+  // the data layer so it lands in the tenant's list and syncs.
+  const categories = window.DB.getCategories();
+  if (!categories.some(c => String(c).toLowerCase() === cat.toLowerCase())) {
     categories.push(cat);
-    localStorage.setItem("categories", JSON.stringify(categories));
+    window.DB.saveCategories(categories);
     loadCategories();
+    if (typeof window.refreshProductCategoryOptions === 'function') window.refreshProductCategoryOptions();
   }
   input.value = "";
 }
