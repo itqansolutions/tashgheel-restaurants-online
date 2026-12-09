@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v32-no-shift-lock';
+const CACHE_NAME = 'tashgheel-cache-v34-shift-strip';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

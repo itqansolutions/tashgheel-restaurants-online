@@ -316,8 +316,6 @@ window.closeDay = function () {
 // ===================== SHIFT MANAGEMENT =====================
 
 window.promptOpenShift = function() {
-  const lock = document.getElementById('noShiftLock');
-  if (lock) lock.style.display = 'none'; // the shift dialog sits above the lock
   document.getElementById('openShiftModal').style.display = 'flex';
 };
 
@@ -336,27 +334,35 @@ function posUiArabic() {
 window.posUiArabic = posUiArabic;
 
 const hasOpenShift = () => !!(currentShift && (currentShift.id || currentShift._id));
+window.hasOpenShift = hasOpenShift;
 
-// With no open shift the POS is locked from the start: no cart, no hold, no pay,
-// no close. One Arabic state says what is missing and names the action.
+// The cashier can walk in and browse without a shift. Only the actions that need
+// one are blocked (cart, hold, pay, close), and each of them says so with a button
+// that opens the shift dialog. This strip keeps the state visible so the block is
+// never a surprise, and it never covers the screen.
 window.syncShiftLock = function () {
-  const el = document.getElementById('noShiftLock');
+  const el = document.getElementById('noShiftBanner');
   if (!el) return;
   const open = hasOpenShift();
   el.style.display = open ? 'none' : 'flex';
-  document.body.classList.toggle('no-shift-locked', !open);
   if (open) return;
   const ar = posUiArabic();
   el.setAttribute('dir', ar ? 'rtl' : 'ltr');
   const put = (sel, text) => { const n = el.querySelector(sel); if (n) n.textContent = text; };
   put('[data-noshift-title]', ar ? 'مفيش وردية مفتوحة' : 'No shift is open');
   put('[data-noshift-body]', ar
-    ? 'الكاشير مقفول لحد ما تفتح وردية. مفيش إضافة للسلة ولا تعليق ولا دفع ولا إغلاق قبل كده.'
-    : 'The till is locked until a shift is open. No cart, no holding, no payment and no closing before that.');
+    ? 'تقدر تتصفح الأصناف، بس البيع والتعليق والدفع والإغلاق محتاجين وردية.'
+    : 'You can browse the menu; selling, holding, paying and closing need a shift.');
   put('[data-noshift-action]', ar ? 'فتح وردية' : 'Open shift');
-  put('[data-noshift-hint]', ar
-    ? 'هيطلب منك عهدة البداية (النقدية اللي في الدرج) — اكتبها أو سيبها صفر.'
-    : 'It asks for the opening cash in the drawer — type it, or leave it at zero.');
+};
+
+// One message for every blocked action, with the action that fixes it.
+window.requireOpenShift = function () {
+  window.syncShiftLock();
+  return posAlert('No shift is open, so this cannot be done yet. Open a shift, then continue.\nYou can keep browsing the menu meanwhile.',
+    'مفيش وردية مفتوحة، فالإجراء ده مش ممكن دلوقتي. افتح وردية وبعدها كمّل.\nتقدر تتصفح الأصناف في الوقت ده.',
+    { titleAr: 'مفيش وردية مفتوحة', titleEn: 'No shift open', okAr: 'فتح وردية', okEn: 'Open shift' })
+    .then(() => { if (window.promptOpenShift) window.promptOpenShift(); });
 };
 
 async function checkShift() {
@@ -1462,6 +1468,7 @@ function nextHeldOrderNo() {
 }
 
 function holdTransaction() {
+  if (!hasOpenShift()) { window.requireOpenShift(); return; }
   if (currentKitchenDraft) {
     return posAlert(
       'This order is already open on the kitchen screen, so it cannot be held again. Close its invoice from "View open orders", or keep working on it here.',
@@ -2052,14 +2059,7 @@ let selectedAddons = [];
 let selectedSize = null; // {id, name, price}
 
 function addToCart(product) {
-  if (!hasOpenShift()) {
-    if (window.syncShiftLock) window.syncShiftLock();
-    posAlert('No shift is open, so the till is locked. Open a shift first, then add items.',
-      'مفيش وردية مفتوحة، فالكاشير مقفول. افتح وردية الأول وبعدها ضيف الأصناف.',
-      { titleAr: 'مفيش وردية مفتوحة', titleEn: 'No shift open', okAr: 'فتح وردية', okEn: 'Open shift' })
-      .then(() => window.promptOpenShift());
-    return;
-  }
+  if (!hasOpenShift()) { window.requireOpenShift(); return; }
   const isBundleProduct = product.itemType === 'bundle' || product.type === 'bundle';
   if (isBundleProduct) {
     if (product.isActive === false) { posAlert('This offer is stopped, so it cannot be sold.', 'العرض موقوف، فمش ينفع يتباع.'); return; }
@@ -2732,6 +2732,7 @@ function validateIngredientStock() {
 }
 
 async function processSale(method) {
+  if (!hasOpenShift()) { window.requireOpenShift(); return; }
   if (window.saleInProgress) return;
   window.saleInProgress = true;
   try { if(await draftPaymentGate())return; if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method); return await completeSale(method); }
@@ -2742,10 +2743,7 @@ async function completeSale(method) {
   if(await draftPaymentGate())return;
   if (cart.length === 0) return;
 
-  if (!currentShift) {
-    posAlert('You are in viewing mode. Open or join a shift to complete a sale.', 'انت في وضع العرض. افتح وردية أو انضم لوردية عشان تكمل بيع.');
-    return;
-  }
+  if (!hasOpenShift()) { window.requireOpenShift(); return; }
 
   // Validate Stock before proceeding
   const stockShortages = validateIngredientStock();

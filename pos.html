@@ -572,17 +572,21 @@
     </div>
   </div>
 
-  <!-- No-shift lock: with no open shift the till is closed from the start, so the
-       cashier never builds an order and only finds out at close that there is no
-       shift to book it against. Removed the moment a shift is open. -->
-  <div id="noShiftLock" dir="rtl" style="display:flex;position:fixed;inset:0;z-index:2147480000;background:rgba(15,23,42,0.94);color:#fff;align-items:center;justify-content:center;padding:24px;text-align:center">
-    <div style="max-width:440px">
-      <div data-noshift-title style="font-size:24px;font-weight:800;margin-bottom:10px">مفيش وردية مفتوحة</div>
-      <div data-noshift-body style="font-size:15px;line-height:1.9;opacity:.92;margin-bottom:20px">الكاشير مقفول لحد ما تفتح وردية. مفيش إضافة للسلة ولا تعليق ولا دفع ولا إغلاق قبل كده.</div>
-      <button type="button" onclick="promptOpenShift()" data-noshift-action
-        style="background:#16a34a;color:#fff;font-weight:800;font-size:17px;padding:14px 26px;border:0;border-radius:12px;cursor:pointer">فتح وردية</button>
-      <div data-noshift-hint style="font-size:12.5px;opacity:.7;margin-top:14px">هيطلب منك عهدة البداية (النقدية اللي في الدرج) — اكتبها أو سيبها صفر.</div>
+  <!-- No-shift strip: Ali wants to walk in and browse without a shift, so this
+       only says a shift is not open and offers the action. It never covers the
+       screen; the blocks live on the actions that need a shift (cart, hold, pay,
+       close) and each one points here. -->
+  <div id="noShiftBanner" dir="rtl"
+    style="display:none;margin:8px 12px;padding:10px 14px;border-radius:12px;background:#fef3c7;border:1px solid #f59e0b;color:#7c2d12;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="material-symbols-outlined" style="font-size:20px">schedule</span>
+      <div>
+        <div data-noshift-title style="font-weight:800;font-size:13.5px">مفيش وردية مفتوحة</div>
+        <div data-noshift-body style="font-size:12px;opacity:.85">تقدر تتصفح الأصناف، بس البيع والتعليق والدفع والإغلاق محتاجين وردية.</div>
+      </div>
     </div>
+    <button type="button" onclick="promptOpenShift()" data-noshift-action
+      style="background:#16a34a;color:#fff;font-weight:800;font-size:13px;padding:8px 16px;border:0;border-radius:10px;cursor:pointer">فتح وردية</button>
   </div>
 
   <!-- Open Shift Modal -->

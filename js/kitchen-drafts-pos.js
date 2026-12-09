@@ -68,6 +68,9 @@ async function recoverLastKitchenDraft(){if(window.draftRecovering)return;window
   } else posAlert('تعذر استرجاع الطلب، البيع العادي متوقف حتى التحقق: '+e.message);
  }finally{window.draftRecovering=false;}}
 async function draftPaymentGate(){
+ // Closing a bill needs a shift to book the sale against, so it is refused here
+ // with the same message and the same open-shift action as the cart and hold.
+ if(window.hasOpenShift && !window.hasOpenShift()){ if(window.requireOpenShift)window.requireOpenShift(); return true; }
  if(window.draftRecovering||window.kitchenDraftSending){posAlert('انتظر تأكيد حفظ أو استرجاع طلب المطبخ أولًا.');return true;}
  const other=foreignDraftReference();if(other){posAlert('يوجد طلب مطبخ غير محسوم في فرع آخر: '+other+'، ارجع لفرعه واسترجعه أو اتركه مفتوحًا صراحة قبل بدء بيع آخر.');return true;}
  if(currentKitchenDraft){if(currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}return false;}
