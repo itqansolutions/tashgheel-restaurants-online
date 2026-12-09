@@ -55,6 +55,7 @@ async function initVendorsApp() {
     });
 }
 
+const vEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let vendorRenderSeq = 0;
 async function renderVendors() {
     const renderSeq = ++vendorRenderSeq; // latest call wins: an older, slower render must not overwrite newer data
@@ -114,21 +115,21 @@ async function renderVendors() {
         card.innerHTML = `
             <div class="px-5 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-start">
                 <div>
-                    <h3 class="font-bold text-slate-800 text-lg">${v.name}</h3>
+                    <h3 class="font-bold text-slate-800 text-lg">${vEsc(v.name)}</h3>
                     <div class="flex items-center gap-2 text-slate-500 text-sm mt-1">
                         <span class="material-symbols-outlined text-[16px]">smartphone</span>
-                        <span>${v.mobile || 'N/A'}</span>
+                        <span>${vEsc(v.mobile || 'N/A')}</span>
                     </div>
                 </div>
                 <div class="w-10 h-10 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-lg">
-                    ${v.name.charAt(0).toUpperCase()}
+                    ${vEsc(String(v.name||'?').charAt(0).toUpperCase())}
                 </div>
             </div>
 
             <div class="p-5 flex-1 space-y-4">
                 <div class="flex items-start gap-3 text-sm text-slate-600">
                     <span class="material-symbols-outlined text-slate-400 mt-0.5">store</span>
-                    <span>${v.address || 'No address provided'}</span>
+                    <span>${vEsc(v.address || 'No address provided')}</span>
                 </div>
                 
                 <div class="flex items-center justify-between p-3 rounded-lg border ${creditClass}">
@@ -465,8 +466,8 @@ window.printAllVendorsReport = function () {
 
         return `
             <tr style="border-bottom: 1px solid #eee;">
-                <td style="padding: 10px; border: 1px solid #ddd;">${v.name}</td>
-                <td style="padding: 10px; border: 1px solid #ddd;">${v.mobile || '-'}</td>
+                <td style="padding: 10px; border: 1px solid #ddd;">${vEsc(v.name)}</td>
+                <td style="padding: 10px; border: 1px solid #ddd;">${vEsc(v.mobile || '-')}</td>
                 <td style="padding: 10px; border: 1px solid #ddd; text-align: ${isRTL ? 'left' : 'right'}; font-weight: bold; color: ${credit > 0 ? '#e74c3c' : (credit < 0 ? '#27ae60' : '#7f8c8d')}">
                     ${credit.toFixed(2)}
                 </td>
