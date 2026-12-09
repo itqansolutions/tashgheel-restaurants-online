@@ -25,7 +25,7 @@ const { execFile } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.9';
+const VERSION = '0.3.10';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -174,6 +174,21 @@ function execFileP(file, args, timeoutMs) {
 }
 
 /* --------------------------------------------------------------- printers */
+
+// Which Windows account is this agent, and is it running as administrator? A copy
+// started with "Run as administrator" cannot be stopped by the logged-in user and
+// its autostart registration lands in the wrong place, so the app says so out loud.
+function isElevated() {
+  if (process.platform !== 'win32') return false;
+  try {
+    fs.accessSync('C:\\Windows\\System32\\drivers\\etc\\hosts', fs.constants.W_OK);
+    return true;
+  } catch { return false; }
+}
+
+function runningAsUser() {
+  try { return os.userInfo().username; } catch { return process.env.USERNAME || ''; }
+}
 
 async function listPrinters() {
   if (process.platform !== 'win32') {
@@ -438,6 +453,8 @@ async function handle(req, res) {
         version: VERSION,
         features: ['drawer', 'drawer-tcp', 'save-pdf'],
         paired: !!currentTokenHash(),
+        user: runningAsUser(),
+        elevated: isElevated(),
         platform: process.platform,
         dryRun: DRY_RUN,
         origins: ALLOWED_ORIGINS,

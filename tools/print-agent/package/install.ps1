@@ -18,6 +18,25 @@ try {
   Write-Host '[1/5] بقفل أي نسخة شغالة دلوقتي...'
   Stop-TashgheelAll
 
+  # A copy started elevated, or under another Windows account, cannot be stopped
+  # from here. Installing around it leaves two agents fighting for port 17777 and a
+  # tray that never appears, so stop before touching a single file and say exactly
+  # what to do instead of failing halfway with an English Windows error.
+  $stuck = @()
+  foreach ($p in @(Get-Process -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue)) {
+    $acct = ''
+    try { $acct = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $p.Id) -ErrorAction Stop).GetOwner().User } catch { }
+    $stuck += ('PID ' + $p.Id + $(if ($acct) { ' على حساب ' + $acct } else { '' }))
+  }
+  foreach ($p in @(Get-TashgheelTrayProcess)) {
+    $acct = ''
+    try { $acct = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $p.ProcessId) -ErrorAction Stop).GetOwner().User } catch { }
+    $stuck += ('الأيقونة PID ' + $p.ProcessId + $(if ($acct) { ' على حساب ' + $acct } else { '' }))
+  }
+  if ($stuck.Count -gt 0) {
+    throw ('البرنامج شغال ومش قادر أقفله من هنا: ' + ($stuck -join '، ') + '. اقفله من Command Prompt كمسؤول بالأمر taskkill /F /IM TashgheelPrintAgent.exe وبعده taskkill /F /IM wscript.exe لو لزم، وبعدين شغّل INSTALL.bat تاني بدبل كليك عادي (مش Run as administrator).')
+  }
+
   Write-Host '[2/5] بنسخ ملفات البرنامج...'
   New-Item -ItemType Directory -Force -Path $installDir | Out-Null
   $files = @(
