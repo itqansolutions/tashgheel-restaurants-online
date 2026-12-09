@@ -113,7 +113,15 @@ async function draftPaymentGate(){
  // with the same message and the same open-shift action as the cart and hold.
  if(window.hasOpenShift && !window.hasOpenShift()){ if(window.requireOpenShift)window.requireOpenShift(); return true; }
  if(window.draftRecovering||window.kitchenDraftSending){posAlert('Wait for the kitchen send or the recovery to finish first.', 'انتظر تأكيد حفظ أو استرجاع طلب المطبخ أولًا.');return true;}
- const other=foreignDraftReference();if(other){posAlert('يوجد طلب مطبخ غير محسوم في فرع آخر: '+other+'، ارجع لفرعه واسترجعه أو اتركه مفتوحًا صراحة قبل بدء بيع آخر.');return true;}
+ const other=foreignDraftReference();
+ if(other){
+  // An order left open in another branch is worth a question, not a locked till: the
+  // cashier can be standing at this branch with a customer in front of them.
+  const go=await posConfirm('An order is still open in another branch ('+other+').\nStart a new sale here anyway?',
+   'في طلب لسه مفتوح في فرع تاني ('+other+').\nأبدأ بيع جديد هنا برضه؟',
+   {titleAr:'طلب مفتوح في فرع تاني', titleEn:'Order open in another branch', okAr:'ابدأ', okEn:'Start', cancelAr:'رجوع', cancelEn:'Back'});
+  return !go;
+ }
  if(currentKitchenDraft){if(currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('This order belongs to another branch. Switch back to that branch before closing it.', 'فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}return false;}
  if(localStorage.getItem(draftIntentKey())||localStorage.getItem(activeDraftKey())){
   // A stored reference means this order was opened in the kitchen earlier in this
@@ -331,7 +339,12 @@ window.attachKitchenDraft=async function(id){
 };
 
 async function closeOrdinaryKitchenDraft(method){
- const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('The active order changed in another window. Recover it before closing.', 'تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
+ const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();
+ if(localStorage.getItem(closeKey)!==d.id){
+  // The order in front of the cashier is the one to close. A reference that drifted
+  // (another tab, a cleared key) is repaired here instead of refusing the bill.
+  try{localStorage.setItem(closeKey,d.id);}catch(_){}
+ }
  if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert("Pick this order's branch and recover it before closing.", 'أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');
  if(orderChangedSinceSend(d)){const pending=pendingKitchenLines();
   if(pending.length){
