@@ -58,7 +58,7 @@ jobs:
           Start-Sleep -Seconds 5
           Get-Content $out
           $codeFile = Join-Path $env:TASHGHEEL_PRINT_HOME 'pairing-code.txt'
-          $code = (Get-Content $codeFile -Raw).Trim()
+          $code = [regex]::Match((Get-Content $codeFile -Raw), '(\d{6})').Groups[1].Value
           "code=$code"
           $H = @{ Origin = 'https://fb.itqansolutions.org' }
           $pair = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/pair' -Headers $H -ContentType 'application/json' -Body (@{ code = $code; label = 'ci' } | ConvertTo-Json)
@@ -72,6 +72,8 @@ jobs:
           $body = @{ printer = $target; html = $html; title = 'ci-print' } | ConvertTo-Json
           $r = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/print' -Headers $A -ContentType 'application/json' -Body $body -TimeoutSec 120
           $r | ConvertTo-Json -Depth 5 | Tee-Object print-result.json
+          $d = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:17777/drawer' -Headers $A -ContentType 'application/json' -Body (@{ printer = $target } | ConvertTo-Json) -TimeoutSec 60
+          $d | ConvertTo-Json -Depth 5 | Tee-Object drawer-result.json
           Start-Sleep -Seconds 5
           Get-PrintJob -PrinterName $target -ErrorAction SilentlyContinue | Format-Table | Out-String
           if (Test-Path $port) { "spool file bytes: " + (Get-Item $port).Length } else { "spool file: not created" }

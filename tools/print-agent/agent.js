@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const net = require('net');
 
-const VERSION = '0.1.0';
+const VERSION = '0.3.0';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -420,7 +420,7 @@ async function handle(req, res) {
     if (wantsEscpos) {
       const lines = Array.isArray(body.lines) ? body.lines : null;
       if (!lines) return json(res, 400, { error: 'lines are required for the escpos transport' }, origin);
-      const rawBuf = escposDoc({ lines, codePage: body.codePage, cut: body.cut !== false });
+      const rawBuf = escposDoc({ lines, codePage: body.codePage, cut: body.cut !== false, drawer: body.drawer === true, drawerPin: body.drawerPin });
       if (escposHost) {
         const rawTcp = await escposTcp(escposHost, Number(body.port) || 9100, rawBuf);
         log(`raw escpos sent to ${escposHost} (${rawBuf.length} bytes)`);
@@ -443,6 +443,27 @@ async function handle(req, res) {
     try { fs.unlinkSync(pdfPath); } catch { /* keep going */ }
     log(`printed "${body.title || 'ticket'}" to "${match.name}" in ${Date.now() - started}ms`);
     return json(res, 200, { printed: true, printer: match.name, ms: Date.now() - started, ...result }, origin);
+  }
+
+  if (req.method === 'POST' && url.pathname === '/drawer') {
+    const ctype = String(req.headers['content-type'] || '');
+    if (!ctype.includes('application/json')) return json(res, 415, { error: 'application/json required' }, origin);
+    const body = await readBody(req);
+    const drawerPrinter = body && typeof body.printer === 'string' ? body.printer.trim() : '';
+    const drawerHost = body && typeof body.host === 'string' ? body.host.trim() : '';
+    const kick = escposDoc({ lines: [], cut: false, drawer: true, drawerPin: body && body.pin === 5 ? 5 : 2 });
+    if (drawerHost) {
+      const tcp = await escposTcp(drawerHost, Number(body.port) || 9100, kick);
+      log('drawer pulse sent to ' + drawerHost);
+      return json(res, 200, Object.assign({ opened: true, transport: 'escpos-tcp' }, tcp), origin);
+    }
+    if (!drawerPrinter) return json(res, 400, { error: 'printer is required' }, origin);
+    const drawerPrinters = await listPrinters();
+    const drawerMatch = drawerPrinters.find((p) => p.name.toLowerCase() === drawerPrinter.toLowerCase());
+    if (!drawerMatch) return json(res, 404, { error: `printer not found on this computer: ${drawerPrinter}`, printers: drawerPrinters.map((p) => p.name) }, origin);
+    const raw = await escposWindowsRaw(drawerMatch.name, kick);
+    log(`drawer pulse sent to "${drawerMatch.name}"`);
+    return json(res, 200, Object.assign({ opened: true, printer: drawerMatch.name }, raw), origin);
   }
 
   if (req.method === 'POST' && url.pathname === '/render-pdf') {
@@ -558,6 +579,7 @@ function escposDoc(doc) {
   push(ESC, 0x45, 0);
   push(GS, 0x21, 0x00);
   push(0x0a, 0x0a, 0x0a);
+  if (d.drawer) push(ESC, 0x70, d.drawerPin === 5 ? 0x01 : 0x00, 0x19, 0xfa);
   if (d.cut !== false) push(GS, 0x56, 0x42, 0x00);
   return Buffer.concat(parts);
 }
@@ -938,6 +960,21 @@ async function cliListPrinters() {
   return 0;
 }
 
+async function cliOpenDrawer(nameArg) {
+  const printers = await listPrinters();
+  if (!printers.length) { console.log('No printers found on this computer.'); return 2; }
+  const target = nameArg
+    ? printers.find((p) => p.name.toLowerCase() === String(nameArg).toLowerCase())
+    : printers.find((p) => p.default) || printers[0];
+  if (!target) { console.log('Printer not found: ' + nameArg); console.log('Available: ' + printers.map((p) => p.name).join(', ')); return 2; }
+  const kick = escposDoc({ lines: [], cut: false, drawer: true });
+  const res = await escposWindowsRaw(target.name, kick);
+  log('drawer pulse (cli) sent to "' + target.name + '"');
+  console.log('Drawer pulse sent to "' + target.name + '" (' + kick.length + ' bytes).');
+  if (res.dryRun) console.log('Dry run file: ' + res.file);
+  return 0;
+}
+
 async function cliTestPrint(nameArg) {
   const printers = await listPrinters();
   if (!printers.length) {
@@ -979,6 +1016,11 @@ async function cli() {
   if (ri !== -1) {
     const next = args[ri + 1];
     return cliRawTest(next && !next.startsWith('--') ? next : null);
+  }
+  const di = args.indexOf('--open-drawer');
+  if (di !== -1) {
+    const next = args[di + 1];
+    return cliOpenDrawer(next && !next.startsWith('--') ? next : null);
   }
   const ti = args.indexOf('--test-print');
   if (ti !== -1) {
