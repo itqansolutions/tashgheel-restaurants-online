@@ -1517,7 +1517,11 @@ function openPendingOrders() {
 
     const lineTotal = (order.cart || []).reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
     const orderTotal = Number.isFinite(Number(order.total)) && Number(order.total) > 0 ? Number(order.total) : lineTotal;
-    let info = `#${order.holdNo} • ${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
+    // The order number is assigned when the order is opened. Orders parked
+    // before that existed only have the old hold number, so fall back to it
+    // rather than print "undefined" or a bare "#".
+    const rowNo = order.orderNo || order.holdNo || '';
+    let info = `${rowNo ? '#' + rowNo + ' • ' : ''}${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
     if (order.customer && order.customer.name) info += ` • ${order.customer.name}`;
     if (order.note) info += ` • ${order.note}`;
 
