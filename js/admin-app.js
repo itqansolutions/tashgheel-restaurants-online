@@ -907,7 +907,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const notRunning = agentT('The print agent is not running on this computer. Printing will use the browser dialog.',
-      'برنامج الطباعة مش شغال على الكمبيوتر ده. افتح Tashgheel Print Agent من قائمة ابدأ، وبعدين اضغط "اكتشف الطابعات". لحد ما تشغله، الطباعة هتطلع نافذة الطباعة العادية.');
+      'برنامج الطباعة مش شغال على الكمبيوتر ده. دبل كليك على TashgheelPrintAgent.exe في فولدر النسخة (أو START-PRINT-AGENT.bat) وسيبه شغال، وبعدين اضغط "اكتشف الطابعات". لحد ما تشغله، الطباعة هتطلع نافذة الطباعة العادية.');
     window.PrintAgent.health().then(function (h) {
       if (!h || h.status !== 'ok') { setAgentStatus(notRunning, false); return; }
       if (!h.paired) {
@@ -928,7 +928,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try { h = await window.PrintAgent.health(); } catch (e) { h = null; }
     if (!h || h.status !== 'ok') {
       showToast(agentT('⚠️ The print agent is not running on this computer. Open "Tashgheel Print Agent" from the Start menu, then pair again.',
-        '⚠️ برنامج الطباعة مش شغال على الكمبيوتر ده. افتح "Tashgheel Print Agent" من قائمة ابدأ، وبعدين اربط تاني.'));
+        '⚠️ برنامج الطباعة مش شغال على الكمبيوتر ده. دبل كليك على TashgheelPrintAgent.exe في فولدر النسخة وسيبه شغال، وبعدين اربط تاني.'));
       window.loadPrintAgent();
       return;
     }
@@ -968,7 +968,7 @@ document.addEventListener('DOMContentLoaded', () => {
       printers = await window.PrintAgent.printers();
     } catch (e) {
       box.innerHTML = '<p class="text-xs text-rose-600">' + (agentAr()
-        ? 'برنامج الطباعة مش شغال على الكمبيوتر ده. افتح Tashgheel Print Agent من قائمة ابدأ، وبعدين اضغط "اكتشف الطابعات" تاني.'
+        ? 'برنامج الطباعة مش شغال على الكمبيوتر ده. دبل كليك على TashgheelPrintAgent.exe في فولدر النسخة وسيبه شغال، وبعدين اضغط "اكتشف الطابعات" تاني.'
         : 'Could not read the printers: ' + agentEsc(e.message)) + '</p>';
       return;
     }
