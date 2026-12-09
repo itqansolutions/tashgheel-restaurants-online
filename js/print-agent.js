@@ -81,6 +81,10 @@
             clearTimeout(timer);
             return res.json().catch(function () { return {}; }).then(function (data) {
                 if (!res.ok) {
+                    /* A 401 means the token this browser holds is not the one the
+                     * agent has. Drop it, so the next pairing attempt is allowed
+                     * instead of being told "already paired" forever. */
+                    if (res.status === 401 && opts.auth !== false) clearToken();
                     var err = new Error((data && data.error) || ('print agent returned ' + res.status));
                     err.status = res.status;
                     err.data = data;
@@ -232,9 +236,21 @@
                 });
         },
 
-        /* Ask the running agent for the code it is expecting right now. */
+        /* Ask the running agent for the code it is expecting right now.
+         * The agent answers {paired:true} when it already holds a token, but that
+         * token can belong to a different browser or a different site address,
+         * and this browser then gets 401 on every call. In that case there is no
+         * code to hand back, so throw: the caller falls through to asking the
+         * user for the six digits shown in the agent window and pairs again. */
         pairCode: function () {
-            return request('/pair-code', { auth: false, timeout: 4000 });
+            return request('/pair-code', { auth: false, timeout: 4000 }).then(function (data) {
+                if (data && data.paired && !getToken()) {
+                    var err = new Error('the agent is paired with another browser');
+                    err.pairedElsewhere = true;
+                    throw err;
+                }
+                return data;
+            });
         },
 
         printers: function () {
