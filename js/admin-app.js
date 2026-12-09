@@ -876,6 +876,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.__agentPrinters = [];
 
+  // Arabic for everything the print-agent card says, because these strings are
+  // built in JS and never pass through the page translator.
+  function agentAr() { return (localStorage.getItem('pos_language') || 'en') === 'ar'; }
+  function agentT(en, ar) { return agentAr() ? ar : en; }
+
   function setAgentStatus(text, ok) {
     const el = document.getElementById('printAgentStatus');
     if (!el) return;
@@ -897,33 +902,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.loadPrintAgent = function () {
     if (!document.getElementById('printAgentStatus')) return;
-    if (!window.PrintAgent) { setAgentStatus('Print agent client did not load on this page.', false); return; }
-    if (!window.PrintAgent.isPaired()) {
-      setAgentStatus('Not paired on this computer yet. Install the agent, then click "Pair this computer".', false);
+    if (!window.PrintAgent) {
+      setAgentStatus(agentT('Print agent client did not load on this page.', 'عميل برنامج الطباعة لم يُحمَّل على الصفحة دي. أعد تحميل الصفحة.'), false);
       return;
     }
+    const notRunning = agentT('The print agent is not running on this computer. Printing will use the browser dialog.',
+      'برنامج الطباعة مش شغال على الكمبيوتر ده. افتح Tashgheel Print Agent من قائمة ابدأ، وبعدين اضغط "اكتشف الطابعات". لحد ما تشغله، الطباعة هتطلع نافذة الطباعة العادية.');
     window.PrintAgent.health().then(function (h) {
-      if (h && h.status === 'ok' && h.paired) {
-        setAgentStatus('Connected to the print agent (version ' + h.version + '). Printing goes straight to the chosen printer.', true);
-      } else {
-        setAgentStatus('The print agent is not running on this computer. Printing will use the browser dialog.', false);
+      if (!h || h.status !== 'ok') { setAgentStatus(notRunning, false); return; }
+      if (!h.paired) {
+        setAgentStatus(agentT('The agent is running but this computer is not paired yet. Click "Pair this computer".',
+          'برنامج الطباعة شغال، بس الكمبيوتر ده لسه مش مربوط. اضغط "اربط هذا الكمبيوتر" واكتب الكود اللي ظهر في نافذة البرنامج.'), false);
+        return;
       }
-    }, function () {
-      setAgentStatus('The print agent is not running on this computer. Printing will use the browser dialog.', false);
-    });
+      setAgentStatus(agentT('Connected to the print agent (version ' + h.version + '). Printing goes straight to the chosen printer.',
+        'متصل ببرنامج الطباعة (إصدار ' + h.version + '). الطباعة بتروح على طول للطابعة المختارة.'), true);
+    }, function () { setAgentStatus(notRunning, false); });
   };
 
   window.pairPrintAgent = async function () {
     if (!window.PrintAgent) return;
-    const code = prompt('Type the 6-digit pairing code shown by the print agent tray icon on this computer:');
+    // The code comes from the agent itself, so check it is running before asking
+    // for a password he cannot see anywhere.
+    let h = null;
+    try { h = await window.PrintAgent.health(); } catch (e) { h = null; }
+    if (!h || h.status !== 'ok') {
+      showToast(agentT('⚠️ The print agent is not running on this computer. Open "Tashgheel Print Agent" from the Start menu, then pair again.',
+        '⚠️ برنامج الطباعة مش شغال على الكمبيوتر ده. افتح "Tashgheel Print Agent" من قائمة ابدأ، وبعدين اربط تاني.'));
+      window.loadPrintAgent();
+      return;
+    }
+    const code = prompt(agentT('Type the 6-digit pairing code shown in the print agent window on this computer:',
+      'اكتب كود الربط (٦ أرقام) اللي ظاهر في نافذة برنامج الطباعة على الكمبيوتر ده:'));
     if (!code) return;
     try {
       await window.PrintAgent.pair(code, 'admin screen');
-      showToast('✅ This computer is paired with the print agent.');
+      showToast(agentT('✅ This computer is paired with the print agent.', '✅ الكمبيوتر ده اتربط ببرنامج الطباعة.'));
       window.loadPrintAgent();
       window.detectPrintersForAgent();
     } catch (e) {
-      showToast('⚠️ Pairing failed: ' + e.message);
+      const wrongCode = String(e && e.message || '').toLowerCase().indexOf('code') !== -1;
+      showToast(wrongCode
+        ? agentT('⚠️ Pairing failed: ' + e.message, '⚠️ الكود غلط. شوف الكود الحالي في نافذة برنامج الطباعة واكتبه تاني.')
+        : agentT('⚠️ Pairing failed: ' + e.message, '⚠️ الربط فشل: برنامج الطباعة مش شغال على الكمبيوتر ده.'));
     }
   };
 
@@ -946,12 +967,15 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       printers = await window.PrintAgent.printers();
     } catch (e) {
-      box.innerHTML = '<p class="text-xs text-rose-600">Could not read the printers: ' + agentEsc(e.message) + '</p>';
+      box.innerHTML = '<p class="text-xs text-rose-600">' + (agentAr()
+        ? 'برنامج الطباعة مش شغال على الكمبيوتر ده. افتح Tashgheel Print Agent من قائمة ابدأ، وبعدين اضغط "اكتشف الطابعات" تاني.'
+        : 'Could not read the printers: ' + agentEsc(e.message)) + '</p>';
       return;
     }
     window.__agentPrinters = printers;
     if (!printers.length) {
-      box.innerHTML = '<p class="text-xs text-rose-600">Windows reports no printers on this computer. Install the printer, then detect again.</p>';
+      box.innerHTML = '<p class="text-xs text-rose-600">' + agentT('Windows reports no printers on this computer. Install the printer, then detect again.',
+        'ويندوز مش شايف أي طابعة على الكمبيوتر ده. ركّب الطابعة وبعدين اكتشف تاني.') + '</p>';
       return;
     }
     const map = window.PrintAgent.getMap();
@@ -961,7 +985,7 @@ document.addEventListener('DOMContentLoaded', () => {
       '<p class="text-xs text-slate-500">The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.</p>' +
       '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">Print test page</button></div>';
     window.loadStations();
-    showToast('Found ' + printers.length + ' printer(s) on this computer.');
+    showToast(agentT('Found ' + printers.length + ' printer(s) on this computer.', 'لقيت ' + printers.length + ' طابعة على الكمبيوتر ده.'));
   };
   window.addStationRow = function (name, printer) {
     const list = document.getElementById('station-list');
@@ -1021,7 +1045,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.PrintAgent.setMap(m);
     }
     refreshMappingStationOptions();
-    showToast('✅ Stations and their printers saved for this computer.');
+    showToast(agentT('✅ Stations and their printers saved for this computer.', '✅ المحطات وطابعاتها اتحفظت للكمبيوتر ده.'));
   };
 
   window.saveAgentPrinterMap = window.saveStations;
@@ -1029,10 +1053,10 @@ document.addEventListener('DOMContentLoaded', () => {
   window.testPrintAgent = async function () {
     if (!window.PrintAgent) return;
     const sel = document.getElementById('agentPrinterReceipt');
-    if (!sel || !sel.value) { showToast('⚠️ Choose a printer first.'); return; }
+    if (!sel || !sel.value) { showToast(agentT('⚠️ Choose a printer first.', '⚠️ اختار طابعة الأول.')); return; }
     try {
       await window.PrintAgent.testPrint(sel.value);
-      showToast('🖨️ Test page sent to ' + sel.value + '.');
+      showToast(agentT('🖨️ Test page sent to ' + sel.value + '.', '🖨️ صفحة الاختبار اتبعتت لـ ' + sel.value + '.'));
     } catch (e) {
       showToast('⚠️ Test print failed: ' + e.message);
     }
