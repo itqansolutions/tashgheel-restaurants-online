@@ -86,14 +86,15 @@ window.ReportExport = {
         const element = document.getElementById(elementId);
         if (!element) return;
 
-        const printWindow = window.open('', '', 'height=700,width=1000');
-        printWindow.document.write('<html><head><title>Print</title>');
-        printWindow.document.write('<style>body{font-family:sans-serif;padding:20px;} table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #ddd;padding:8px;} .hidden{display:none!important;}</style>');
-        printWindow.document.write('</head><body>');
-        printWindow.document.write(element.innerHTML);
-        printWindow.document.write('</body></html>');
-        printWindow.document.close();
-        printWindow.document.write('<script>window.onload = function () { var w = window.opener || window.parent; if (w && w.printPopup) { w.printPopup(document.documentElement.outerHTML, { kind: "report", paper: "A4", title: "Report" }); window.close(); } else { window.print(); } };<\/script>');
-        printWindow.document.close();
+        // No popup window: a popup can be blocked and then nothing prints. The document
+        // goes straight to the shared print path (silent on the reports printer, or saved as PDF).
+        const ar = localStorage.getItem('pos_language') === 'ar';
+        const clone = element.cloneNode(true);
+        clone.querySelectorAll('button, script, .no-print').forEach(n => n.remove());
+        const doc = '<!doctype html><html dir="' + (ar ? 'rtl' : 'ltr') + '"><head><meta charset="utf-8"><title>Report</title>' +
+            '<style>body{font-family:Arial,"Segoe UI",sans-serif;padding:20px;color:#000;} table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #ddd;padding:8px;} .hidden{display:none!important;}</style>' +
+            '</head><body>' + clone.innerHTML + '</body></html>';
+        if (window.printPopup) window.printPopup(doc, { kind: 'report', paper: 'A4', title: 'Report' });
+        else window.print();
     }
 };
