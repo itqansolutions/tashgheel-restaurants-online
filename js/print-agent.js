@@ -134,6 +134,11 @@
                 });
         },
 
+        /* Ask the running agent for the code it is expecting right now. */
+        pairCode: function () {
+            return request('/pair-code', { auth: false, timeout: 4000 });
+        },
+
         printers: function () {
             return request('/printers', { timeout: 8000 }).then(function (data) {
                 return (data && data.printers) || [];

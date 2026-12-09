@@ -932,8 +932,23 @@ document.addEventListener('DOMContentLoaded', () => {
       window.loadPrintAgent();
       return;
     }
-    const code = prompt(agentT('Type the 6-digit pairing code shown in the print agent window on this computer:',
-      'اكتب كود الربط (٦ أرقام) اللي ظاهر في نافذة برنامج الطباعة على الكمبيوتر ده:'));
+    // Ask the running agent for its current code first: the code he reads in a
+    // file or a window can belong to a copy that is not the one answering.
+    let code = '';
+    try {
+      const live = await window.PrintAgent.pairCode();
+      if (live && live.paired) {
+        showToast(agentT('This computer is already paired with the print agent.', 'الكمبيوتر ده مربوط بالفعل ببرنامج الطباعة.'));
+        window.loadPrintAgent();
+        window.detectPrintersForAgent();
+        return;
+      }
+      if (live && live.code) code = String(live.code);
+    } catch (e) { /* older agent: fall back to asking for the code */ }
+    if (!code) {
+      code = prompt(agentT('Type the 6-digit pairing code shown in the print agent window on this computer:',
+        'اكتب كود الربط (٦ أرقام) اللي ظاهر في نافذة برنامج الطباعة على الكمبيوتر ده:')) || '';
+    }
     if (!code) return;
     try {
       await window.PrintAgent.pair(code, 'admin screen');
@@ -941,6 +956,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.loadPrintAgent();
       window.detectPrintersForAgent();
     } catch (e) {
+      window.loadPrintAgent();
       const wrongCode = String(e && e.message || '').toLowerCase().indexOf('code') !== -1;
       showToast(wrongCode
         ? agentT('⚠️ Pairing failed: ' + e.message, '⚠️ الكود غلط. شوف الكود الحالي في نافذة برنامج الطباعة واكتبه تاني.')
