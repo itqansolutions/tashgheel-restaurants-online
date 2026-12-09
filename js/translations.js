@@ -636,7 +636,9 @@ function setLanguage(lang) {
 
 // Global initialization
 document.addEventListener('DOMContentLoaded', () => {
-    const lang = localStorage.getItem('pos_language') || 'en';
+    // The shop's language is the default for a till that has not been switched
+    // by hand, so a fresh browser opens in Arabic for an Arabic shop.
+    const lang = localStorage.getItem('pos_language') || localStorage.getItem('tenant_language') || 'en';
     setLanguage(lang);
 
     // Bind buttons if they exist
@@ -666,7 +668,17 @@ window.applyTenantLanguage = function (lang) {
     if (!tenantLang) return null;
     localStorage.setItem('tenant_language', tenantLang);
     if (localStorage.getItem('pos_language_user') === '1') return tenantLang;
-    if (localStorage.getItem('pos_language') !== tenantLang) setLanguage(tenantLang);
+    if (localStorage.getItem('pos_language') === tenantLang) return tenantLang;
+    setLanguage(tenantLang);
+    // Part of the page (the order-type picker, the Arabic fallback layer) is
+    // built once at load from the stored language. Reload once so the till
+    // comes up fully in the shop's language instead of half of it.
+    try {
+        if (sessionStorage.getItem('tenant_language_reloaded') !== tenantLang) {
+            sessionStorage.setItem('tenant_language_reloaded', tenantLang);
+            location.reload();
+        }
+    } catch (e) { /* no sessionStorage: the switch above is still applied */ }
     return tenantLang;
 };
 
