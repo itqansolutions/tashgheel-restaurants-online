@@ -23,8 +23,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const net = require('net');
+const { pathToFileURL } = require('url');
 
-const VERSION = '0.4.0';
+const VERSION = '0.3.6';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -187,7 +188,7 @@ async function listPrinters() {
   }));
 }
 
-function findBrowser() {
+function browserCandidates() {
   const roots = [
     process.env['PROGRAMFILES(X86)'],
     process.env.PROGRAMFILES,
@@ -197,32 +198,36 @@ function findBrowser() {
     ['Microsoft', 'Edge', 'Application', 'msedge.exe'],
     ['Google', 'Chrome', 'Application', 'chrome.exe'],
   ];
-  for (const root of roots) {
-    for (const rel of rels) {
+  const out = [];
+  for (const rel of rels) {
+    for (const root of roots) {
       const p = path.join(root, ...rel);
-      if (fs.existsSync(p)) return p;
+      if (fs.existsSync(p) && out.indexOf(p) === -1) { out.push(p); break; }
     }
   }
-  return null;
+  return out;
 }
 
-function appDir() {
-  try {
-    if (typeof __dirname === 'string' && __dirname) return __dirname;
-  } catch {
-    /* __dirname is not defined in a single-executable build */
-  }
-  return path.dirname(process.execPath);
+function findBrowser() {
+  const list = browserCandidates();
+  return list.length ? list[0] : null;
 }
 
-function findSumatra() {
-  const candidates = [
-    path.join(appDir(), 'SumatraPDF.exe'),
-    path.join(path.dirname(process.execPath), 'SumatraPDF.exe'),
-    'C:\\Program Files\\SumatraPDF\\SumatraPDF.exe',
-  ];
-  return candidates.find((p) => fs.existsSync(p)) || null;
+function execFileCapture(file, args, timeoutMs) {
+  return new Promise((resolve) => {
+    execFile(file, args, { timeout: timeoutMs || 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err && typeof err.code === 'number' ? err.code : (err ? -1 : 0);
+      resolve({
+        code,
+        killed: !!(err && err.killed),
+        stdout: String(stdout || ''),
+        stderr: String(stderr || (err && err.message) || ''),
+      });
+    });
+  });
 }
+
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function renderPdf(html, title, outPath) {
   if (DRY_RUN) {
@@ -231,31 +236,60 @@ async function renderPdf(html, title, outPath) {
     fs.writeFileSync(pdfPath, `%PDF-1.4\n% dry-run stand-in for the rendered ticket "${title || 'ticket'}"\n% html bytes: ${html.length}\n`);
     return { pdfPath, title };
   }
-  const browser = findBrowser();
-  if (!browser) throw Object.assign(new Error('no Chromium browser found to render the ticket'), { status: 503 });
+  const browsers = browserCandidates();
+  if (!browsers.length) {
+    log('render failed: no Chromium browser found (looked for msedge.exe and chrome.exe under Program Files and LocalAppData)');
+    throw Object.assign(new Error('no Chromium browser found to render the ticket'), { status: 503 });
+  }
+  ensureHome();
   const stamp = crypto.randomBytes(6).toString('hex');
   const htmlPath = path.join(OUT_DIR, `ticket-${stamp}.html`);
   const pdfPath = outPath || path.join(OUT_DIR, `ticket-${stamp}.pdf`);
-  const profileDir = path.join(os.tmpdir(), `tashgheel-edge-${stamp}`);
   fs.writeFileSync(htmlPath, html, 'utf8');
-  await execFileP(
-    browser,
-    [
+  const pageUrl = pathToFileURL(htmlPath).href;
+  const problems = [];
+
+  for (const browser of browsers) {
+    // One profile per attempt, inside our own writable folder. A profile left
+    // in the system temp dir can be locked or cleaned up, and Edge then hands
+    // the request to an already running instance that never writes the PDF.
+    const profileDir = path.join(OUT_DIR, `profile-${stamp}-${problems.length}`);
+    try { fs.mkdirSync(profileDir, { recursive: true }); } catch { /* keep going */ }
+    const base = [
       '--headless=new',
       '--disable-gpu',
       '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
       `--user-data-dir=${profileDir}`,
       '--no-pdf-header-footer',
       '--print-to-pdf-no-header',
       `--print-to-pdf=${pdfPath}`,
-      '--virtual-time-budget=4000',
-      `file:///${htmlPath.replace(/\\/g, '/')}`,
-    ],
-    45000
-  );
-  if (!fs.existsSync(pdfPath)) throw Object.assign(new Error('PDF was not produced'), { status: 500 });
-  try { fs.unlinkSync(htmlPath); } catch { /* keep going */ }
-  return { pdfPath, title };
+    ];
+    const variants = [
+      { name: 'default', flags: base.concat(['--virtual-time-budget=4000', pageUrl]) },
+      { name: 'slow', flags: base.concat(['--run-all-compositor-stages-before-draw', '--virtual-time-budget=10000', pageUrl]) },
+    ];
+    for (const variant of variants) {
+      log(`render: browser=${browser} variant=${variant.name} profile=${profileDir} out=${pdfPath}`);
+      const res = await execFileCapture(browser, variant.flags, 45000);
+      for (let i = 0; i < 30 && !fs.existsSync(pdfPath); i++) await sleepMs(200);
+      const size = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).size : 0;
+      log(`render result: browser=${path.basename(browser)} variant=${variant.name} exit=${res.code} killed=${res.killed} pdf=${size} bytes` +
+        (res.stderr ? ` stderr=${res.stderr.replace(/\s+/g, ' ').slice(0, 300)}` : ''));
+      if (size > 200) {
+        try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* keep going */ }
+        try { fs.unlinkSync(htmlPath); } catch { /* keep going */ }
+        return { pdfPath, title };
+      }
+      problems.push(`${path.basename(browser)}/${variant.name} exit=${res.code}${res.killed ? ' (timed out)' : ''} pdf=${size} bytes`);
+    }
+    try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* keep going */ }
+  }
+
+  // Keep the html so the next attempt can be diagnosed, and say so.
+  log(`render failed: ${problems.join(' | ')} | html kept at ${htmlPath}`);
+  throw Object.assign(new Error(`render failed (${problems.join(' | ')}), html kept at ${htmlPath}`), { status: 502 });
 }
 
 async function sendToPrinter(printerName, pdfPath) {
