@@ -236,6 +236,24 @@ function execFileCapture(file, args, timeoutMs) {
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function appDir() {
+  try {
+    if (typeof __dirname === 'string' && __dirname) return __dirname;
+  } catch {
+    /* __dirname is not defined in a single-executable build */
+  }
+  return path.dirname(process.execPath);
+}
+
+function findSumatra() {
+  const candidates = [
+    path.join(appDir(), 'SumatraPDF.exe'),
+    path.join(path.dirname(process.execPath), 'SumatraPDF.exe'),
+    'C:\\Program Files\\SumatraPDF\\SumatraPDF.exe',
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
 async function renderPdf(html, title, outPath) {
   if (DRY_RUN) {
     const stamp = crypto.randomBytes(6).toString('hex');
