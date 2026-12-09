@@ -1,0 +1,61 @@
+/* ==========================================================================
+   POS sale screen — desktop layout: bigger cart, more usable items area.
+   Scope: 1024px and wider only. The phone layout (cart as a slide-over,
+   two product columns) is deliberately untouched.
+   ========================================================================== */
+
+/* On short screens the old rule shrank the cart to 22rem to save height.
+   Keep its padding compaction, but stop it from shrinking the cart's width. */
+@media (max-height: 820px) and (min-width: 1024px) {
+  #cartSidebar {
+    width: 26rem !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  /* Cart: real width instead of a fixed 24rem. */
+  #cartSidebar {
+    width: 26rem !important;
+  }
+
+  /* Items area: trim the outer padding and the gap between cards. */
+  main > .flex-1.overflow-y-auto.p-6 {
+    padding: 16px !important;
+  }
+  #productGrid {
+    gap: 12px !important;
+  }
+
+  /* Product cards: a fixed thumbnail height instead of a full-width square,
+     so noticeably more rows fit on the screen. */
+  #productGrid > div > div:first-child {
+    aspect-ratio: auto !important;
+    height: 128px !important;
+  }
+}
+
+@media (min-width: 1440px) {
+  #cartSidebar {
+    width: 30rem !important;
+  }
+  #productGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+  /* Cart footer: compact the payment rows so the order lines get the height. */
+  #cartSidebar > div.p-4.bg-slate-50 > div.grid {
+    margin-bottom: 6px !important;
+  }
+  #cartSidebar > div.p-4.bg-slate-50 > div.grid button {
+    padding-top: 0.4rem !important;
+    padding-bottom: 0.4rem !important;
+  }
+}
+
+@media (min-width: 1800px) {
+  #cartSidebar {
+    width: 32rem !important;
+  }
+  #productGrid {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  }
+}
