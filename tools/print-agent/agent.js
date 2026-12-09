@@ -25,7 +25,7 @@ const { execFile } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.6';
+const VERSION = '0.3.7';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -82,6 +82,13 @@ function log(msg) {
   const line = `${new Date().toISOString()} ${msg}`;
   try {
     ensureHome();
+    try {
+      const st = fs.statSync(LOG_FILE);
+      if (st.size > 1024 * 1024) {
+        try { fs.rmSync(LOG_FILE + '.1', { force: true }); } catch { /* keep going */ }
+        fs.renameSync(LOG_FILE, LOG_FILE + '.1');
+      }
+    } catch { /* no log yet */ }
     fs.appendFileSync(LOG_FILE, line + '\n');
   } catch {
     /* logging must never break printing */
@@ -596,6 +603,31 @@ function testPageHtml(printerName) {
 
 /* ------------------------------------------------------------------- main */
 
+function sweepOldFiles() {
+  try {
+    if (!fs.existsSync(OUT_DIR)) return;
+    const now = Date.now();
+    const entries = fs.readdirSync(OUT_DIR).map((name) => {
+      const full = path.join(OUT_DIR, name);
+      let st = null;
+      try { st = fs.statSync(full); } catch { /* vanished */ }
+      return { name, full, mtime: st ? st.mtimeMs : 0, dir: st ? st.isDirectory() : false };
+    }).sort((a, b) => b.mtime - a.mtime);
+
+    const pdfs = entries.filter((e) => /^ticket-.*\.pdf$/i.test(e.name) && !e.dir);
+    pdfs.slice(3).forEach((e) => { try { fs.unlinkSync(e.full); } catch { /* keep going */ } });
+
+    entries.forEach((e) => {
+      if (now - e.mtime < 3600000) return;
+      if (e.dir && (e.name.startsWith('profile-') || e.name.startsWith('tashgheel-'))) {
+        try { fs.rmSync(e.full, { recursive: true, force: true }); } catch { /* keep going */ }
+      } else if (!e.dir && /\.(html|tmp)$/i.test(e.name)) {
+        try { fs.unlinkSync(e.full); } catch { /* keep going */ }
+      }
+    });
+  } catch { /* housekeeping must never break printing */ }
+}
+
 function start() {
   ensureHome();
   writeConfig(readConfig());
@@ -617,6 +649,7 @@ function start() {
   server.listen(PORT, HOST, () => {
     // Only the copy that owns the port issues a code, so the code file can
     // never belong to a second copy that failed to bind and died.
+    sweepOldFiles();
     const code = newPairingCode();
     log(`Tashgheel print agent ${VERSION} listening on http://${HOST}:${PORT} (dryRun=${DRY_RUN})`);
     log(`allowed origins: ${ALLOWED_ORIGINS.join(', ')}`);
