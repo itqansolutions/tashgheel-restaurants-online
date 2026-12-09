@@ -141,7 +141,9 @@ async function render(browser, html, label) {
                     check(`pos ${type} ${paper}mm numbers never wrap`, overflow.nowrap && !overflow.splitNumbers, JSON.stringify({ nowrap: overflow.nowrap, split: overflow.splitNumbers }));
                     check(`pos ${type} ${paper}mm headers never break mid-word`, overflow.headsSingleLine, JSON.stringify(overflow.headHeights));
                     check(`pos ${type} ${paper}mm item names keep whole words`, overflow.nameBreaks.length === 0, JSON.stringify(overflow.nameBreaks));
-                    check(`pos ${type} ${paper}mm QR renders at ${paper === 58 ? 15 : 17}mm`, overflow.qrLoaded && Math.abs(overflow.qrMm - (paper === 58 ? 15 : 17)) <= 0.6, JSON.stringify({ mm: overflow.qrMm, loaded: overflow.qrLoaded }));
+                    check(`pos ${type} ${paper}mm QR renders at ${paper === 58 ? 10 : 12}mm`, overflow.qrLoaded && Math.abs(overflow.qrMm - (paper === 58 ? 10 : 12)) <= 0.6, JSON.stringify({ mm: overflow.qrMm, loaded: overflow.qrLoaded }));
+                    const qrSvg = (() => { const m = printed.html.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)/); return m ? Buffer.from(m[1], 'base64').toString('utf8') : ''; })();
+                    check(`pos ${type} ${paper}mm QR is the 29-module short-link code`, /viewBox="0 0 29 29"/.test(qrSvg), qrSvg.slice(0, 160));
                     if (type === 'dine_in') {
                         check(`pos dine_in ${paper}mm keeps the line discount`, paper === 58 ? overflow.tableText.includes('الخصم: 10.00') : overflow.tableText.includes('10.00'), overflow.tableText);
                     }
