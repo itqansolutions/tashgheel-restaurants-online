@@ -85,7 +85,7 @@ function restoreDraft(d){
  updateCartDisplay();draftStatusPanel();
 }
 async function recoverLastKitchenDraft(){if(!window.kitchenEnabled())return;if(window.draftRecovering)return;window.draftRecovering=true;const recoveryKey=draftIntentKey(),recoveryBranch=localStorage.getItem('activeBranchId');try{
- const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');const id=localStorage.getItem(activeDraftKey())||pending?.payload?.id;if(!id)return posAlert('لا يوجد مرجع طلب محفوظ.');
+ const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');const id=localStorage.getItem(activeDraftKey())||pending?.payload?.id;if(!id)return posAlert('No saved kitchen order to recover.', 'لا يوجد مرجع طلب محفوظ.');
  let d;if(pending){const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(pending.payload)});if(!r?.success)throw Error('لم يتأكد الطلب.');d=r.draft;}else d=await apiFetch('/kitchen-drafts/'+id);
  if(recoveryKey!==draftIntentKey()||recoveryBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الاسترجاع. ارجع لفرع الطلب.');
  if(d.status==='voided'){try{clearDraftReference(d.id);localStorage.removeItem(draftIntentKey());}catch(_){}currentKitchenDraft=null;return posAlert('This kitchen order was voided. The cart is free for a new order.', 'طلب المطبخ ده اتلغى. السلة فاضية لطلب جديد.');}
@@ -112,16 +112,16 @@ async function draftPaymentGate(){
  // Closing a bill needs a shift to book the sale against, so it is refused here
  // with the same message and the same open-shift action as the cart and hold.
  if(window.hasOpenShift && !window.hasOpenShift()){ if(window.requireOpenShift)window.requireOpenShift(); return true; }
- if(window.draftRecovering||window.kitchenDraftSending){posAlert('انتظر تأكيد حفظ أو استرجاع طلب المطبخ أولًا.');return true;}
+ if(window.draftRecovering||window.kitchenDraftSending){posAlert('Wait for the kitchen send or the recovery to finish first.', 'انتظر تأكيد حفظ أو استرجاع طلب المطبخ أولًا.');return true;}
  const other=foreignDraftReference();if(other){posAlert('يوجد طلب مطبخ غير محسوم في فرع آخر: '+other+'، ارجع لفرعه واسترجعه أو اتركه مفتوحًا صراحة قبل بدء بيع آخر.');return true;}
- if(currentKitchenDraft){if(currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}return false;}
+ if(currentKitchenDraft){if(currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('This order belongs to another branch. Switch back to that branch before closing it.', 'فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}return false;}
  if(localStorage.getItem(draftIntentKey())||localStorage.getItem(activeDraftKey())){
   // A stored reference means this order was opened in the kitchen earlier in this
   // session or before a reload. Recover it, and if it came back open with the same
   // contents, closing it is exactly what the cashier asked for: do not stop them.
   await recoverLastKitchenDraft();
   if(currentKitchenDraft&&currentKitchenDraft.status==='open'){
-   if(currentKitchenDraft.branchId&&currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}
+   if(currentKitchenDraft.branchId&&currentKitchenDraft.branchId!==localStorage.getItem('activeBranchId')){posAlert('This order belongs to another branch. Switch back to that branch before closing it.', 'فرع الطلب تغير. ارجع لفرعه قبل الإغلاق.');return true;}
    if(!orderChangedSinceSend(currentKitchenDraft))return false;
    // Whatever changed, the cashier gets a way through here: the close path sends
    // the change and prints a MODIFIED ticket. Nothing about the kitchen screen is
@@ -243,13 +243,13 @@ async function printDraftTicket(draft,items,addition,batchNo){
  }catch(e){console.error('Kitchen ticket print failed',e);}
 }
 async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepCart);const force=!!(opts&&opts.force);
- if(!force&&(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')){posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');return false;}
+ if(!force&&(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')){posAlert('The server connection is needed to send a kitchen order.', 'يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');return false;}
  if(currentDineInOrder){
   try{
    const orderId=currentDineInOrder.id||currentDineInOrder._id;
    const r=await apiFetch('/orders/'+orderId+'/send',{method:'POST'});
-   if(r?.nothingToSend)return posAlert('مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص.');
-   if(!r?.success)return posAlert('لم يتأكد الإرسال.');
+   if(r?.nothingToSend)return posAlert('Nothing new to send: every line is already in the kitchen.', 'مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص.');
+   if(!r?.success)return posAlert('The send was not confirmed.', 'لم يتأكد الإرسال.');
    try{
     const order=await apiFetch('/orders/'+orderId);
     const batchItems=((order&&order.items)||[]).filter(i=>i.kitchenStatus!=='cancelled'&&Number(i.batchNo)===Number(r.batchNo)).map(i=>({id:i.productId,name:i.name,qty:i.qty,price:i.price,sizeName:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.sizeName)||'',addons:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.addons)||[],options:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.options)||[],note:i.note||''}));
@@ -260,9 +260,9 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
    return true;
   }catch(e){posAlert('لم يتأكد الإرسال: '+e.message);return false;}
  }
- if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){await recoverLastKitchenDraft();posAlert('راجع الطلب المسترجع قبل أي إرسال جديد.');}
+ if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){await recoverLastKitchenDraft();posAlert('Review the recovered order before sending again.', 'راجع الطلب المسترجع قبل أي إرسال جديد.');}
  if(!cart.length){posAlert('The cart is empty.', 'السلة فاضية.');return false;}
- if(foreignDraftReference()){posAlert('راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');return false;}
+ if(foreignDraftReference()){posAlert('Settle the open kitchen order in the other branch first.', 'راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');return false;}
  if(window.kitchenDraftSending)return false;window.kitchenDraftSending=true;
  const sendKey=draftIntentKey(),sendBranch=localStorage.getItem('activeBranchId');
  try{
@@ -275,7 +275,7 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
   // and print an additions ticket with only those lines.
   if(currentKitchenDraft){
    const newLines=pendingKitchenLines();
-   if(!newLines.length)return posAlert('مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص. ضيف صنف جديد لو عايز تبعت تاني.');
+   if(!newLines.length)return posAlert('Nothing new to send: every line is already in the kitchen. Add a line if you want to send again.', 'مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص. ضيف صنف جديد لو عايز تبعت تاني.');
    const r=await apiFetch('/kitchen-drafts/'+currentKitchenDraft.id+'/items',{method:'POST',body:JSON.stringify({intent,newLines})});
    if(!r?.success)throw Error(r?.error||'لم يؤكد الخادم إضافة الأصناف.');
    currentKitchenDraft=r.draft;draftStatusPanel();
@@ -292,8 +292,14 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
   // Ali's flow: the send both prints the ticket and parks the order, so the cart is
   // never left half-sent. The close path asks for the cart to stay so it can close it.
   if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend(r.draft);return true;}
-  posAlert('حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');return true;
- }catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});posAlert('The kitchen did not confirm the send: '+info.en+'\nThe cart is unchanged. Retry with the same contents, or open the kitchen list and recover the order.','لم يكتمل تأكيد الإرسال: '+info.ar+'\nالسلة كما هي. أعد المحاولة بنفس المحتوى، أو استرجع قائمة الطلبات.');}finally{window.kitchenDraftSending=false;}
+  posAlert('Kitchen order saved. No stock was deducted and no invoice was closed.', 'حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');return true;
+ }catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});
+  // The old text sent the cashier to the kitchen list to recover a half-sent order.
+  // There is no half-sent order any more: the cart is intact and the two ways out are
+  // in front of them - send again, or void the order.
+  posAlert('The kitchen did not confirm this order, so nothing was sent.\n'+info.en+'\nThe cart is unchanged. Press "Kitchen" to send it again, or "Void order" to start over.',
+   'المطبخ ما أكدش الطلب ده، فمفيش حاجة اتبعتت.\n'+info.ar+'\nالسلة زي ما هي. اضغط "المطبخ" تبعت تاني، أو "إلغاء الطلب" تبدأ من جديد.',
+   {titleAr:'المطبخ ما أكدش', titleEn:'Kitchen did not confirm', okAr:'تمام', okEn:'OK'});}finally{window.kitchenDraftSending=false;}
 }
 /* The close path: send the bill's contents (printing the ticket) and keep the cart so
  * the same press closes it. */
@@ -323,8 +329,8 @@ window.attachKitchenDraft=async function(id){
 };
 
 async function closeOrdinaryKitchenDraft(method){
- const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
- if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert('أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');
+ const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('The active order changed in another window. Recover it before closing.', 'تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
+ if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert("Pick this order's branch and recover it before closing.", 'أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');
  if(orderChangedSinceSend(d)){const pending=pendingKitchenLines();
   if(pending.length){
    // New lines never reached the kitchen. Send them now, print the additions ticket,
@@ -362,7 +368,7 @@ async function closeOrdinaryKitchenDraft(method){
  }
  const closeNo=d.orderNo||d.receiptNo||d.orderNumber||d.number||'';
  if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+d.total.toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+d.total.toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
- try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-d.total)>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
+ try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-d.total)>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('The invoice is saved and closed. Only printing failed: do not sell it again.', 'الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
  catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{kind:'generic',en:e.message,ar:e.message});
   if(info.kind==='no_shift'){
    // Nothing was closed and nothing was lost: the till just has no shift to book

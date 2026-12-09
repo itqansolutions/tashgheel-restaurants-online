@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v59-close-sends';
+const CACHE_NAME = 'tashgheel-cache-v60-messages';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
