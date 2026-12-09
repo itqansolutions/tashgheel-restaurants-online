@@ -1560,7 +1560,7 @@ router.get('/reports/history', async (req, res) => {
             orderBy: [{ date: 'desc' }, { id: 'desc' }],
             skip: (page - 1) * limit,
             take: limit,
-            include: { items: true }
+            include: { items: true, shift: true }
         });
 
         const returnLogs = sales.length ? await prisma.auditLog.findMany({ where: { tenantId, action: 'SALE_REFUND', OR: sales.map(sale => ({ details: { path: ['saleId'], equals: sale.id } })) }, select: { details: true } }) : [];

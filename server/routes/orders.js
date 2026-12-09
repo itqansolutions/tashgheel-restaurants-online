@@ -11,6 +11,7 @@ const router = express.Router();
 const prisma = require('../prisma');
 const storage = require('../utils/storage');
 const {readCatalog,snapshotItems,parseArray}=require('../utils/catalog');
+const {nextOrderNo}=require('../utils/orderNumbers');
 const {applyStock}=require('../utils/stock');
 const crypto=require('crypto');
 const {customerOrderItems}=require('../utils/customer-order-items');
@@ -84,7 +85,9 @@ router.get('/:id', async (req, res) => {
         });
 
         if (!order || order.tenantId !== req.tenantId || order.branchId !== req.branchId || (req.userRole==='customer' && order.tableId!==req.tableId)) return res.status(404).json({ error: 'Order not found' });
-        res.json(customerOrderView(req,order));
+        const noDoc = await prisma.data.findUnique({ where: { key_tenantId: { key: 'order_number_v1:' + order.id, tenantId: req.tenantId } } });
+        const noRow = noDoc ? (typeof noDoc.value === 'string' ? JSON.parse(noDoc.value) : noDoc.value) : null;
+        res.json(customerOrderView(req, noRow ? { ...order, orderNo: noRow.orderNo, orderShiftId: noRow.shiftId, orderDate: noRow.date } : order));
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -112,7 +115,16 @@ router.post('/',async(req,res)=>{
             const catalog=await readCatalog(tx,req.tenantId);
             const items=input.length?(req.userRole==='customer'?await customerOrderItems(tx,req.tenantId,input,catalog):snapshotItems(input,catalog)):[];
             const order=await tx.order.create({data:{tenantId:req.tenantId,branchId:req.branchId,tableId:table.id,tableName:table.name,note:req.body.note||'',openedBy:req.userRole==='customer'?'customer':req.userId||'waiter',items:{create:items.map(i=>({productId:String(i.id),productCode:i.code,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note,addedBy:req.userRole==='customer'?'customer':req.userId||'waiter',lineId:i.lineId||genLineId(),modifiers:{stockSelection:{sizeId:i.sizeId,sizeName:i.sizeName,addons:i.addons||[]}}}))}},include:{items:true}});
-            await tx.table.update({where:{id:table.id},data:{status:'occupied',activeOrderId:order.id}});return order;
+            // The table order is an open order: it takes its number now, from the
+            // same per-tenant, per-shift sequence the POS uses, and the sale made
+            // at close reuses it. Kept in a Data row so no schema change is needed.
+            const shift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open'}});
+            const orderNo=await nextOrderNo(tx,req.tenantId,shift?shift.id:'');
+            const branchRow=await tx.branch.findUnique({where:{id:req.branchId}});
+            const orderDate=new Date().toLocaleDateString('en-CA',{timeZone:(branchRow&&branchRow.settings&&branchRow.settings.timezone)||'Africa/Cairo'});
+            await tx.data.create({data:{key:'order_number_v1:'+order.id,tenantId:req.tenantId,value:JSON.stringify({orderNo,shiftId:shift?shift.id:'',date:orderDate})}});
+            await tx.table.update({where:{id:table.id},data:{status:'occupied',activeOrderId:order.id}});
+            return {...order,orderNo,orderShiftId:shift?shift.id:'',orderDate};
         });res.status(201).json({success:true,order:customerOrderView(req,order)});
     }catch(err){res.status(err.status||500).json({error:err.message});}
 });
@@ -211,8 +223,9 @@ router.post('/:id/close', async (req, res) => {
             const total=Math.max(0,subtotal-discountAmt+tax);
             const shift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open',...(req.body.shiftId?{id:req.body.shiftId}:{})}});
             if(!shift) fail('No open shift found',403);
-            const lastSale=await tx.sale.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId},orderBy:{date:'desc'}});
-            const receiptNo=String((parseInt((lastSale?.receiptNo||'').replace(/\D/g,''))||0)+1).padStart(4,'0');
+            const noDoc=await tx.data.findUnique({where:{key_tenantId:{key:'order_number_v1:'+order.id,tenantId:req.tenantId}}});
+            const noRow=noDoc?(typeof noDoc.value==='string'?JSON.parse(noDoc.value):noDoc.value):null;
+            const receiptNo=(noRow&&noRow.orderNo)||await (async()=>{const lastSale=await tx.sale.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId},orderBy:{date:'desc'}});return String((parseInt((lastSale?.receiptNo||'').replace(/\D/g,''))||0)+1).padStart(4,'0');})();
             const sale=await tx.sale.create({data:{id:'REC-'+crypto.randomUUID(),receiptNo,tenantId:req.tenantId,branchId:req.branchId,cashier:req.user?.username||req.userId||'cashier',orderType:'dine_in',tableId:order.tableId,tableName:order.tableName,subtotal,discount:discountAmt,tax,total,method:req.body.method||'cash',splitCash,splitCard,shiftId:shift.id,status:'finished',source:'pos',date:new Date(),items:{create:items.map(i=>({productId:String(i.id),productCode:i.productCode,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note}))}}});
             const stockWarnings=[];
             const movements=await applyStock(tx,req.tenantId,req.branchId,items,stockWarnings);

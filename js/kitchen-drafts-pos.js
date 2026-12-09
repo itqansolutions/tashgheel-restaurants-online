@@ -153,7 +153,7 @@ async function sendOrdinaryKitchenDraft(){
     const order=await apiFetch('/orders/'+orderId);
     const batchItems=((order&&order.items)||[]).filter(i=>i.kitchenStatus!=='cancelled'&&Number(i.batchNo)===Number(r.batchNo)).map(i=>({id:i.productId,name:i.name,qty:i.qty,price:i.price,sizeName:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.sizeName)||'',addons:(i.modifiers&&i.modifiers.stockSelection&&i.modifiers.stockSelection.addons)||[],note:i.note||''}));
     const user=(typeof getCurrentUser==='function')?getCurrentUser():null;
-    if(batchItems.length&&window.printKitchenTickets)await window.printKitchenTickets({kotId:'KOT-'+String(orderId).slice(-4),date:new Date().toISOString(),tableName:(order&&order.tableName)||currentDineInOrder.tableName||'',cashier:(user&&(user.fullName||user.username))||'',items:batchItems},{addition:Number(r.batchNo)>1,batchNo:r.batchNo});
+    if(batchItems.length&&window.printKitchenTickets)await window.printKitchenTickets({orderNo:(order&&order.orderNo)||'',kotId:'KOT-'+String(orderId).slice(-4),date:new Date().toISOString(),tableName:(order&&order.tableName)||currentDineInOrder.tableName||'',cashier:(user&&(user.fullName||user.username))||'',items:batchItems},{addition:Number(r.batchNo)>1,batchNo:r.batchNo});
    }catch(e){console.error('Kitchen ticket print failed',e);}
    return posAlert('أُرسل طلب الطاولة للمطبخ'+(r.sentCount?' ('+r.sentCount+' صنف)':'')+' دون خصم المخزون.');
   }catch(e){return posAlert('لم يتأكد الإرسال: '+e.message);}

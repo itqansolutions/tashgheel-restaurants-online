@@ -94,7 +94,9 @@ async function loadServiceReceipts() {
         const displayDate = sale.date ? new Date(sale.date).toLocaleString([], { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
 
         row.innerHTML = `
-            <td class="px-6 py-4 text-sm font-mono text-slate-500">#${displayId}</td>
+            <td class="px-6 py-4 text-sm font-mono text-slate-500">#${displayId}
+                <div class="text-[11px] font-sans text-slate-400">${sale.orderDate || (sale.date ? new Date(sale.date).toLocaleDateString('en-CA') : '')}${sale.shift && sale.shift.openedAt ? ' · ' + t('shift') + ' ' + new Date(sale.shift.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+            </td>
             <td class="px-6 py-4 text-sm text-slate-700">
                 ${displayDate}
             </td>
