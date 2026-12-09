@@ -121,15 +121,22 @@ $exists = $false
 $null = & gh release view $tag --json tagName 2>&1
 if ($LASTEXITCODE -eq 0) { $exists = $true }
 
+# A second copy with no version in its name, so the admin page can link one
+# address that never changes:
+#   https://github.com/<owner>/<repo>/releases/latest/download/Tashgheel-Print-Agent.zip
+# It rides on the same release as the versioned zip, so both always match.
+$stableZip = Join-Path $buildRoot 'Tashgheel-Print-Agent.zip'
+Copy-Item -LiteralPath $zip -Destination $stableZip -Force
+
 if ($exists) {
-  Write-Host ('release ' + $tag + ' exists, replacing its asset')
-  & gh release upload $tag $zip --clobber
+  Write-Host ('release ' + $tag + ' exists, replacing its assets')
+  & gh release upload $tag $zip $stableZip --clobber
   if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
 } else {
-  $ghArgs = @('release', 'create', $tag, $zip, '--title', $title, '--notes-file', $notesFile)
+  $ghArgs = @('release', 'create', $tag, $zip, $stableZip, '--title', $title, '--notes-file', $notesFile)
   if ($sha) { $ghArgs += @('--target', $sha) }
   & gh @ghArgs
   if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
 }
-Write-Host ('published ' + $tag)
+Write-Host ('published ' + $tag + ' with ' + (Split-Path -Leaf $zip) + ' and Tashgheel-Print-Agent.zip')
 exit 0

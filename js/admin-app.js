@@ -1115,6 +1115,10 @@ document.addEventListener('DOMContentLoaded', () => {
     return next;
   };
 
+  // The print program is installed per PC, so a new till needs the file itself.
+  // One stable address, refreshed by every print-agent release.
+  var PRINT_AGENT_DOWNLOAD_URL = 'https://github.com/itqansolutions/tashgheel-restaurants-online/releases/latest/download/Tashgheel-Print-Agent.zip';
+
   window.renderPrintingCard = function () {
     const simple = document.getElementById('printingSimple');
     const actions = document.getElementById('advancedAgentActions');
@@ -1137,6 +1141,30 @@ document.addEventListener('DOMContentLoaded', () => {
       test.addEventListener('click', function () { window.testPrintAgent(); });
       row.appendChild(test);
       simple.appendChild(row);
+    }
+    // The download sits in the simple card on purpose: a PC that has never had
+    // the helper is exactly the PC where this button is the only thing to press.
+    if (simple && !document.getElementById('printAgentDownload')) {
+      const dl = document.createElement('div');
+      dl.className = 'w-full flex flex-col gap-1 pt-3 mt-1 border-t border-slate-100';
+      const link = document.createElement('a');
+      link.id = 'printAgentDownload';
+      link.href = PRINT_AGENT_DOWNLOAD_URL;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.className = 'inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-blue-700 w-fit';
+      const icon = document.createElement('span');
+      icon.className = 'material-symbols-outlined text-base';
+      icon.textContent = 'download';
+      link.appendChild(icon);
+      link.appendChild(document.createTextNode(agentT('Download the print program', 'تحميل برنامج الطباعة')));
+      dl.appendChild(link);
+      const hint = document.createElement('p');
+      hint.className = 'text-xs text-slate-500';
+      hint.textContent = agentT('Unzip it, double-click INSTALL.bat, then press "Set up printing".',
+        'فك الضغط، دبل كليك على INSTALL.bat، وبعدين اضغط "ظبط الطباعة".');
+      dl.appendChild(hint);
+      simple.appendChild(dl);
     }
     if (summary) summary.textContent = agentT('Advanced options', 'خيارات متقدمة');
     if (actions && !actions.dataset.ready) {
