@@ -297,7 +297,7 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
                     <div class="flex flex-col items-center justify-center py-16 text-slate-500">
                         <span class="material-symbols-outlined text-4xl mb-2 text-slate-600">restaurant</span>
                         <p class="text-sm font-medium">${label('No items yet in this order.','لا توجد أصناف في الطلب بعد.')}</p>
-                        <p class="text-xs text-slate-600 mt-1">Select products from the right menu to add.</p>
+                        <p class="text-xs text-slate-600 mt-1">${(localStorage.getItem('pos_language')||'en')==='ar'?'اختار أصناف من القائمة على اليمين عشان تضيفها.':'Select products from the right menu to add.'}</p>
                     </div>`;
             } else {
                 // Group by batch

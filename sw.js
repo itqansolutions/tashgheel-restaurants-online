@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v45-no-print-freeze';
+const CACHE_NAME = 'tashgheel-cache-v48-stock-table';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

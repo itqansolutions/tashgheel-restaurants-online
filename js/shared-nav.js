@@ -755,6 +755,14 @@ window.printArabicFontFamily = function () {
 // A kitchen ticket carries what the line cook needs and nothing else: the order
 // number, the station, the time, the items and their comments. No system
 // wording, no server id, no batch chatter.
+// A table name often already reads "Table 11" or "طاولة ١١". Prefixing it again
+// printed "طاولة Table 11", so the word is only added when it is missing.
+window.kitchenTableLine = function (name, ar) {
+    var raw = String(name == null ? '' : name).trim();
+    if (!raw) return '';
+    if (/^(table|t\s*\d|طاولة|ترابيزة)/i.test(raw)) return raw;
+    return (ar ? 'طاولة ' : 'Table ') + raw;
+};
 window.buildKitchenTicketHtml = function (sale, ps) {
     var pset = ps || (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, station: '' });
     var paperWidth = pset.paperWidth || 80;
@@ -830,7 +838,7 @@ window.buildKitchenTicketHtml = function (sale, ps) {
             ${orderLabel ? `<div class="olabel">${esc(orderLabel)}</div>` : ''}
             <div class="order">${esc(headline)}</div>
             ${pset.station ? `<div class="where">${esc(pset.station)}</div>` : ''}
-            ${sale.tableName ? `<div class="where">${L.table} ${esc(sale.tableName)}</div>` : ''}
+            ${sale.tableName ? `<div class="where">${esc(window.kitchenTableLine ? window.kitchenTableLine(sale.tableName, ar) : sale.tableName)}</div>` : ''}
             <div class="where">${time}</div>
         </div>
 

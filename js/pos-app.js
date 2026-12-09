@@ -212,6 +212,15 @@ window.posErrorInfo = function (e) {
   if (/no open shift/i.test(text) || code === 'no_open_shift') {
     return { kind: 'no_shift', en: 'No shift is open on this till.', ar: 'مفيش وردية مفتوحة على الكاشير.' };
   }
+  const stock = text.match(/insufficient stock(?: for| in this branch)?[:\s]*(.*)$/i);
+  if (stock) {
+    const what = (stock[1] || '').trim();
+    return {
+      kind: 'stock',
+      en: what ? ('No stock left for "' + what + '".') : 'There is not enough stock to close this bill.',
+      ar: what ? ('مفيش مخزون كفاية من "' + what + '".') : 'المخزون مش كفاية لإغلاق الفاتورة.'
+    };
+  }
   const plain = !!text && !/^[\[{]/.test(text) && !/"error"\s*:/.test(text);
   return {
     kind: 'generic',
