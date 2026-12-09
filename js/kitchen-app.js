@@ -37,7 +37,7 @@ async function loadKitchenOrders() {
             const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
             // Calculate Elapsed Time
-            const minutesAgo = Math.floor((new Date() - date) / 60000);
+            const minutesAgo = Math.max(0, Math.floor((new Date() - date) / 60000));
             let timeColor = 'text-slate-400';
             if (minutesAgo > 15) timeColor = 'text-red-400';
             else if (minutesAgo > 5) timeColor = 'text-amber-400';
@@ -57,7 +57,7 @@ async function loadKitchenOrders() {
             card.id = `card-${sale._id || sale.id}`; // Use server _id if available
 
             // Timer Badge
-            const timerHtml = `<div class="absolute top-2 right-2 text-xs font-mono font-bold ${timeColor} bg-slate-900/80 px-2 py-1 rounded backdrop-blur-sm border border-slate-700">${minutesAgo}m</div>`;
+            const timerHtml = `<div class="absolute top-2 right-2 text-xs font-mono font-bold ${timeColor} bg-slate-900/80 px-2 py-1 rounded backdrop-blur-sm border border-slate-700">${humanAge(minutesAgo)}</div>`;
 
             // Preparing Status Badge
             const isPreparing = sale.kitchenStatus === 'preparing';
@@ -193,7 +193,19 @@ function generateKitchenTicketHtml(sale, ps) {
     return window.buildKitchenTicketHtml(sale, ps);
 }
 
+// An age a cook can read: 4m, 2h 05m, 1d 3h, and never a six-digit minute count.
+function humanAge(minutes){
+  const m = Math.max(0, Math.floor(Number(minutes) || 0));
+  const ar = (function(){ try { return (localStorage.getItem('pos_language')||'en')==='ar'; } catch(e){ return false; } })();
+  const day = ar ? 'ي' : 'd', hour = ar ? 'س' : 'h', min = ar ? 'د' : 'm';
+  if (m < 60) return m + min;
+  if (m < 24 * 60) { const h = Math.floor(m / 60), mm = m % 60; return h + hour + (mm ? ' ' + String(mm).padStart(2, '0') + min : ''); }
+  const d = Math.floor(m / (24 * 60)), h = Math.floor((m % (24 * 60)) / 60);
+  if (d > 3) return ar ? 'أكتر من 3 أيام' : 'over 3 days';
+  return d + day + (h ? ' ' + h + hour : '');
+}
+
 async function fetchKitchenDisplayOrders(){
- const [sales,drafts]=await Promise.all([window.apiFetch('/kitchen/orders?drafts=1'),window.apiFetch('/kitchen-drafts?kitchen=1')]);
+ const [sales,drafts]=await Promise.all([window.apiFetch('/kitchen/orders?drafts=1&hours=12'),window.apiFetch('/kitchen-drafts?kitchen=1&hours=12')]);
  return [...sales,...drafts.filter(d=>d.kitchenStatus!=='ready').map(d=>({...d,id:'DRAFT:'+d.id,receiptNo:'KOT-'+d.id.slice(-8),date:d.sentAt,cashier:d.openedBy,isKitchenDraft:true}))];
 }

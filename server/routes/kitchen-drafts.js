@@ -37,7 +37,12 @@ router.post('/order-number',async(req,res)=>{try{
  res.json({success:true,...out});
 }catch(e){res.status(e.status||500).json({error:e.message});}});
 router.use((req,res,next)=>{if(req.userRole==='customer'||req.user?.role==='customer')return res.status(403).json({error:'Staff only'});next();});
-router.get('/',async(req,res)=>{try{const kitchen=req.query.kitchen==='1';const docs=await prisma.data.findMany({where:{tenantId:req.tenantId,key:{startsWith:PREFIX}}});res.json(docs.map(parse).filter(d=>d.branchId===req.branchId&&(d.status==='open'||(kitchen&&d.status==='closed'&&d.kitchenStatus!=='ready'))).sort((a,b)=>a.sentAt.localeCompare(b.sentAt)));}catch(e){res.status(e.status||500).json({error:e.message});}});
+router.get('/',async(req,res)=>{try{const kitchen=req.query.kitchen==='1';
+ // The kitchen board only wants live orders: without a window it filled with every
+ // draft the branch ever left open, some of them months old.
+ const hours=Math.min(Math.max(Number(req.query.hours)||12,1),72);const since=Date.now()-hours*3600*1000;
+ const docs=await prisma.data.findMany({where:{tenantId:req.tenantId,key:{startsWith:PREFIX}}});
+ res.json(docs.map(parse).filter(d=>d.branchId===req.branchId&&(d.status==='open'||(kitchen&&d.status==='closed'&&d.kitchenStatus!=='ready'))&&(kitchen?(Date.parse(d.sentAt)||0)>=since:true)).sort((a,b)=>a.sentAt.localeCompare(b.sentAt)));}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.get('/:id',async(req,res)=>{try{res.json(await get(prisma,req));}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/',async(req,res)=>{try{
  const body=req.body;key(body.id);if(Buffer.byteLength(JSON.stringify(body))>65536)fail('Draft too large',413);

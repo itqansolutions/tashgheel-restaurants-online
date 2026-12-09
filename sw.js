@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v48-stock-table';
+const CACHE_NAME = 'tashgheel-cache-v50-kitchen-window';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

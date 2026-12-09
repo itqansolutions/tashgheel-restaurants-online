@@ -91,11 +91,15 @@ async function loadServiceReceipts() {
 
         // Handle potentially missing fields safely
         const displayId = sale.receiptNo || sale.invoiceNumber || (sale._id || sale.id || '').toString().slice(-6).toUpperCase();
-        const displayDate = sale.date ? new Date(sale.date).toLocaleString([], { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+        // Fixed dd/mm/yyyy hh:mm in Latin digits: toLocaleString([]) followed the
+        // browser locale and printed 12/9/2026, 06:51 PM on an English Windows.
+        const dateLocale = (localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : 'en-GB';
+        const fmtDateTime = d => new Date(d).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+        const displayDate = sale.date ? fmtDateTime(sale.date) : '-';
 
         row.innerHTML = `
             <td class="px-6 py-4 text-sm font-mono text-slate-500">#${displayId}
-                <div class="text-[11px] font-sans text-slate-400">${sale.orderDate || (sale.date ? new Date(sale.date).toLocaleDateString('en-CA') : '')}${sale.shift && sale.shift.openedAt ? ' · ' + t('shift') + ' ' + new Date(sale.shift.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+                <div class="text-[11px] font-sans text-slate-400">${sale.orderDate || (sale.date ? new Date(sale.date).toLocaleDateString('en-CA') : '')}${sale.shift && sale.shift.openedAt ? ' · ' + ((localStorage.getItem('pos_language') || 'en') === 'ar' ? 'وردية' : 'Shift') + ' ' + new Date(sale.shift.openedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</div>
             </td>
             <td class="px-6 py-4 text-sm text-slate-700">
                 ${displayDate}

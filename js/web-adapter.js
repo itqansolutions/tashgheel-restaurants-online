@@ -749,7 +749,13 @@
                 }
             }
 
-            return JSON.parse(text);
+            // A data key can hold a plain string ("ZENORA", "THANK YOU", "ar"),
+            // not just JSON. A bare JSON.parse threw on those and lost the read.
+            try {
+                return JSON.parse(text);
+            } catch (parseErr) {
+                return text;
+            }
 
         } catch (err) {
             console.error("❌ apiFetch Network Error:", err);
@@ -1058,7 +1064,10 @@
                         if (typeof item === 'string') return item;
                         if (item && typeof item === 'object' && item.key) return String(item.key);
                         return null;
-                    }).filter(Boolean);
+                    }).filter(Boolean)
+                    // Kitchen drafts are read through their own scoped endpoints, so
+                    // asking for the raw keys only earned a 403 and a console error.
+                    .filter(key => !String(key).startsWith('kitchen_draft_v1:'));
                 }
                 // Endpoint missing or returned unexpected format — return empty so auth.js uses defaults
                 return [];

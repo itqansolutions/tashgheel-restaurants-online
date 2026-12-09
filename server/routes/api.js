@@ -819,10 +819,15 @@ router.get('/kitchen/orders', async (req, res) => {
         // on that board as the draft (KOT-...), so listing the sale too would show one order twice.
         // Callers that do not ask keep the older list, so a cached page and this server still agree.
         const withDrafts = req.query.drafts === '1';
+        // A board that lists every unfinished sale since the branch opened fills with
+        // dead cards. Only orders from the recent window belong on it.
+        const hours = Math.min(Math.max(Number(req.query.hours) || 12, 1), 72);
+        const since = new Date(Date.now() - hours * 3600 * 1000);
         const orders = await prisma.sale.findMany({
             where: {
                 tenantId: req.tenantId,
                 branchId: req.branchId,
+                date: { gte: since },
                 kitchenStatus: { in: ['pending', 'preparing'] },
                 status: { notIn: ['void', 'refunded', 'cancelled', 'rejected'] },
                 ...(withDrafts ? { id: { not: { startsWith: 'REC-KOT-' } } } : {})
