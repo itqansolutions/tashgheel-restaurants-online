@@ -515,6 +515,25 @@ window.printHtml = function (html, opts) {
     window.printViaFrame(html);
 };
 
+/* Print one element silently through the agent (or the dialog when the agent
+ * is not there). opts: kind ('receipt' | 'invoice'), paper ('A4' | '80mm' | '58mm'), title. */
+window.printElement = function (el, opts) {
+    var o = opts || {};
+    if (!el) return;
+    var clone = el.cloneNode(true);
+    clone.querySelectorAll('button, .receipt-actions, script').forEach(function (n) { n.remove(); });
+    var paper = o.paper === '80mm' ? '80mm 297mm' : o.paper === '58mm' ? '58mm 297mm' : 'A4';
+    var margin = paper === 'A4' ? '10mm' : '0';
+    var dir = (localStorage.getItem('pos_language') === 'ar') ? 'rtl' : 'ltr';
+    var html = '<!doctype html><html dir="' + dir + '"><head><meta charset="utf-8">' +
+        '<style>@page { size: ' + paper + '; margin: ' + margin + '; }' +
+        'html,body{margin:0;padding:0;background:#fff;}' +
+        'body{font-family:Arial,"Segoe UI",sans-serif;color:#000;}' +
+        'table{width:100%;border-collapse:collapse;}' +
+        'img{max-width:100%;}</style></head><body>' + clone.outerHTML + '</body></html>';
+    window.printHtml(html, { kind: o.kind || 'receipt', title: o.title || 'Print', paper: paper });
+};
+
 window.printViaFrame = function (html) {
     try {
         const old = document.getElementById('printFrame');

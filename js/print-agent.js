@@ -92,6 +92,7 @@
     /* ─── printer choice ─────────────────────────────────────────────── */
     function printerFor(kind, station) {
         var map = getMap();
+        if (kind === 'invoice') return map.invoice || '';
         if (kind === 'kitchen') {
             var s = String(station || '').trim();
             return (s && map.stations && map.stations[s]) ? map.stations[s] : '';

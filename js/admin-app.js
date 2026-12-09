@@ -999,6 +999,13 @@ document.addEventListener('DOMContentLoaded', () => {
       '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
       '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> ' + agentT('Open the cash drawer when a receipt prints', 'افتح درج الكاشير مع طباعة الإيصال') + '</label>' +
       '<p class="text-xs text-slate-500">' + agentT('The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.', 'الدرج لازم يكون متوصل في مخرج الدرج في الطابعة (RJ11) والطابعة تقبل أوامر ESC/POS. تيكيت المطبخ مش بيفتح الدرج.') + '</p>' +
+      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Invoices printer (A4 paper)', 'طابعة الفواتير (ورق A4)') + '</label>' +
+      '<select id="agentPrinterInvoice" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.invoice || '') + '</select>' +
+      '<label class="block text-xs font-bold text-slate-500 uppercase mb-1 pt-3">' + agentT('Invoice paper size', 'مقاس ورق الفاتورة') + '</label>' +
+      '<select id="agentInvoicePaper" class="w-full md:w-40 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' +
+      ['A4', '80mm', '58mm'].map(function (v) { return '<option value="' + v + '"' + ((map.invoicePaper || 'A4') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') +
+      '</select>' +
+      '<p class="text-xs text-slate-500">' + agentT('Invoices go to their own printer, usually an A4 office printer. Receipts keep the printer above.', 'الفواتير بتطبع على طابعة لوحدها، غالباً طابعة مكتب A4. الإيصالات بتفضل على الطابعة اللي فوق.') + '</p>' +
       '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">' + agentT('Print test page', 'اطبع صفحة اختبار') + '</button></div>';
     window.loadStations();
     showToast(agentT('Found ' + printers.length + ' printer(s) on this computer.', 'لقيت ' + printers.length + ' طابعة على الكمبيوتر ده.'));
@@ -1051,13 +1058,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const receipt = receiptSel ? receiptSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().receipt : '') || '');
     const drawerEl = document.getElementById('agentDrawerOnPrint');
     const drawerOnPrint = drawerEl ? !!drawerEl.checked : (window.PrintAgent ? window.PrintAgent.drawerOnPrint() : true);
-    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint } });
+    const invoiceSel = document.getElementById('agentPrinterInvoice');
+    const invoicePaperSel = document.getElementById('agentInvoicePaper');
+    const invoice = invoiceSel ? invoiceSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().invoice : '') || '');
+    const invoicePaper = invoicePaperSel ? invoicePaperSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().invoicePaper : '') || 'A4');
+    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint, invoice: invoice, invoicePaper: invoicePaper } });
     if (window.EnhancedSecurity?.storeSecureData) window.EnhancedSecurity.storeSecureData('shop_settings', updated);
     if (window.PrintAgent) {
       const m = window.PrintAgent.getMap();
       m.stations = stations;
       m.receipt = receipt;
       m.drawerOnPrint = drawerOnPrint;
+      m.invoice = invoice;
+      m.invoicePaper = invoicePaper;
       window.PrintAgent.setMap(m);
     }
     refreshMappingStationOptions();

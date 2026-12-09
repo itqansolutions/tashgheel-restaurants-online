@@ -406,7 +406,7 @@ function viewServiceInvoice(visitId) {
                 </div>
                 
                 <div style="text-align:center; margin-top:20px;">
-                    <button onclick="window.print()" class="btn btn-primary" style="padding:10px 20px;">🖨️ ${t('Print', 'طباعة')}</button>
+                    <button onclick="window.printElement(document.getElementById('invoiceModal').firstElementChild || document.getElementById('invoiceModal'), { kind: 'invoice', paper: (window.PrintAgent && window.PrintAgent.getMap().invoicePaper) || 'A4', title: 'Invoice' })" class="btn btn-primary" style="padding:10px 20px;">🖨️ ${t('Print', 'طباعة')}</button>
                     <button onclick="document.getElementById('invoiceModal').remove()" class="btn btn-secondary" style="padding:10px 20px; margin-left:10px;">${t('Close', 'إغلاق')}</button>
                 </div>
             </div>
@@ -684,12 +684,20 @@ window.printStoredReceipt = async function (receiptId) {
   </div>
 `;
     document.body.appendChild(modal);
-    modal.querySelector('.do-print').addEventListener('click', () => window.print());
+    const printReceiptSheet = () => {
+        const sheet = modal.querySelector('.receipt-sheet') || modal;
+        if (window.printElement) {
+            window.printElement(sheet, { kind: 'receipt', paper: (ps.paperWidth === 58 ? '58mm' : '80mm'), title: 'Receipt' });
+        } else {
+            window.print();
+        }
+    };
+    modal.querySelector('.do-print').addEventListener('click', printReceiptSheet);
 
     // Silent mode: print straight away. Under Chrome --kiosk-printing this goes to the
     // machine's default printer with no dialog; otherwise the dialog opens immediately.
     if (ps.silent) {
-        setTimeout(() => { try { window.print(); } catch (e) { console.error('Print failed:', e); } }, 300);
+        setTimeout(() => { try { printReceiptSheet(); } catch (e) { console.error('Print failed:', e); } }, 300);
     }
     modal.querySelector('.do-close').addEventListener('click', () => {
         modal.remove();
