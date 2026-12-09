@@ -957,6 +957,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const map = window.PrintAgent.getMap();
     box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">Receipts printer</label>' +
       '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
+      '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> Open the cash drawer when a receipt prints</label>' +
+      '<p class="text-xs text-slate-500">The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.</p>' +
       '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">Print test page</button></div>';
     window.loadStations();
     showToast('Found ' + printers.length + ' printer(s) on this computer.');
@@ -1007,12 +1009,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const existing = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
     const receiptSel = document.getElementById('agentPrinterReceipt');
     const receipt = receiptSel ? receiptSel.value : ((window.PrintAgent ? window.PrintAgent.getMap().receipt : '') || '');
-    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations } });
+    const drawerEl = document.getElementById('agentDrawerOnPrint');
+    const drawerOnPrint = drawerEl ? !!drawerEl.checked : (window.PrintAgent ? window.PrintAgent.drawerOnPrint() : true);
+    const updated = Object.assign({}, existing, { stationNames: names, agentPrinters: { receipt: receipt, stations: stations, drawerOnPrint: drawerOnPrint } });
     if (window.EnhancedSecurity?.storeSecureData) window.EnhancedSecurity.storeSecureData('shop_settings', updated);
     if (window.PrintAgent) {
       const m = window.PrintAgent.getMap();
       m.stations = stations;
       m.receipt = receipt;
+      m.drawerOnPrint = drawerOnPrint;
       window.PrintAgent.setMap(m);
     }
     refreshMappingStationOptions();

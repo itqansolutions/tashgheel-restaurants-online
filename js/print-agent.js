@@ -12,7 +12,7 @@
 
     var BASE = 'http://127.0.0.1:17777';
     var TOKEN_KEY = 'tashgheel_print_agent_token';
-    var MAP_KEY = 'tashgheel_printer_map'; // { receipt: 'name', stations: { 'Hot Kitchen': 'name' } }
+    var MAP_KEY = 'tashgheel_printer_map'; // { receipt: 'name', stations: { 'Hot Kitchen': 'name' }, drawerOnPrint: true }
 
     function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
     function setToken(t) { try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} }
@@ -23,6 +23,7 @@
             var m = JSON.parse(localStorage.getItem(MAP_KEY) || '{}');
             if (!m || typeof m !== 'object') m = {};
             if (!m.stations || typeof m.stations !== 'object') m.stations = {};
+            if (typeof m.drawerOnPrint !== 'boolean') m.drawerOnPrint = true;
             return m;
         } catch (e) { return { stations: {} }; }
     }
@@ -112,6 +113,14 @@
 
         isPaired: function () { return !!getToken(); },
 
+        /* Cash drawer: the receipt printer kicks it after a receipt print. */
+        drawerOnPrint: function () { return getMap().drawerOnPrint !== false; },
+        setDrawerOnPrint: function (on) {
+            var m = getMap();
+            m.drawerOnPrint = !!on;
+            setMap(m);
+        },
+
         health: function () {
             return request('/health', { auth: false, timeout: 1200 });
         },
@@ -147,7 +156,13 @@
                 if (!h.paired) { clearToken(); return { printed: false, reason: 'not-paired' }; }
                 return request('/print', {
                     method: 'POST',
-                    body: { printer: printer, html: String(html || ''), title: opts.title || '' },
+                    body: {
+                        printer: printer,
+                        html: String(html || ''),
+                        title: opts.title || '',
+                        // only a receipt kicks the drawer, never a kitchen ticket
+                        drawer: opts.drawer === false ? false : (kind === 'receipt' && PrintAgent.drawerOnPrint())
+                    },
                     timeout: 30000
                 }).then(function (res) {
                     hideBanner();
