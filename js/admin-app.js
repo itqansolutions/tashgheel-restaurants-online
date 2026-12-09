@@ -1062,8 +1062,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       tableBody.innerHTML = '';
       shifts.forEach(shift => {
-        const openedDate = new Date(shift.openedAt).toLocaleString();
-        const closedDate = shift.closedAt ? new Date(shift.closedAt).toLocaleString() : '<span class="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-[10px] font-bold uppercase">Active</span>';
+        // Dates follow the UI language: Arabic digits and no English AM/PM in the Arabic screen.
+        const dateLocale = (localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : undefined;
+        const openedDate = new Date(shift.openedAt).toLocaleString(dateLocale);
+        const closedDate = shift.closedAt ? new Date(shift.closedAt).toLocaleString(dateLocale) : '<span class="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-[10px] font-bold uppercase">Active</span>';
         
         const opening = parseFloat(shift.openingCash || 0).toFixed(2);
         const expected = parseFloat(shift.expectedCash || 0).toFixed(2);
