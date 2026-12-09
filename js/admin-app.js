@@ -906,8 +906,11 @@ document.addEventListener('DOMContentLoaded', () => {
       setAgentStatus(agentT('Print agent client did not load on this page.', 'عميل برنامج الطباعة لم يُحمَّل على الصفحة دي. أعد تحميل الصفحة.'), false);
       return;
     }
-    const notRunning = agentT('The print helper is not running on this computer. Press "Set up printing" and it will tell you what to open.',
-      'برنامج الطباعة مش شغال على الكمبيوتر ده. اضغط "ظبط الطباعة" وهقولك تعمل إيه.');
+    // The download link sits right under this line, so the sentence has to point
+    // at it: on a PC that never had the helper, "press Set up printing" alone
+    // tells him to do something that cannot work yet.
+    const notRunning = agentT('The print program is not running on this computer: download it from the "Download the print program" link below, install it, then press "Set up printing".',
+      'برنامج الطباعة مش شغال على الكمبيوتر ده: نزّله من لينك "تحميل برنامج الطباعة" اللي تحت وثبّته، وبعدين اضغط "ظبط الطباعة".');
     window.PrintAgent.health().then(function (h) {
       if (!h || h.status !== 'ok') { setAgentStatus(notRunning, false); return; }
       if (!h.paired) {

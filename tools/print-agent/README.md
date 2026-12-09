@@ -95,3 +95,18 @@ Ship `TashgheelPrintAgent.exe` and `SumatraPDF.exe` in the same folder.
     TashgheelPrintAgent.exe --diagnose   environment, printers, last log lines
     TashgheelPrintAgent.exe --selftest   end-to-end loop against a temp copy
     TashgheelPrintAgent.exe --export-test <printer>   print a test page
+
+## Known limitation: the download link in Admin > Printing
+
+The admin page links
+`https://github.com/itqansolutions/tashgheel-restaurants-online/releases/latest/download/Tashgheel-Print-Agent.zip`,
+and every publish uploads the zip under that unversioned name next to the
+versioned one. `releases/latest` means the newest non-prerelease release in the
+repo, so the link is only correct while the print agent releases are the only
+normal releases here (the `print-test-*` ones are marked prerelease, so they do
+not count). If the app itself ever publishes a normal release, that address
+would follow it instead and the button would break.
+
+The fix, when it is worth a publish cycle: publish each build to a dedicated
+`print-agent-latest` tag whose asset is replaced every time, and point the page
+at `releases/download/print-agent-latest/Tashgheel-Print-Agent.zip`.
