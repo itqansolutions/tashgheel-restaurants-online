@@ -966,7 +966,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function printerOptions(selected) {
     const list = window.__agentPrinters || [];
-    let html = '<option value="">(no printer)</option>';
+    let html = '<option value="">' + agentT('(no printer)', '(بدون طابعة)') + '</option>';
     list.forEach(function (p) {
       html += '<option value="' + agentEsc(p.name) + '"' + (p.name === selected ? ' selected' : '') + '>' + agentEsc(p.name) + '</option>';
     });
@@ -995,11 +995,11 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const map = window.PrintAgent.getMap();
-    box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">Receipts printer</label>' +
+    box.innerHTML = '<label class="block text-xs font-bold text-slate-500 uppercase mb-1">' + agentT('Receipts printer', 'طابعة الإيصالات') + '</label>' +
       '<select id="agentPrinterReceipt" class="w-full md:w-64 p-2 border border-slate-200 rounded-lg bg-white text-sm outline-none">' + printerOptions(map.receipt || '') + '</select>' +
-      '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> Open the cash drawer when a receipt prints</label>' +
-      '<p class="text-xs text-slate-500">The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.</p>' +
-      '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">Print test page</button></div>';
+      '<label class="flex items-center gap-2 pt-2 text-sm text-slate-700"><input type="checkbox" id="agentDrawerOnPrint" class="w-4 h-4"' + (map.drawerOnPrint === false ? '' : ' checked') + ' /> ' + agentT('Open the cash drawer when a receipt prints', 'افتح درج الكاشير مع طباعة الإيصال') + '</label>' +
+      '<p class="text-xs text-slate-500">' + agentT('The drawer must be plugged into the printer drawer port (RJ11) and the printer must accept ESC/POS commands. Kitchen tickets never open it.', 'الدرج لازم يكون متوصل في مخرج الدرج في الطابعة (RJ11) والطابعة تقبل أوامر ESC/POS. تيكيت المطبخ مش بيفتح الدرج.') + '</p>' +
+      '<div class="pt-2"><button type="button" onclick="testPrintAgent()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs">' + agentT('Print test page', 'اطبع صفحة اختبار') + '</button></div>';
     window.loadStations();
     showToast(agentT('Found ' + printers.length + ' printer(s) on this computer.', 'لقيت ' + printers.length + ' طابعة على الكمبيوتر ده.'));
   };
