@@ -942,14 +942,30 @@ window.printKitchenTickets = function (sale, opts) {
                 summary.notPrinted.push(job.station || 'items with no station');
                 return;
             }
-            // No print program on this PC: the browser dialog still prints it,
-            // so a ticket is never lost.
-            window.printViaFrame(html);
-            summary.printed = true;
-            summary.tickets.push({ station: job.station, printer: '', ok: true, dialog: true });
+            // No print program on this PC. This used to call the browser print
+            // dialog straight from the sale, and that call blocks the page until the
+            // dialog is answered: on a machine with no print agent the till froze
+            // mid-sale. The ticket is kept instead and printed only if the cashier
+            // asks for it from the banner, so a missing agent can never block a sale.
+            summary.browserPending = (summary.browserPending || []).concat(html);
+            summary.notPrinted.push(job.station || 'items with no station');
+            summary.offline = true;
+            window._pendingKitchenPrints = summary.browserPending.slice();
         });
     });
     return chain.then(function () { return summary; });
+};
+
+// The tickets kept because no print program was reachable. Printing is the
+// cashier's choice, never something the sale path does on its own.
+window.printPendingKitchenTickets = function () {
+    var list = window._pendingKitchenPrints || [];
+    if (!list.length) return false;
+    window._pendingKitchenPrints = [];
+    list.forEach(function (html, i) {
+        setTimeout(function () { window.printViaFrame(html); }, i * 1200);
+    });
+    return true;
 };
 
 // One plain sentence for the operator when a kitchen ticket did not print.
@@ -958,6 +974,11 @@ window.kitchenPrintMessage = function (summary) {
     var ar = false;
     try { ar = (localStorage.getItem('pos_language') || 'en') === 'ar'; } catch (e) {}
     if (summary.reason === 'no-items') return ar ? 'مفيش أصناف في التيكيت.' : 'This ticket has no items.';
+    if (summary.offline && summary.notPrinted && summary.notPrinted.length) {
+        return ar
+            ? 'الطلب اتبعت للمطبخ، بس مفيش برنامج طباعة شغال على الجهاز فالتيكيت ما طبعش. البيع كمّل عادي. تقدر تطبعه من زر الطباعة في الشريط الأحمر.'
+            : 'The order reached the kitchen, but no print program is running on this PC, so the ticket did not print. The sale went through. You can print it from the button on the red bar.';
+    }
     if (summary.notPrinted && summary.notPrinted.length) {
         var list = summary.notPrinted.join('\u060C ');
         return ar

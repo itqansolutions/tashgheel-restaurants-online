@@ -100,16 +100,25 @@
         el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b91c1c;color:#fff;' +
             'font:13px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;padding:10px 14px;display:none;' +
             'align-items:center;gap:12px;box-shadow:0 -2px 10px rgba(0,0,0,.25)';
+        var ar = false;
+        try { ar = (localStorage.getItem('pos_language') || 'en') === 'ar'; } catch (e) {}
         el.innerHTML = '<span style="flex:1" id="printAgentBannerText"></span>' +
+            '<button type="button" id="printAgentBannerPrint" style="display:none;background:#fff;color:#b91c1c;border:0;' +
+            'border-radius:4px;padding:5px 12px;font-weight:700;cursor:pointer">' + (ar ? 'طباعة من المتصفح' : 'Print in browser') + '</button>' +
             '<button type="button" id="printAgentBannerClose" style="background:#fff;color:#b91c1c;border:0;' +
-            'border-radius:4px;padding:5px 12px;font-weight:700;cursor:pointer">Dismiss</button>';
+            'border-radius:4px;padding:5px 12px;font-weight:700;cursor:pointer">' + (ar ? 'إخفاء' : 'Dismiss') + '</button>';
         document.body.appendChild(el);
         el.querySelector('#printAgentBannerClose').addEventListener('click', function () { el.style.display = 'none'; });
+        el.querySelector('#printAgentBannerPrint').addEventListener('click', function () {
+            if (window.printPendingKitchenTickets && window.printPendingKitchenTickets()) el.style.display = 'none';
+        });
         return el;
     }
     function showBanner(msg) {
         var el = bannerEl();
         el.querySelector('#printAgentBannerText').textContent = msg;
+        var btn = el.querySelector('#printAgentBannerPrint');
+        if (btn) btn.style.display = (window._pendingKitchenPrints && window._pendingKitchenPrints.length) ? '' : 'none';
         el.style.display = 'flex';
     }
     function hideBanner() {

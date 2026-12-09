@@ -62,7 +62,7 @@ function makeWorld(opts) {
   };
   const code = extract('printItemCategory') + '\n' + extract('groupItemsByStation') + '\n' +
     extract('buildKitchenTicketHtml') + '\n' + extract('printKitchenTickets') + '\n' +
-    extract('kitchenPrintMessage') + '\n';
+    extract('kitchenPrintMessage') + '\n' + extract('printPendingKitchenTickets') + '\n';
   new Function('window', 'localStorage', 'console', code)(win, win.localStorage, console);
   return { win, printed, banners, dialogs };
 }
@@ -132,14 +132,21 @@ function makeWorld(opts) {
     check('nothing reported as unprinted', summary.notPrinted.length === 0);
   }
 
-  // 5. No print program on this PC: the ticket still reaches a printer dialog.
+  // 5. No print program on this PC: the sale must never block on a browser dialog.
+  // The ticket is kept and printed only if the cashier asks for it.
   {
     const w = makeWorld({ paired: false });
     const summary = await w.win.printKitchenTickets({
       receiptNo: 'KOT-0005', items: [{ id: 'p1', name: 'Burger', qty: 1, price: 100 }]
     }, {});
-    check('the fallback dialog prints it', w.dialogs.length === 1 && summary.printed === true);
+    check('no browser dialog opens by itself', w.dialogs.length === 0);
+    check('the ticket is kept', (w.win._pendingKitchenPrints || []).length === 1);
+    check('the summary says it did not print', summary.printed === false && summary.offline === true);
     check('and the operator is told the program is not running', w.banners.some(b => /not running/.test(b)), w.banners);
+    w.win.printPendingKitchenTickets();
+    await new Promise(r => setTimeout(r, 60));
+    check('printing on demand opens exactly one dialog', w.dialogs.length === 1);
+    check('and the kept list is emptied', (w.win._pendingKitchenPrints || []).length === 0);
   }
 
   // 5b. A repeated note segment prints once, and the header stays minimal.
