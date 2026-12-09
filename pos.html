@@ -199,6 +199,20 @@
   </aside>
 
   <main class="flex-1 flex flex-col min-w-0">
+    <!-- No-shift bar: Ali browses without a shift, so this only says a shift is
+         not open and offers the action. It is the first row of the main column, a
+         full-width bar above the header, so nothing overlaps it and it does not sit
+         inside the cart. -->
+    <div id="noShiftBanner" dir="rtl"
+      style="display:none;flex:none;width:100%;box-sizing:border-box;background:#fef3c7;border-bottom:1px solid #f59e0b;color:#7c2d12;padding:8px 16px;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="display:flex;flex-direction:column;min-width:0">
+        <div data-noshift-title style="font-weight:800;font-size:13px">مفيش وردية مفتوحة</div>
+        <div data-noshift-body style="font-size:11.5px;opacity:.85">تقدر تتصفح الأصناف، بس البيع والتعليق والدفع والإغلاق محتاجين وردية.</div>
+      </div>
+      <button type="button" onclick="promptOpenShift()" data-noshift-action
+        style="background:#16a34a;color:#fff;font-weight:800;font-size:12.5px;padding:7px 14px;border:0;border-radius:9px;cursor:pointer;white-space:nowrap">فتح وردية</button>
+    </div>
+
     <header
       class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-3 flex items-center justify-between">
       <div class="flex items-center gap-4">
@@ -570,22 +584,6 @@
           class="flex-1 py-2 bg-primary text-white rounded font-bold">Done</button>
       </div>
     </div>
-  </div>
-
-  <!-- No-shift strip: Ali wants to walk in and browse without a shift, so this
-       only says a shift is not open and offers the action. It never covers the
-       screen; the blocks live on the actions that need a shift (cart, hold, pay,
-       close) and each one points here. -->
-  <div id="noShiftBanner" dir="rtl"
-    style="display:none;margin:8px 12px;padding:10px 14px;border-radius:12px;background:#fef3c7;border:1px solid #f59e0b;color:#7c2d12;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <div style="display:flex;align-items:center;gap:10px">
-      <div>
-        <div data-noshift-title style="font-weight:800;font-size:13.5px">مفيش وردية مفتوحة</div>
-        <div data-noshift-body style="font-size:12px;opacity:.85">تقدر تتصفح الأصناف، بس البيع والتعليق والدفع والإغلاق محتاجين وردية.</div>
-      </div>
-    </div>
-    <button type="button" onclick="promptOpenShift()" data-noshift-action
-      style="background:#16a34a;color:#fff;font-weight:800;font-size:13px;padding:8px 16px;border:0;border-radius:10px;cursor:pointer">فتح وردية</button>
   </div>
 
   <!-- Open Shift Modal -->

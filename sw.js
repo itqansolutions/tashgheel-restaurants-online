@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v38-logo-column';
+const CACHE_NAME = 'tashgheel-cache-v39-shift-bar';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
