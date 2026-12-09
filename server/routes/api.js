@@ -75,10 +75,18 @@ router.post('/products/save', async (req, res) => {
             if ((product.itemType || product.type) === 'simple' && (index < 0 || req.body.stockChanged !== false)) {
                 const balance = await tx.productStock.findUnique({ where: { tenantId_branchId_productId: { tenantId: req.tenantId, branchId: req.branchId, productId: String(product.id) } } });
                 if (index >= 0 && (!Number.isFinite(Number(req.body.expectedStock)) || Number(balance?.qty || 0) !== Number(req.body.expectedStock))) { const error = new Error('Stock changed. Reload before setting a new balance.'); error.status = 409; throw error; }
+                /* A counted item is a tracked item. Entering a balance - even zero - is
+                 * the shop saying it counts this product; saving one that never had a
+                 * balance does not. That flag decides whether a sale is checked against
+                 * stock, so a 0 can no longer mean both "none left" and "not counted". */
+                const counted = stock > 0 || !!balance || existing.trackStock === true || product.trackStock === true;
+                next.trackStock = counted;
+                if (index >= 0) products[index] = next; else products[products.length - 1] = next;
+                await tx.data.update({ where: { key_tenantId: { key: 'spare_parts', tenantId: req.tenantId } }, data: { value: JSON.stringify(products) } });
                 if (balance) {
                     const changed=await tx.productStock.updateMany({where:{id:balance.id,qty:balance.qty},data:{qty:stock}});
-                    if(changed.count!==1) {const error=new Error('Stock changed. Reload before saving.');error.status=409;throw error;}
-                } else await tx.productStock.create({data:{tenantId:req.tenantId,branchId:req.branchId,productId:String(product.id),qty:stock}});
+                    if(changed.count!==1) {const error=new Error('Stock changed. Reload before setting a new balance.');error.status=409;throw error;}
+                } else if (counted) await tx.productStock.create({data:{tenantId:req.tenantId,branchId:req.branchId,productId:String(product.id),qty:stock}});
             }
             return next;
         });
@@ -167,10 +175,13 @@ router.get('/data/read/:key', async (req, res) => {
                 });
 
                 const stockMap = {};
-                stocks.forEach(s => stockMap[s.productId] = s.qty);
+                const rowMap = {};
+                stocks.forEach(s => { stockMap[s.productId] = s.qty; rowMap[s.productId] = s; });
 
                 products.forEach(p => {
                     p.stock = stockMap[p.id] || 0;
+                    // Whether a zero here means "none left" or "never counted".
+                    p.stockTracked = require('../utils/stock').stockTracked(p, rowMap[p.id]);
                 });
                 const ingredientsDoc=await prisma.data.findUnique({where:{key_tenantId:{key:'ingredients',tenantId:req.tenantId}}});
                 const ingredients=ingredientsDoc?(typeof ingredientsDoc.value==='string'?JSON.parse(ingredientsDoc.value):ingredientsDoc.value):[];

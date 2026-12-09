@@ -742,7 +742,8 @@ function renderProducts() {
 
     const unavailable=product.isActive===false || product.recipeAvailable===false;
     const isBundle=(product.itemType === 'bundle' || product.type === 'bundle');
-    const lowStock=(product.stock || 0) <= 5 && !product.hasSizes && !isBundle;
+    const trackedStock = product.stockTracked === true || product.trackStock === true;
+    const lowStock = trackedStock && (Number(product.stock) || 0) <= 5 && !product.hasSizes && !isBundle;
     if(unavailable) {card.classList.add('opacity-60');card.setAttribute('aria-disabled','true');}
     const badge=(text,bg)=>`<span class="absolute top-2 start-2 text-white font-bold px-2 py-0.5 rounded-full" style="background:${bg};font-size:11px;line-height:1.4">${text}</span>`;
     card.innerHTML = `
@@ -2203,10 +2204,11 @@ async function addToCart(product) {
     return;
   }
   if(product.isActive===false || product.recipeAvailable===false) {posAlert('This item is not available: its recipe is missing or invalid. Check the item setup.', 'الصنف غير متاح: الريسبي ناقصة أو غير صالحة، راجع إعدادات الصنف.');return;}
-  // The server refuses a sale whose stock would go negative, but that used to
-  // surface only at payment. Ask at the moment the item goes in. Zero stock is
-  // also how an untracked item looks, so the cashier decides, not the code.
-  if (product.stock !== undefined && product.stock !== null && Number(product.stock) <= 0
+  // Only a stock-tracked item can be short. An item with no recipe that the shop
+  // never counted is unlimited: it sells with no check and no prompt. The server
+  // marks which is which (stockTracked) because a 0 used to mean both.
+  const trackedStock = product.stockTracked === true || product.trackStock === true;
+  if (trackedStock && Number(product.stock) <= 0
       && product.itemType !== 'bundle' && product.itemType !== 'service') {
     const goOn = await posConfirm('"' + product.name + '" has no stock left. Add it anyway?',
       '"' + product.name + '" مخزونه صفر. تحبه في الطلب برضه؟',
@@ -2987,11 +2989,19 @@ function validateIngredientStock() {
     }
   }
 
-  // Check ingredient stock
+  // Check ingredient stock. Only a balance this branch actually counts can be short:
+  // an ingredient with no balance here is not tracked, and the server treats it the
+  // same way (it closes the sale and reports it instead of refusing it).
+  const checkBranch = posBranchId();
   for (const ingId in requiredIngredients) {
     const ingredient = window.DB.getIngredient(parseInt(ingId));
     const required = requiredIngredients[ingId];
-    const available = ingredient ? (parseFloat(ingredient.stock) || 0) : 0;
+    const branchBalances = ingredient && ingredient.stockByBranch;
+    const knownHere = branchBalances
+      ? (branchBalances[checkBranch] !== undefined && branchBalances[checkBranch] !== null && branchBalances[checkBranch] !== '')
+      : !!(ingredient && ingredient.stock !== undefined && ingredient.stock !== null && ingredient.stock !== '');
+    if (!knownHere) continue;
+    const available = branchBalances ? (parseFloat(branchBalances[checkBranch]) || 0) : (parseFloat(ingredient.stock) || 0);
     if (available < required) {
       const name = ingredient ? ingredient.name : `Ingredient #${ingId}`;
       const unit = ingredient ? (ingredient.unit || '') : '';
@@ -3398,8 +3408,8 @@ function processStockDeduction(productId, qtyToDeduct, sizeId) {
         }
       }
     });
-  } else {
-    // Direct Stock Deduction
+  } else if (product.stockTracked === true || product.trackStock === true) {
+    // Direct Stock Deduction, only for a product the shop counts.
     const oldStock = parseFloat(product.stock) || 0;
     product.stock = oldStock - qtyToDeduct;
     window.DB.savePart(product);

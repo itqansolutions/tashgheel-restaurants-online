@@ -33,6 +33,24 @@ async function deductIngredientsStock(tenantId,branchId,items,txClient,warnings)
     return movements;
 }
 
+/* Whether a sale line is counted at all.
+ *
+ * A product with no recipe is only stock-tracked if the shop actually counts it.
+ * A balance of zero used to mean two different things - "counted, none left" and
+ * "never counted" - so every uncounted item looked sold out and was refused. The
+ * product carries the answer now: trackStock is set when a balance is entered, and
+ * a balance above zero or a minimum above zero is proof of counting for the products
+ * saved before the flag existed. No recipe and no balance is unlimited. */
+function stockTracked(product, row) {
+    if (!product) return false;
+    if (product.trackStock === true) return true;
+    if (product.trackStock === false) return false;
+    if (!row) return false;
+    if (Number(row.qty) > 0) return true;
+    if (Number(row.minStock) > 0) return true;
+    return false;
+}
+
 async function applyStock(tx,tenantId,branchId,items,warnings) {
             // Each component is deducted once, regardless of parent type.
             const catalog = await readCatalog(tx, tenantId);
@@ -49,6 +67,9 @@ async function applyStock(tx,tenantId,branchId,items,warnings) {
                 const product = catalog.find(p => String(p.id) === String(item.id));
                 const type = product.itemType || product.type || ((product.recipe || []).length ? 'recipe' : 'simple');
                 if (type !== 'simple') continue;
+                // Untracked items sell freely: no balance row, no deduction, no refusal.
+                const balanceRow = await tx.productStock.findUnique({ where: { tenantId_branchId_productId: { tenantId, branchId, productId: String(item.id) } } });
+                if (!stockTracked(product, balanceRow)) continue;
                 const changed = await tx.productStock.updateMany({
                     where: { tenantId: tenantId, branchId: branchId, productId: String(item.id), qty: { gte: item.qty } },
                     data: { qty: { decrement: item.qty } }
@@ -63,4 +84,4 @@ async function applyStock(tx,tenantId,branchId,items,warnings) {
 
  return movements;
 }
-module.exports={applyStock};
+module.exports={applyStock,stockTracked};
