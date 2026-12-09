@@ -880,7 +880,7 @@
     <div class="modal-content" style="width:520px;max-width:92vw;">
       <div class="flex justify-between items-center mb-4 border-b pb-2">
         <h3 class="font-bold" id="pendingOrdersTitle">Held Orders</h3>
-        <button onclick="document.getElementById('pendingOrdersModal').style.display='none'">x</button>
+        <button type="button" id="pendingOrdersCloseBtn" class="btn btn-sm btn-secondary" onclick="document.getElementById('pendingOrdersModal').style.display='none'">Close</button>
       </div>
       <div id="pendingOrdersList" class="max-h-60 overflow-y-auto space-y-2"></div>
     </div>

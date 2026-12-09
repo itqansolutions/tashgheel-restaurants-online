@@ -1454,6 +1454,12 @@ function openPendingOrders() {
   const title = document.getElementById('pendingOrdersTitle');
   if (title) title.textContent = posText('Held Orders', 'الطلبات المعلقة');
 
+  const closeBtn = document.getElementById('pendingOrdersCloseBtn');
+  if (closeBtn) {
+    closeBtn.textContent = posText('Close', 'إغلاق');
+    closeBtn.title = posText('Close', 'إغلاق');
+  }
+
   const list = document.getElementById('pendingOrdersList');
   list.innerHTML = '';
 
@@ -1486,9 +1492,9 @@ function openPendingOrders() {
     resumeBtn.onclick = () => restorePendingOrder(index);
 
     const deleteBtn = document.createElement('button');
-    deleteBtn.className = 'btn btn-sm btn-danger';
-    deleteBtn.textContent = 'x';
-    deleteBtn.title = posText('Delete', 'حذف');
+    deleteBtn.className = 'btn btn-sm btn-secondary';
+    deleteBtn.textContent = posText('Delete', 'حذف');
+    deleteBtn.title = posText('Delete this held order', 'حذف الطلب المعلق ده');
     deleteBtn.onclick = () => deletePendingOrder(index);
 
     actions.appendChild(resumeBtn);
