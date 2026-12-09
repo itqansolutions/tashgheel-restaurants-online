@@ -780,17 +780,21 @@ window.buildKitchenTicketHtml = function (sale, ps) {
     // 24-hour clock, Latin digits in both languages: the floor reads the time at
     // a glance and Arabic-Indic digits at 11px on thermal paper are harder to tell apart.
     var time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-    var orderNo = String(sale.receiptNo || sale.id || '');
+    /* One number per order, taken at open on the server. A kitchen draft that
+       somehow has no number yet shows its KOT id alone: a customer-facing
+       label must never sit on top of an internal id. */
+    var orderNo = String(sale.orderNo || '');
+    var headline = orderNo || String(sale.kotId || '') || String(sale.receiptNo || sale.id || '');
     var kind = sale._addition === true ? L.additions : L.kitchen;
     var orderNote = cleanNote(sale.note);
-    var orderLabel = window.orderNumberLabel ? window.orderNumberLabel(lang) : '';
+    var orderLabel = orderNo && window.orderNumberLabel ? window.orderNumberLabel(lang) : '';
     var fontFace = (ar && window.printFontFaceCss) ? window.printFontFaceCss() : '';
     var fontFamily = (ar && window.printArabicFontFamily) ? window.printArabicFontFamily() : "'Courier New', monospace";
 
     return `
     <html dir="${ar ? 'rtl' : 'ltr'}" lang="${lang}">
     <head>
-        <title>${esc(orderNo)}</title>
+        <title>${esc(headline)}</title>
         <style>
             ${fontFace}
             @page { size: ${paperWidth}mm 297mm; margin: 0; }
@@ -815,7 +819,7 @@ window.buildKitchenTicketHtml = function (sale, ps) {
         <div class="top">
             <div class="kind">${kind}</div>
             ${orderLabel ? `<div class="olabel">${esc(orderLabel)}</div>` : ''}
-            <div class="order">${esc(orderNo)}</div>
+            <div class="order">${esc(headline)}</div>
             ${pset.station ? `<div class="where">${esc(pset.station)}</div>` : ''}
             ${sale.tableName ? `<div class="where">${L.table} ${esc(sale.tableName)}</div>` : ''}
             <div class="where">${time}</div>

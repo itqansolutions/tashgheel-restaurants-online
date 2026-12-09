@@ -4,6 +4,7 @@ const prisma=require('../prisma');
 const {snapshotItems,readCatalog}=require('../utils/catalog');
 const {recipeLines}=require('../utils/recipes');
 const {applyStock}=require('../utils/stock');
+const {nextOrderNo}=require('../utils/orderNumbers');
 const router=express.Router();
 const PREFIX='kitchen_draft_v1:';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,7 +38,14 @@ router.post('/',async(req,res)=>{try{
  for(const i of items)for(const c of [i,...i.addons.map(a=>({id:a.id,qty:i.qty*(a.qty||1)}))])recipeLines(catalog.find(p=>String(p.id)===String(c.id)),c,ingredients);
  for(const i of items){if(!['none','value','percent'].includes(i.discount.type))fail('Invalid line discount',400);money(i.discount.value,'line discount');if(i.discount.type==='percent'&&i.discount.value>100)fail('Invalid line discount',400);if(i.discount.type==='value'&&i.discount.value>i.price*i.qty)fail('Line discount exceeds line total',400);}
  const subtotal=cents(items.reduce((s,i)=>s+i.price*i.qty,0));const discount=money(body.discount??0,'discount'),tax=money(body.tax??0,'tax'),deliveryFee=money(body.deliveryFee??0,'delivery fee');if(discount>subtotal)fail('Discount exceeds subtotal',400);
- const d={id:body.id,branchId:req.branchId,status:'open',kitchenStatus:'pending',version:1,currentBatch:1,sentAt:new Date().toISOString(),openedBy:req.userId,orderType:body.orderType,items,note:String(body.note||''),customer:body.customer||null,salesman:String(body.salesman||''),subtotal,discount,tax,deliveryFee,total:cents(subtotal-discount+tax+deliveryFee),requestHash:hash,pricing:body.pricing||{},intentFingerprint:JSON.stringify(Object.fromEntries(Object.entries(body).filter(([k])=>k!=='id')))};
+ // The number belongs to the shift it was opened in: it restarts at 1 with
+ // every shift, so the record carries the shift and the business date with it.
+ const orderShift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open'}});
+ const orderShiftId=orderShift?orderShift.id:'';
+ const orderNo=await nextOrderNo(tx,req.tenantId,orderShiftId);
+ const branchRow=await tx.branch.findUnique({where:{id:req.branchId}});
+ const orderDate=new Date().toLocaleDateString('en-CA',{timeZone:(branchRow&&branchRow.settings&&branchRow.settings.timezone)||'Africa/Cairo'});
+ const d={id:body.id,orderNo,orderShiftId,orderDate,branchId:req.branchId,status:'open',kitchenStatus:'pending',version:1,currentBatch:1,sentAt:new Date().toISOString(),openedBy:req.userId,orderType:body.orderType,items,note:String(body.note||''),customer:body.customer||null,salesman:String(body.salesman||''),subtotal,discount,tax,deliveryFee,total:cents(subtotal-discount+tax+deliveryFee),requestHash:hash,pricing:body.pricing||{},intentFingerprint:JSON.stringify(Object.fromEntries(Object.entries(body).filter(([k])=>k!=='id')))};
  await tx.data.create({data:{key:key(d.id),tenantId:req.tenantId,value:JSON.stringify(d)}});return d;});res.json({success:true,draft});
 }catch(e){res.status(e.status||500).json({error:e.message});}});
 // A real order keeps growing: the cashier adds a round and sends it again. Only
@@ -84,7 +92,7 @@ router.post('/:id/close',async(req,res)=>{const stockWarnings=[];try{const resul
  const shift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open',...(req.body.shiftId?{id:req.body.shiftId}:{})}});if(!shift)fail('No open shift found',403);
  const items=snapshotItems(d.items,await readCatalog(tx,req.tenantId)).map(i=>({...i,saleItemId:crypto.randomUUID()}));
  d.receiptSelections=items.map(i=>({saleItemId:i.saleItemId,productId:String(i.id),sizeId:i.sizeId,sizeName:i.sizeName,addons:i.addons||[]}));
- const last=await tx.sale.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId},orderBy:{date:'desc'}});const receiptNo=String((parseInt((last?.receiptNo||'').replace(/\D/g,''))||0)+1).padStart(4,'0');
+ const receiptNo=d.orderNo||await (async()=>{const last=await tx.sale.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId},orderBy:{date:'desc'}});return String((parseInt((last?.receiptNo||'').replace(/\D/g,''))||0)+1).padStart(4,'0');})();
  const sale=await tx.sale.create({data:{id:'REC-KOT-'+d.id,receiptNo,tenantId:req.tenantId,branchId:req.branchId,cashier:req.user?.username||req.userId||'cashier',salesman:d.salesman,shiftId:shift.id,total:d.total,subtotal:d.subtotal,discount:d.discount,tax:d.tax,deliveryFee:d.deliveryFee,method:tender.method,splitCash:tender.splitCash,splitCard:tender.splitCard,orderType:d.orderType,customer:d.customer||{},note:d.note,status:'finished',kitchenStatus:d.kitchenStatus==='ready'?'completed':d.kitchenStatus,source:'pos',items:{create:items.map(i=>({id:i.saleItemId,productId:String(i.id),productCode:i.code,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note,discountType:i.discount?.type||'none',discountValue:i.discount?.value||0}))}},include:{items:true}});
  const movements=await applyStock(tx,req.tenantId,req.branchId,items,stockWarnings);await tx.auditLog.create({data:{tenantId:req.tenantId,branchId:req.branchId,userId:req.userId,action:'SALE_CREATE',details:{saleId:sale.id,kitchenDraftId:d.id,total:sale.total,movements,stockWarnings},ipAddress:req.ip}});
  const branch=await tx.branch.findUnique({where:{id:req.branchId}});const date=new Date().toLocaleDateString('en-CA',{timeZone:branch?.settings?.timezone||'Africa/Cairo'});
