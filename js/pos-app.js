@@ -1800,6 +1800,12 @@ async function restorePendingOrder(index) {
   updatePendingCount();
   document.getElementById('pendingOrdersModal').style.display = 'none';
 
+  /* The order went to the kitchen before it was parked: resuming it has to close
+   * that same kitchen order, not send a second one. */
+  if (order.kitchenDraftId && typeof window.attachKitchenDraft === 'function') {
+    await window.attachKitchenDraft(order.kitchenDraftId);
+  }
+
   if (tableMissing) {
     posAlert(
       'That table is no longer on the list, so the order came back without a table. Pick a table before you close it.',
@@ -1808,6 +1814,55 @@ async function restorePendingOrder(index) {
     );
   }
 }
+
+/* Ali's flow: sending to the kitchen prints the ticket and parks the order in the
+ * same press. The cart is emptied and the order waits in the held list, ready to
+ * resume for payment, so there is never a half-sent order sitting in the cart. */
+window.parkOrderAfterSend = function (draft) {
+  if (!draft || !draft.id) return;
+  const noteEl = document.getElementById('orderNoteInput');
+  const orderTypeNow = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
+  const pendingOrder = {
+    id: Date.now(),
+    holdNo: nextHeldOrderNo(),
+    date: new Date().toISOString(),
+    branchId: posBranchId(),
+    cart: [...cart],
+    customer: currentCustomer,
+    orderType: orderTypeNow,
+    salesman: document.getElementById('salesmanSelect')?.value || '',
+    tableId: document.getElementById('tableSelect')?.value || '',
+    address: selectedAddress,
+    deliveryFee: currentDeliveryFee,
+    note: noteEl ? noteEl.value.trim() : '',
+    discountType: globalDiscountType,
+    discountValue: globalDiscountValue,
+    // The number the order took when it went to the kitchen, and the draft itself,
+    // so resuming it closes the same kitchen order instead of sending a second one.
+    orderNo: draft.orderNo || '',
+    kitchenDraftId: draft.id,
+    ...(function () {
+      const intent = currentDraftIntent();
+      const subtotal = (intent.items || []).reduce((s, i) => s + Number(i.qty || 0) * Number(i.price || 0), 0);
+      const total = subtotal - Number(intent.discount || 0) + Number(intent.tax || 0) + Number(intent.deliveryFee || 0);
+      return { subtotal: Math.round(subtotal * 100) / 100, total: Math.round(total * 100) / 100 };
+    })()
+  };
+  const pending = readHeldOrders();
+  pending.push(pendingOrder);
+  localStorage.setItem('pendingOrders', JSON.stringify(pending));
+  updatePendingCount();
+  // The order is parked, not open on this till: clear the cart and the active draft.
+  try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
+  try { localStorage.removeItem(window.draftIntentKey ? window.draftIntentKey() : ''); } catch (e) {}
+  window.currentKitchenDraft = null;
+  resetCartAfterHold();
+  if (window.showToast) {
+    window.showToast(posText(
+      'Sent to the kitchen and parked as ' + pendingOrder.holdNo + '. Resume it from the held list to take payment.',
+      'اتبعت للمطبخ واتعلق رقم ' + pendingOrder.holdNo + '. استرجعه من قائمة المعلقة عشان تحصّل.'), 'success');
+  }
+};
 
 async function deletePendingOrder(index) {
   const sure = await posConfirm(
@@ -2951,7 +3006,26 @@ async function processSale(method) {
   if (!hasOpenShift()) { window.requireOpenShift(); return; }
   if (window.saleInProgress) return;
   window.saleInProgress = true;
-  try { if(await draftPaymentGate())return; if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method); return await completeSale(method); }
+  try {
+    if(await draftPaymentGate())return;
+    if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method);
+    /* Nothing went to the kitchen yet: send it and close it in the same action, so
+     * the kitchen gets its ticket and the bill is paid without a second press. */
+    if (cart.length && typeof window.sendUnsentBeforeClose === 'function' && (!window.kitchenSendPossible || window.kitchenSendPossible())) {
+      const sent = await window.sendUnsentBeforeClose();
+      if (!sent) {
+        // A failed send must not become a locked till: the cashier decides.
+        const anyway = await posConfirm(
+          'The kitchen did not confirm this order, so no kitchen ticket was printed.\nClose the bill anyway?',
+          'المطبخ ما أكدش الطلب ده، فمفيش تيكيت مطبخ اتعمل.\nأقفل الفاتورة برضه؟',
+          { titleAr: 'المطبخ ما أكدش', titleEn: 'Kitchen did not confirm', okAr: 'اقفل', okEn: 'Close', cancelAr: 'رجوع', cancelEn: 'Back' });
+        if (!anyway) return;
+        return await completeSale(method);
+      }
+      if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method);
+    }
+    return await completeSale(method);
+  }
   finally { window.saleInProgress = false; }
 }
 async function completeSale(method) {

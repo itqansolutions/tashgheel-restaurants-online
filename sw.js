@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v57-void-order';
+const CACHE_NAME = 'tashgheel-cache-v57-send-parks';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

@@ -242,8 +242,8 @@ async function printDraftTicket(draft,items,addition,batchNo){
   if(why)posAlert(why);
  }catch(e){console.error('Kitchen ticket print failed',e);}
 }
-async function sendOrdinaryKitchenDraft(){
- if(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true')return posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');
+async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepCart);
+ if(!window.electronAPI?.isWebAdapter||localStorage.getItem('pos_is_offline')==='true'){posAlert('يلزم اتصال الخادم لإرسال طلب مطبخ دائم.');return false;}
  if(currentDineInOrder){
   try{
    const orderId=currentDineInOrder.id||currentDineInOrder._id;
@@ -256,13 +256,14 @@ async function sendOrdinaryKitchenDraft(){
     const user=(typeof getCurrentUser==='function')?getCurrentUser():null;
     if(batchItems.length&&window.printKitchenTickets)await window.printKitchenTickets({orderNo:(order&&order.orderNo)||'',kotId:'KOT-'+String(orderId).slice(-4),date:new Date().toISOString(),tableName:(order&&order.tableName)||currentDineInOrder.tableName||'',cashier:(user&&(user.fullName||user.username))||'',items:batchItems},{addition:Number(r.batchNo)>1,batchNo:r.batchNo});
    }catch(e){console.error('Kitchen ticket print failed',e);}
-   return posAlert('أُرسل طلب الطاولة للمطبخ'+(r.sentCount?' ('+r.sentCount+' صنف)':'')+' دون خصم المخزون.');
-  }catch(e){return posAlert('لم يتأكد الإرسال: '+e.message);}
+   posAlert('أُرسل طلب الطاولة للمطبخ'+(r.sentCount?' ('+r.sentCount+' صنف)':'')+' دون خصم المخزون.');
+   return true;
+  }catch(e){posAlert('لم يتأكد الإرسال: '+e.message);return false;}
  }
- if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){await recoverLastKitchenDraft();return posAlert('راجع الطلب المسترجع قبل أي إرسال جديد.');}
- if(!cart.length)return posAlert('The cart is empty.', 'السلة فاضية.');
- if(foreignDraftReference())return posAlert('راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');
- if(window.kitchenDraftSending)return;window.kitchenDraftSending=true;
+ if(localStorage.getItem(activeDraftKey())&&!currentKitchenDraft){await recoverLastKitchenDraft();posAlert('راجع الطلب المسترجع قبل أي إرسال جديد.');}
+ if(!cart.length){posAlert('The cart is empty.', 'السلة فاضية.');return false;}
+ if(foreignDraftReference()){posAlert('راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');return false;}
+ if(window.kitchenDraftSending)return false;window.kitchenDraftSending=true;
  const sendKey=draftIntentKey(),sendBranch=localStorage.getItem('activeBranchId');
  try{
   const type=document.querySelector('input[name="orderType"]:checked')?.value||'take_away';
@@ -280,16 +281,44 @@ async function sendOrdinaryKitchenDraft(){
    currentKitchenDraft=r.draft;draftStatusPanel();
    const sentLines=(r.addedItems&&r.addedItems.length)?r.addedItems:newLines;
    await printDraftTicket(r.draft,sentLines,true,r.batchNo);
-   return posAlert('اتبعت للمطبخ '+sentLines.length+' صنف جديد. الأصناف اللي اتبعتت قبل كده مش هتتطبع تاني.');
+   if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend(r.draft);return true;}
+   posAlert('اتبعت للمطبخ '+sentLines.length+' صنف جديد. الأصناف اللي اتبعتت قبل كده مش هتتطبع تاني.');return true;
   }
 
   const fingerprint=JSON.stringify(intent);let saved=JSON.parse(localStorage.getItem(draftIntentKey())||'null');if(saved&&saved.fingerprint!==fingerprint)throw Error('يوجد إرسال غير مؤكد بمحتوى مختلف. استرجع الطلب السابق من قائمة المطبخ قبل بدء إرسال جديد.');if(!saved){saved={fingerprint,payload:{id:newLineId(),...intent}};localStorage.setItem(draftIntentKey(),JSON.stringify(saved));}
   const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(saved.payload)});if(!r?.success)throw Error('لم يؤكد الخادم حفظ الطلب.');if(sendKey!==draftIntentKey()||sendBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الإرسال. مرجع الطلب محفوظ في الفرع الأصلي، استرجعه هناك.');if(r.draft.status!=='open')throw Error('الطلب أُغلق بالفعل. استرجع حالة الطلب قبل المتابعة.');
   restoreDraft(r.draft);localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());draftStatusPanel();
   await printDraftTicket(r.draft,r.draft.items,false,1);
-  posAlert('حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');
+  // Ali's flow: the send both prints the ticket and parks the order, so the cart is
+  // never left half-sent. The close path asks for the cart to stay so it can close it.
+  if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend(r.draft);return true;}
+  posAlert('حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');return true;
  }catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});posAlert('The kitchen did not confirm the send: '+info.en+'\nThe cart is unchanged. Retry with the same contents, or open the kitchen list and recover the order.','لم يكتمل تأكيد الإرسال: '+info.ar+'\nالسلة كما هي. أعد المحاولة بنفس المحتوى، أو استرجع قائمة الطلبات.');}finally{window.kitchenDraftSending=false;}
 }
+/* The close path: send the bill's contents (printing the ticket) and keep the cart so
+ * the same press closes it. */
+window.sendUnsentBeforeClose=function(){return sendOrdinaryKitchenDraft({keepCart:true});};
+/* A kitchen ticket needs the server. Offline the bill still has to close: there is no
+ * kitchen to send to, and refusing the close would trap the cashier. */
+window.kitchenSendPossible=function(){return !!(window.electronAPI&&window.electronAPI.isWebAdapter)&&localStorage.getItem('pos_is_offline')!=='true';};
+
+/* Resuming a parked order re-attaches the kitchen order it was sent as, so closing it
+ * finishes that order instead of sending a second one. */
+window.attachKitchenDraft=async function(id){
+ if(!id)return null;
+ try{
+  const d=await apiFetch('/kitchen-drafts/'+id);
+  if(!d||!d.id)return null;
+  if(d.status!=='open'){
+   posAlert('The kitchen order behind this held order is no longer open ('+(d.status||'unknown')+'). The cart is intact; closing it sends a fresh kitchen ticket.',
+    'طلب المطبخ اللي ورا الطلب المعلق ده مش مفتوح خلاص ('+(d.status||'غير معروف')+'). السلة زي ما هي، ولو قفلتها هيتطبع تيكيت مطبخ جديد.');
+   return null;
+  }
+  currentKitchenDraft=d;localStorage.setItem(activeDraftKey(),d.id);draftStatusPanel();
+  return d;
+ }catch(e){console.warn('Kitchen order could not be attached',e);return null;}
+};
+
 async function closeOrdinaryKitchenDraft(method){
  const d=currentKitchenDraft;if(!d)return;const closeKey=activeDraftKey();if(localStorage.getItem(closeKey)!==d.id)return posAlert('تغير الطلب النشط في نافذة أخرى. استرجع قائمة الطلبات قبل الإغلاق.');
  if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert('أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');

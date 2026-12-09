@@ -28,7 +28,7 @@ function makePage({ display, draft, tableOrder, ticketId }) {
         getAttribute(k) { return this.attributes[k] || null; },
         setAttribute(k, v) { this.attributes[k] = v; },
         remove() { elements.delete(id); },
-        parentElement: { style: {} }
+        parentElement: { style: {}, after() {} }
       });
     }
     return elements.get(id);
@@ -144,6 +144,34 @@ const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', t
     await sandbox.window.voidOrder();
     check('the till clears even when the server call fails', sandbox.cart.length === 0 && sandbox.localStorage.getItem(sandbox.activeDraftKey()) === null);
     check('and the cashier hears what was not confirmed', alerts.some(a => /did not confirm/i.test(a.en || '')), JSON.stringify(alerts));
+  }
+
+  // ---- sending parks the order; the close path keeps the cart ----
+  {
+    const { sandbox, calls, alerts } = makePage({ display: true, draft: null });
+    const parked = [];
+    sandbox.window.parkOrderAfterSend = (d) => parked.push(d && d.id);
+    sandbox.apiFetch = async (url, opts) => { calls.push({ url, method: (opts && opts.method) || 'GET' }); return { success: true, draft: { id: 'd9', status: 'open', orderNo: '0014', items: [] } }; };
+    const ok = await sandbox.sendOrdinaryKitchenDraft();
+    check('a send prints and parks the order', ok === true && parked.length === 1, 'ret:' + ok + ' parked:' + JSON.stringify(parked) + ' alerts:' + JSON.stringify(alerts) + ' calls:' + JSON.stringify(calls));
+    check('and it went to the kitchen first', calls.some(c => c.url === '/kitchen-drafts'));
+    parked.length = 0;
+    await sandbox.sendOrdinaryKitchenDraft({ keepCart: true });
+    check('the close path sends without parking', parked.length === 0, JSON.stringify(parked));
+  }
+
+  // ---- the POS wires the flow ----
+  {
+    const pos = fs.readFileSync(path.join(__dirname, '..', 'js', 'pos-app.js'), 'utf8');
+    check('parking writes a held order that carries the kitchen draft',
+      /parkOrderAfterSend[\s\S]{0,1600}kitchenDraftId: draft\.id/.test(pos));
+    check('parking clears the cart', /parkOrderAfterSend[\s\S]{0,2000}resetCartAfterHold\(\)/.test(pos));
+    check('closing an unsent bill sends it first',
+      /sendUnsentBeforeClose/.test(pos) && /if \(cart\.length && typeof window\.sendUnsentBeforeClose/.test(pos));
+    check('a failed send asks before closing, it does not lock the till',
+      /The kitchen did not confirm this order, so no kitchen ticket was printed/.test(pos));
+    check('resuming a parked order re-attaches its kitchen order',
+      /attachKitchenDraft\(order\.kitchenDraftId\)/.test(pos));
   }
 
   // ---- the button is in the page and never disabled ----
