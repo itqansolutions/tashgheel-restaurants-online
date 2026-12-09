@@ -1,0 +1,3761 @@
+// Locale-independent add-on category detection (see js/addon-category.js).
+// Reuse the shared matcher when loaded; never re-declare it (a same-named top-level
+// function overwrites the global and then delegates to itself -> infinite recursion).
+var isAddonCategory = window.isAddonCategory || function (name) {
+    return /add-?ons?|extras?|اضافات|اضافه/i.test(String(name || ''));
+};
+// POS JS with salesman support and fixed receipt printing (final version)
+// ===================== MOBILE UI LOGIC =====================
+window.toggleCart = function () {
+  const cart = document.getElementById('cartSidebar');
+  if (!cart) return;
+
+  if (cart.classList.contains('hidden')) {
+    // Open on Mobile
+    cart.classList.remove('hidden');
+    cart.classList.add('fixed', 'inset-0', 'w-full', 'h-full');
+    // Ensure it doesn't conflict with desktop styles if resized
+  } else {
+    // Close on Mobile
+    cart.classList.add('hidden');
+    cart.classList.remove('fixed', 'inset-0', 'w-full', 'h-full');
+  }
+};
+let allProducts = [];
+let filteredProducts = [];
+let cart = [];
+let currentDiscountIndex = null;
+let currentShift = null;
+let currentOnlineOrderId = null;
+let currentDineInOrder = null;
+let currentGrandTotal = 0;
+
+// ===================== ONLINE ORDERS AUDIO CHIME SYSTEM =====================
+let _audioCtx = null;
+let _chimeAudio = null;
+
+// Create clean synthesized WAV chime Blob URL
+function getChimeAudio() {
+    if (_chimeAudio) return _chimeAudio;
+    try {
+        const sampleRate = 22050;
+        const duration = 1.2;
+        const numSamples = Math.floor(sampleRate * duration);
+        const buffer = new ArrayBuffer(44 + numSamples * 2);
+        const view = new DataView(buffer);
+
+        function writeStr(offset, str) {
+            for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+        }
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + numSamples * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); // PCM
+        view.setUint16(22, 1, true); // Mono
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, numSamples * 2, true);
+
+        // Sequence of chime tones (Ding-Dong ... Ding-Dong: E5 -> A5 -> E5 -> C6)
+        for (let i = 0; i < numSamples; i++) {
+            const t = i / sampleRate;
+            let sample = 0;
+            if (t >= 0.0 && t < 0.3) {
+                const dt = t;
+                const env = Math.exp(-dt * 7);
+                sample += Math.sin(2 * Math.PI * 659.25 * dt) * 0.6 * env;
+                sample += Math.sin(2 * Math.PI * 1318.5 * dt) * 0.15 * env;
+            }
+            if (t >= 0.22 && t < 0.6) {
+                const dt = t - 0.22;
+                const env = Math.exp(-dt * 6);
+                sample += Math.sin(2 * Math.PI * 880.0 * dt) * 0.7 * env;
+                sample += Math.sin(2 * Math.PI * 1760.0 * dt) * 0.2 * env;
+            }
+            if (t >= 0.60 && t < 0.9) {
+                const dt = t - 0.60;
+                const env = Math.exp(-dt * 7);
+                sample += Math.sin(2 * Math.PI * 659.25 * dt) * 0.6 * env;
+                sample += Math.sin(2 * Math.PI * 1318.5 * dt) * 0.15 * env;
+            }
+            if (t >= 0.82 && t < 1.2) {
+                const dt = t - 0.82;
+                const env = Math.exp(-dt * 5);
+                sample += Math.sin(2 * Math.PI * 1046.5 * dt) * 0.8 * env;
+                sample += Math.sin(2 * Math.PI * 2093.0 * dt) * 0.25 * env;
+            }
+
+            const clamped = Math.max(-1, Math.min(1, sample));
+            view.setInt16(44 + i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF, true);
+        }
+
+        const blob = new Blob([buffer], { type: 'audio/wav' });
+        const url = URL.createObjectURL(blob);
+        _chimeAudio = new Audio(url);
+        return _chimeAudio;
+    } catch (e) {
+        console.warn('WAV chime generation failed:', e);
+        return null;
+    }
+}
+
+// Unlock browser audio on any user interaction across the POS screen
+function unlockBrowserAudio() {
+    try {
+        const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtxClass) {
+            if (!_audioCtx) _audioCtx = new AudioCtxClass();
+            if (_audioCtx && _audioCtx.state === 'suspended') {
+                _audioCtx.resume();
+            }
+        }
+        const audio = getChimeAudio();
+        if (audio && audio.paused && audio.currentTime === 0) {
+            audio.volume = 0;
+            const p = audio.play();
+            if (p !== undefined) {
+                p.then(() => {
+                    audio.pause();
+                    audio.currentTime = 0;
+                    audio.volume = 1;
+                }).catch(() => {});
+            }
+        }
+    } catch (e) {}
+}
+['click', 'touchstart', 'keydown', 'mousedown'].forEach(evt => {
+    document.addEventListener(evt, unlockBrowserAudio, { passive: true });
+});
+
+// Dual-channel chime playback: Web Audio API + HTML5 Audio fallback
+async function playOnlineOrderSound() {
+    unlockBrowserAudio();
+
+    // 1. Try Web Audio API
+    try {
+        const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtxClass) {
+            if (!_audioCtx || _audioCtx.state === 'closed') {
+                _audioCtx = new AudioCtxClass();
+            }
+            if (_audioCtx.state === 'suspended') {
+                await _audioCtx.resume();
+            }
+
+            const now = _audioCtx.currentTime;
+            function scheduleNote(freq, startTime, duration, vol) {
+                const osc = _audioCtx.createOscillator();
+                const gain = _audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, startTime);
+                gain.gain.setValueAtTime(vol, startTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+                osc.connect(gain);
+                gain.connect(_audioCtx.destination);
+                osc.start(startTime);
+                osc.stop(startTime + duration);
+            }
+
+            scheduleNote(659.25, now, 0.35, 0.5);
+            scheduleNote(880.00, now + 0.22, 0.45, 0.6);
+            scheduleNote(659.25, now + 0.60, 0.35, 0.5);
+            scheduleNote(1046.50, now + 0.82, 0.55, 0.7);
+        }
+    } catch (e) {
+        console.warn('Web Audio error:', e);
+    }
+
+    // 2. Play HTML5 Audio as companion / fallback
+    try {
+        const audio = getChimeAudio();
+        if (audio) {
+            audio.volume = 1;
+            audio.currentTime = 0;
+            const p = audio.play();
+            if (p !== undefined) {
+                p.catch(err => console.warn('HTML5 audio play blocked:', err));
+            }
+        }
+    } catch (e) {
+        console.warn('HTML5 Audio error:', e);
+    }
+}
+window.playOnlineOrderSound = playOnlineOrderSound;
+
+// Translation Helper using global translations
+const t = (key) => {
+  const lang = localStorage.getItem('pos_language') || 'en';
+  if (window.translations && window.translations[key]) {
+    return window.translations[key][lang];
+  }
+  return key; // Fallback to key if not found
+};
+
+// Shift times follow the UI language, like the other Arabic date renders.
+const shiftTimeLocale = () => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : undefined);
+const formatShiftTime = (value) => {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '--:--';
+  return d.toLocaleTimeString(shiftTimeLocale(), { hour: '2-digit', minute: '2-digit' });
+};
+
+// ===================== INIT =====================// pos-app.js
+window.currentPage = 'pos';
+document.addEventListener("DOMContentLoaded", async () => {
+  // EnhancedSecurity.init() is now auto-handled by auth.js
+
+  loadProducts();
+  loadSalesmen();
+
+  // Bind search once
+  bindSearchOnce();
+  ensureSearchClickable();
+
+  window.addEventListener("pageshow", () => {
+    bindSearchOnce();
+    ensureSearchClickable();
+    // Only reload products on pageshow if data is already ready
+    if (window.SystemReady) loadProducts();
+    const q = document.getElementById("productSearch")?.value?.trim();
+    if (q) handleSearch();
+  });
+
+  document.getElementById("productSearch")?.addEventListener("input", handleSearch);
+  // NOTE: Single input listener only - avoid duplicate on document-level
+
+  document.getElementById("closeDayBtn")?.addEventListener("click", printDailySummary);
+
+  // Listen for language change to update dynamic content
+  window.addEventListener('languageChanged', () => {
+    renderProducts();
+    updateCartDisplay();
+    loadSalesmen(); // In case we want to translate 'Select Salesman' default option
+  });
+
+  updateCartSummary();
+  updatePendingCount(); // held orders survive a refresh, so the badge must start correct
+  loadTables();
+  // 🚀 Shift Check (Mandatory for SaaS)
+  checkShift();
+
+  // 👤 Update Username Display
+  if (window.getCurrentUser) {
+    const user = window.getCurrentUser();
+    if (user && (user.fullName || user.username)) {
+      const nameEl = document.getElementById('currentUserName');
+      if (nameEl) nameEl.textContent = user.fullName || user.username;
+    }
+  }
+
+  // ☁️ Online Orders Polling (Every 5s for instant notification)
+  if (window._onlineOrdersPollTimer) clearInterval(window._onlineOrdersPollTimer);
+  window._onlineOrdersPollTimer = setInterval(fetchOnlineOrders, 5000);
+  fetchOnlineOrders();
+});
+
+function bindSearchOnce() {
+  const el = document.getElementById("productSearch");
+  if (el && !el.dataset.bound) {
+    el.addEventListener("input", handleSearch);
+    el.dataset.bound = "1";
+  }
+}
+
+function ensureSearchClickable() {
+  const el = document.getElementById("productSearch");
+  if (el) {
+    el.style.pointerEvents = "auto";
+    el.style.position = "relative";
+    el.style.zIndex = "1000";
+    ["discountModal", "auditModal"].forEach(id => {
+      const m = document.getElementById(id);
+      if (m && getComputedStyle(m).display !== "none") {
+        m.style.display = "none";
+      }
+    });
+    el.addEventListener("mousedown", () => el.focus(), { once: true });
+  }
+}
+
+// ===================== LOAD PRODUCTS =====================
+
+// Exposed for HTML access
+window.closeDay = function () {
+  const modal = document.getElementById('closeDayModal');
+  if (modal) modal.style.display = 'flex';
+};
+
+// ===================== SHIFT MANAGEMENT =====================
+
+window.promptOpenShift = function() {
+  document.getElementById('openShiftModal').style.display = 'flex';
+};
+
+async function checkShift() {
+  // 🔒 Kitchen Role Restriction
+  const currentUser = getCurrentUser();
+  const userRole = currentUser?.role || localStorage.getItem('role');
+  if (userRole === 'kitchen') {
+    window.location.href = 'kitchen.html';
+    return;
+  }
+
+  const result = await window.electronAPI.getCurrentShift();
+
+  if (result && result.error === 'BRANCH_REQUIRED') {
+    console.warn('Branch selection missing. Redirecting...');
+    localStorage.removeItem('activeBranchId'); // Clear any toxic string like "null"
+    window.location.href = 'index.html';
+    return;
+  }
+
+  if (result && result.shift) {
+    currentShift = result.shift;
+    updateShiftUI();
+  } else {
+    // If user is admin, allow bypass (do not show openShiftModal/joinShift prompting)
+    if (userRole === 'admin') {
+      console.log('👑 Admin detected: bypassing shift requirement (viewing mode)');
+      
+      const banner = document.getElementById('shiftBanner');
+      if (banner) {
+        if (!window.originalShiftBannerHTML) {
+          window.originalShiftBannerHTML = banner.innerHTML;
+        }
+        banner.innerHTML = `
+          <div class="flex items-center gap-2 text-yellow-600 dark:text-yellow-400 font-bold text-xs">
+            <span class="material-symbols-outlined text-sm">visibility</span>
+            <span>Viewing Mode</span>
+            <button type="button" onclick="promptOpenShift()" class="px-2 py-0.5 bg-yellow-600 hover:bg-yellow-700 text-white rounded text-[10px] font-bold transition-colors ml-1">Open Shift</button>
+          </div>
+        `;
+        banner.style.display = 'block';
+      }
+      return;
+    }
+
+    // Check for ANY active shifts in this branch (for Join functionality)
+    if (window.electronAPI.getActiveBranchShifts) {
+      const activeShifts = await window.electronAPI.getActiveBranchShifts();
+      if (activeShifts && activeShifts.length > 0) {
+        promptDiffShift(activeShifts);
+      } else {
+        document.getElementById('openShiftModal').style.display = 'flex';
+      }
+    } else {
+      document.getElementById('openShiftModal').style.display = 'flex';
+    }
+  }
+}
+
+function promptDiffShift(activeShifts) {
+  const modal = document.getElementById('openShiftModal');
+  const content = modal.querySelector('.bg-white');
+
+  if (!modal.dataset.original) modal.dataset.original = content.innerHTML;
+
+  let html = `
+    <div class="text-center">
+        <div class="flex justify-center mb-4">
+            <div class="p-3 bg-blue-100 dark:bg-blue-900/30 rounded-full">
+                 <span class="material-symbols-outlined text-3xl text-blue-600 dark:text-blue-400">group_add</span>
+            </div>
+        </div>
+        <h2 class="text-2xl font-bold mb-2 dark:text-white" data-i18n-key="active_shifts_found">Active Shifts Found</h2>
+        <p class="text-slate-500 mb-6" data-i18n-key="join_shift_desc">There are active shifts in this branch. You can join one or start a new one.</p>
+        <div class="space-y-3 mb-6 max-h-[200px] overflow-y-auto">
+            ${activeShifts.map(s => `
+                <button onclick="joinExistingShift('${s.id || s._id}')" 
+                    class="w-full flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center">
+                            <span class="material-symbols-outlined text-sm">person</span>
+                        </div>
+                        <div class="text-left">
+                            <div class="font-bold text-sm dark:text-white">${s.cashierId?.fullName || 'Cashier'}</div>
+                            <div class="text-[10px] text-slate-500">${t('shift_opened_at')} ${formatShiftTime(s.openedAt)}</div>
+                        </div>
+                    </div>
+                    <span class="text-blue-600 font-bold text-sm" data-i18n-key="join">Join</span>
+                </button>
+            `).join('')}
+        </div>
+
+        <div class="flex flex-col gap-3">
+             <button onclick="restoreOpenShiftModal()" class="w-full py-3 border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all">
+                <span data-i18n-key="start_new_shift">Start New Shift Instead</span>
+             </button>
+        </div>
+    </div>
+    `;
+
+  content.innerHTML = html;
+  modal.style.display = 'flex';
+}
+
+window.restoreOpenShiftModal = function () {
+  const modal = document.getElementById('openShiftModal');
+  if (modal.dataset.original) {
+    modal.querySelector('.bg-white').innerHTML = modal.dataset.original;
+  }
+}
+
+window.joinExistingShift = async function (shiftId) {
+  if (!(await posConfirm('Join this shift?', 'تنضم للوردية دي؟', { titleAr: 'الوردية', titleEn: 'Shift', okAr: 'انضمام', okEn: 'Join' }))) return;
+
+  const result = await window.electronAPI.joinShift(shiftId);
+  if (result && result.success) {
+    currentShift = result.shift;
+    document.getElementById('openShiftModal').style.display = 'none';
+    updateShiftUI();
+  } else {
+    posAlert(result?.error || 'The shift could not be joined. Try again.', result?.error || 'مقدرناش ننضم للوردية. حاول تاني.');
+  }
+}
+
+function updateShiftUI() {
+  if (!currentShift) return;
+
+  const banner = document.getElementById('shiftBanner');
+  if (banner && window.originalShiftBannerHTML) {
+    banner.innerHTML = window.originalShiftBannerHTML;
+  }
+
+  const timeEl = document.getElementById('shiftOpenTime');
+  const cashEl = document.getElementById('shiftCashDisplay');
+
+  if (banner) banner.style.display = 'block';
+  if (timeEl) {
+    timeEl.textContent = `${t('shift_opened_at')} ${formatShiftTime(currentShift.openedAt)}`;
+  }
+  updateShiftCashDisplay();
+}
+
+// Keep the shift badge in the UI language when the user switches language.
+window.addEventListener('languageChanged', () => {
+  if (currentShift) updateShiftUI();
+});
+
+function updateShiftCashDisplay() {
+  const cashEl = document.getElementById('shiftCashDisplay');
+  if (cashEl && currentShift) {
+    // Note: This is an estimated running total, backend is source of truth on close
+    // We can fetch live stats if needed, but for now showing opening cash
+    cashEl.textContent = `${currentShift.openingCash.toFixed(2)} ${t('currency') || 'EGP'} (${t('base_cash') || 'Base'})`;
+  }
+}
+
+async function confirmOpenShift() {
+  const openingCash = parseFloat(document.getElementById('openingCashInput').value || 0);
+  const result = await window.electronAPI.openShift(openingCash);
+
+  if (result && result.success) {
+    currentShift = result.shift;
+    document.getElementById('openShiftModal').style.display = 'none';
+    updateShiftUI();
+  } else {
+    posAlert(result?.error || 'The shift could not be opened. Try again.', result?.error || 'مقدرناش نفتح الوردية. حاول تاني.');
+  }
+}
+
+async function closeShiftFlow() {
+  if (!currentShift) return;
+
+  // Fetch latest stats for this shift before showing modal
+  // For simplicity, we can let the close API handle aggregation, 
+  // but to show "Expected" in the UI, we need a quick fetch.
+  const statsResult = await window.electronAPI.getCurrentShift(); // Refresh instance
+  if (!statsResult?.shift) return;
+
+  const s = statsResult.shift;
+  document.getElementById('statOpeningCash').textContent = s.openingCash.toFixed(2);
+
+  // We'll calculate Expected based on current session if available, 
+  // or add a 'getShiftStats' endpoint. For now, we'll use a placeholder or zero.
+  // IDEAL: Backend should provide 'currentTotals' in getCurrentShift()
+  const cashSales = s.totals?.cashTotal || 0;
+  document.getElementById('statNetSales').textContent = cashSales.toFixed(2);
+
+  const expected = s.openingCash + cashSales;
+  document.getElementById('statExpectedCash').textContent = `${expected.toFixed(2)} ${t('currency') || 'EGP'}`;
+
+  document.getElementById('closeShiftModal').style.display = 'flex';
+  document.getElementById('closingCashInput').value = '';
+  document.getElementById('diffHighlight').style.display = 'none';
+}
+
+function calculateShiftDiff() {
+  const expectedText = document.getElementById('statExpectedCash').textContent;
+  const expected = parseFloat(expectedText.replace(/[^0-9.]/g, ''));
+  const actual = parseFloat(document.getElementById('closingCashInput').value || 0);
+
+  const diff = actual - expected;
+  const diffEl = document.getElementById('statDiff');
+  const highlight = document.getElementById('diffHighlight');
+
+  diffEl.textContent = `${diff.toFixed(2)} ${t('currency')}`;
+  highlight.style.display = 'block';
+
+  if (diff === 0) {
+    highlight.style.background = '#e8f5e9';
+    highlight.style.color = '#2e7d32';
+  } else if (diff > 0) {
+    highlight.style.background = '#e3f2fd';
+    highlight.style.color = '#1565c0';
+    diffEl.textContent = `+${diff.toFixed(2)} ${t('currency')} (${t('overage')})`;
+  } else {
+    highlight.style.background = '#ffebee';
+    highlight.style.color = '#c62828';
+    diffEl.textContent = `${diff.toFixed(2)} ${t('currency')} (${t('shortage')})`;
+  }
+}
+
+async function confirmCloseShift() {
+  if (!(await posConfirm(t('close_shift_confirm') || 'Close the shift now?', 'تقفل الوردية دلوقتي؟ المبيعات والدرج هيتقفلوا.', { titleAr: 'إغلاق الوردية', titleEn: 'Close shift', okAr: 'إغلاق', okEn: 'Close' }))) return;
+
+  const closingCashInput = document.getElementById('closingCashInput');
+  const closingNotesInput = document.getElementById('closingNotesInput');
+
+  const closingCash = parseFloat(closingCashInput?.value || 0);
+  const notes = closingNotesInput?.value || "";
+
+  const result = await window.electronAPI.closeShift(currentShift.id || currentShift._id, closingCash, notes);
+
+  if (result && result.success) {
+    posAlert(`${t('shift_closed_success')} ${result.shift.difference.toFixed(2)}`);
+    // Logout or redirect to branch picker
+    localStorage.removeItem('activeBranchId');
+    window.location.href = 'index.html';
+  } else {
+    // A refused close that names the open delivery invoices is shown in the cashier's
+    // language, one line per blocking order, instead of the raw server body.
+    const refusal = result && result.code === 'SHIFT_HAS_OPEN_DELIVERY_INVOICES'
+      ? ((localStorage.getItem('pos_language') === 'en') ? (result.errorEn || result.error) : (result.error || result.errorEn))
+      : null;
+    posAlert(refusal || result?.error || t('failed_close_shift'));
+  }
+}
+
+
+let currentCategory = 'All';
+
+function loadProducts() {
+  const products = window.DB.getParts(); // Get Menu Items
+  // Guard: Don't wipe the current grid if no products loaded yet (data may still be initializing)
+  if (!products || products.length === 0) {
+    // If we already have products displayed, keep them
+    if (allProducts && allProducts.length > 0) {
+      console.warn('[POS] loadProducts: DB returned empty — keeping current products in memory.');
+      return;
+    }
+    // Nothing to show yet
+    allProducts = [];
+    filteredProducts = [];
+    renderCategories();
+    applyFilters();
+    return;
+  }
+  allProducts = products;
+  renderCategories();
+  applyFilters();
+}
+
+function renderCategories() {
+  const container = document.getElementById('categoryFilterContainer');
+  if (!container) return;
+
+  // Get unique categories
+  const categories = ['All', ...new Set(allProducts.map(p => p.category).filter(Boolean))];
+
+  container.innerHTML = '';
+  categories.forEach(cat => {
+    const btn = document.createElement('button');
+    const isActive = currentCategory === cat;
+    btn.className = `px-5 py-2 text-xs font-bold rounded-full flex-shrink-0 transition-all border ${isActive
+      ? 'bg-primary text-white shadow-lg border-primary'
+      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-primary'
+      }`;
+    btn.textContent = cat === 'All' ? (t('all') || 'All') : cat;
+    btn.onclick = () => {
+      currentCategory = cat;
+      renderCategories(); // Re-render to update active state
+      applyFilters();
+    };
+    container.appendChild(btn);
+  });
+}
+
+function applyFilters() {
+  const q = document.getElementById("productSearch")?.value.toLowerCase().trim() || '';
+
+  filteredProducts = allProducts.filter(p => {
+    // 1. Category Filter
+    if (currentCategory !== 'All' && p.category !== currentCategory) return false;
+
+    // 2. Search Filter
+    if (q) {
+      return p.name.toLowerCase().includes(q) || (p.partNumber && p.partNumber.toLowerCase().includes(q));
+    }
+
+    return true;
+  });
+
+  renderProducts();
+}
+
+function renderProducts() {
+  // Debug: log what called renderProducts so we can trace spurious re-renders
+  if (window._posDebug) console.trace('[POS] renderProducts called, filteredProducts.length=', filteredProducts.length);
+  const grid = document.getElementById("productGrid");
+  if (!grid) return;
+
+  if (filteredProducts.length === 0) {
+    // 🛡️ GUARD: Don't wipe the grid if it already has product cards rendered
+    // (prevents spurious re-renders with empty data from blanking the screen)
+    const existingCards = grid.querySelectorAll('div.cursor-pointer');
+    if (existingCards.length > 0) {
+      console.warn('[POS] renderProducts: filteredProducts is empty but grid has cards — keeping display.');
+      return;
+    }
+    grid.innerHTML = "";
+    grid.innerHTML = `<p style="width:100%; text-align:center; color:#666;">${t('no_products_found')}</p>`;
+    return;
+  }
+
+  grid.innerHTML = "";
+
+  filteredProducts.forEach(product => {
+    const card = document.createElement("div");
+    card.className = "bg-white dark:bg-slate-800 p-3 rounded-2xl shadow-sm border border-slate-100 hover:border-primary hover:shadow-md transition-all group cursor-pointer h-full flex flex-col";
+
+    // Determine Price Display
+    let priceDisplay = product.price;
+    if (product.hasSizes && product.sizes && product.sizes.length > 0) {
+      const prices = product.sizes.map(s => s.price);
+      const minPrice = Math.min(...prices);
+      priceDisplay = `${minPrice}+`;
+    }
+
+    const imgHtml = product.image
+      ? `<img src="${product.image}" alt="${product.name}" class="w-full h-full object-cover transition-transform group-hover:scale-105" onerror="this.parentElement.innerHTML='<span class=\\'material-symbols-outlined text-4xl text-slate-300\\'>restaurant</span>'">` 
+      : `<span class="material-symbols-outlined text-4xl text-slate-300">restaurant</span>`;
+
+    const unavailable=product.isActive===false || product.recipeAvailable===false;
+    const isBundle=(product.itemType === 'bundle' || product.type === 'bundle');
+    const lowStock=(product.stock || 0) <= 5 && !product.hasSizes && !isBundle;
+    if(unavailable) {card.classList.add('opacity-60');card.setAttribute('aria-disabled','true');}
+    const badge=(text,bg)=>`<span class="absolute top-2 start-2 text-white font-bold px-2 py-0.5 rounded-full" style="background:${bg};font-size:11px;line-height:1.4">${text}</span>`;
+    card.innerHTML = `
+      <div class="aspect-square bg-slate-100 dark:bg-slate-700 rounded-xl mb-3 overflow-hidden flex items-center justify-center relative">
+        ${imgHtml}
+        ${isBundle ? badge('عرض', '#4f46e5') : ''}
+        ${lowStock ? badge((localStorage.getItem('pos_language') === 'ar' ? 'منخفض' : 'Low'), '#dc2626') : ''}
+        ${unavailable ? `<span class="absolute bottom-2 start-2 bg-white/95 text-red-600 font-bold px-2 py-0.5 rounded-full shadow-sm" style="font-size:11px" title="غير متاح، راجع الريسبي">غير متاح</span>` : ''}
+      </div>
+      <div class="flex-1 flex flex-col">
+        <h3 class="text-xs sm:text-sm font-semibold leading-snug text-slate-800 dark:text-slate-100 line-clamp-2" style="min-height:2.5em" title="${product.name}">${product.name}</h3>
+        <div class="flex items-center justify-between mt-auto pt-2 gap-2">
+          <span class="text-sm sm:text-base font-bold text-primary dark:text-slate-200">${product.hasSizes ? priceDisplay : parseFloat(priceDisplay || 0).toFixed(2)}</span>
+          <button type="button" class="add-to-cart-btn shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform">
+            <span class="material-symbols-outlined text-base font-bold">add</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    // Use a single click listener on the card — handles both card and inner button clicks
+    card.addEventListener('click', (e) => {
+      e.stopPropagation();
+      try {
+        addToCart(product);
+      } catch (err) {
+        console.error('[POS] addToCart error:', err);
+      }
+    });
+
+    // Prevent the inner button from bubbling independently (already handled above)
+    const addBtn = card.querySelector('.add-to-cart-btn');
+    if (addBtn) {
+      addBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        try {
+          addToCart(product);
+        } catch (err) {
+          console.error('[POS] addToCart error:', err);
+        }
+      });
+    }
+
+    grid.appendChild(card);
+  });
+}
+
+function handleSearch() {
+  applyFilters();
+}
+
+function searchProductByBarcode(barcode) {
+  // 1. Check Main Products
+  let product = allProducts.find(p => p.partNumber === barcode);
+  if (product) {
+    addToCart(product);
+    return true;
+  }
+
+  // 2. Check Sizes
+  // We need to find the product that HAS this size
+  for (const p of allProducts) {
+    if (p.hasSizes && p.sizes) {
+      const size = p.sizes.find(s => s.code === barcode);
+      if (size) {
+        // Add specific size of this product
+        addItemToCartFinal(p, [], size);
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+// Global Barcode Scanner Event Listener
+let barcodeBuffer = '';
+let lastKeyTime = 0;
+
+window.addEventListener('keydown', (e) => {
+  if (!e || !e.key) return;
+  const target = e.target;
+  const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.contentEditable === 'true';
+  
+  const currentTime = Date.now();
+  const isFast = lastKeyTime && (currentTime - lastKeyTime < 40);
+  lastKeyTime = currentTime;
+
+  if (e.key === 'Enter') {
+    if (barcodeBuffer.length >= 3) {
+      const found = searchProductByBarcode(barcodeBuffer);
+      if (found) {
+        barcodeBuffer = '';
+        e.preventDefault();
+        e.stopPropagation();
+        // Clear active search inputs if they were focused
+        if (isInput && (target.id === 'productSearch' || target.id === 'productBarcodeSearch')) {
+          target.value = '';
+        }
+        if (window.showToast) window.showToast('Product scanned successfully!', 'success');
+        return;
+      }
+    }
+    barcodeBuffer = '';
+  } else if (e.key.length === 1) {
+    if (!isInput || isFast) {
+      if (isFast || barcodeBuffer === '') {
+        barcodeBuffer += e.key;
+      } else {
+        barcodeBuffer = e.key;
+      }
+    } else {
+      barcodeBuffer = '';
+    }
+  }
+});
+
+// ... (existing code)
+
+// ===================== HELPERS =====================
+function loadSalesmen(roleOrRoles) {
+  const select = document.getElementById('salesmanSelect');
+  if (!select) return;
+
+  // Clear current options
+  select.innerHTML = '';
+
+  // Create 'None' or placeholder option
+  const defaultOpt = document.createElement('option');
+  defaultOpt.value = "";
+  defaultOpt.textContent = "-- Select --";
+  select.appendChild(defaultOpt);
+
+  // Get Employees/Salesmen from DB
+  let employees = [];
+  if (window.DB) {
+    const salesmen = typeof window.DB.getSalesmen === 'function' ? window.DB.getSalesmen() : [];
+    const legacyEmployees = typeof window.DB.getEmployees === 'function' ? window.DB.getEmployees() : [];
+    const seen = new Set();
+    [...salesmen, ...legacyEmployees].forEach(e => {
+      if (e && e.id && !seen.has(e.id)) {
+        seen.add(e.id);
+        employees.push(e);
+      }
+    });
+  }
+
+  // Filter based on roles
+  let validRoles = [];
+  if (Array.isArray(roleOrRoles)) {
+    validRoles = roleOrRoles.map(r => r.toLowerCase());
+  } else if (roleOrRoles) {
+    validRoles = [roleOrRoles.toLowerCase()];
+  } else {
+    // If no roleOrRoles is provided, load all relevant roles
+    validRoles = ['salesman', 'manager', 'waiter', 'delivery', 'kiosk', 'chef'];
+  }
+
+  const filtered = employees.filter(e => {
+    const r = (e.role || '').toLowerCase();
+    // Map systematic roles to actual string roles if needed
+    if (validRoles.includes('delivery')) {
+      if (r.includes('delivery') || r.includes('driver') || r.includes('طيار') || r.includes('توصيل') || r.includes('mo')) return true;
+    }
+    if (validRoles.includes('waiter')) {
+      if (r.includes('waiter') || r.includes('serve') || r.includes('متر') || r.includes('ويتر') || r.includes('sala')) return true;
+    }
+    // If passing explicit role names
+    return validRoles.includes(r);
+  });
+
+  filtered.forEach(u => {
+    const opt = document.createElement('option');
+    opt.value = u.name;
+    opt.textContent = u.name;
+    select.appendChild(opt);
+  });
+}
+
+async function loadTables() {
+  const select = document.getElementById("tableSelect");
+  if (!select) return;
+  select.innerHTML = `<option value="">-- ${t('select_table') || 'Select Table'} --</option>`;
+  try {
+    const tables = await window.apiFetch('/tables') || [];
+    tables.forEach(table => {
+      const opt = document.createElement("option");
+      opt.value = table.id || table._id;
+      opt.textContent = table.name;
+      opt.dataset.activeOrderId = table.activeOrderId || '';
+      select.appendChild(opt);
+    });
+  } catch (e) {
+    console.error('Failed to load tables from API:', e);
+  }
+}
+
+window.handleTableChange = async function() {
+  if(currentKitchenDraft)return posAlert('Finish or close the kitchen order that is open before choosing a table.', 'اقفل طلب المطبخ المفتوح الأول قبل ما تختار طاولة.');
+  const tableSelect = document.getElementById('tableSelect');
+  const tableId = tableSelect?.value;
+  
+  if (!tableId) {
+    currentDineInOrder = null;
+    cart = [];
+    updateCartDisplay();
+    return;
+  }
+
+  const selectedOpt = tableSelect.options[tableSelect.selectedIndex];
+  const activeOrderId = selectedOpt.dataset.activeOrderId;
+
+  if (!activeOrderId) {
+    currentDineInOrder = null;
+    cart = [];
+    updateCartDisplay();
+    posAlert('This table has no open order yet. Open it from Dine-In Management and add items first.', 'الطاولة دي مفيش عليها طلب مفتوح. افتحها من إدارة الصالة وضيف أصناف الأول.');
+    tableSelect.value = '';
+    return;
+  }
+
+  try {
+    const order = await window.apiFetch(`/orders/${activeOrderId}`);
+    if (!order) {
+      posAlert('That table order could not be found.', 'طلب الطاولة ده مش موجود.');
+      return;
+    }
+
+    currentDineInOrder = order;
+
+    cart = (order.items || []).filter(item => item.kitchenStatus !== 'cancelled').map(item => {
+      const product = window.DB.getPart(item.productId);
+      return {
+        product_id: item.productId,
+        code: item.productCode || (product ? product.partNumber : ''),
+        name: item.name,
+        qty: item.qty,
+        price: item.price,
+        basePrice: item.price,
+        cost: item.cost,
+        discount: { type: 'none', value: 0 },
+        addons: [],
+        addonSignature: '',
+        sizeSignature: 'single',
+        sizeId: null,
+        note: item.note || '',
+        lineId: item.lineId
+      };
+    });
+
+    updateCartDisplay();
+  } catch (e) {
+    console.error('Failed to load table order:', e);
+    posAlert('The table order could not be loaded: ' + (e.message || ''), 'مقدرناش نحمّل طلب الطاولة: ' + (e.message || ''));
+  }
+};
+
+window.clearCart = async function() {
+  if(currentKitchenDraft)return posAlert('An order that is open on the kitchen is not cleared from the cart. Leave it open and resume it later.', 'طلب المطبخ المفتوح مش بيتمسح من السلة. سيبه مفتوح وترجعه بعدين.');
+  const clearConfirmed = await posConfirm(t('confirm_clear_cart') || 'Clear the whole cart?', 'تمسح السلة كلها؟', { titleAr: 'مسح السلة', titleEn: 'Clear cart', okAr: 'مسح', okEn: 'Clear', danger: true });
+  if (clearConfirmed) {
+    cart = [];
+    currentDineInOrder = null;
+    globalDiscountType = 'none';
+    globalDiscountValue = 0;
+    clearSelectedCustomer();
+    const tableSelect = document.getElementById('tableSelect');
+    if (tableSelect) tableSelect.value = '';
+    updateCartDisplay();
+  }
+};
+
+window.toggleOrderType = function () {
+  const type = document.querySelector('input[name="orderType"]:checked')?.value;
+  const tableDiv = document.getElementById('tableSelection');
+  const salesmanLabel = document.getElementById('salesmanLabel');
+  const salesmanDiv = document.getElementById('salesmanSection');
+
+  if (type === 'dine_in') {
+    tableDiv.style.display = 'block';
+    if (salesmanDiv) salesmanDiv.style.display = 'block';
+    if (salesmanLabel) salesmanLabel.textContent = t('waiter') || 'Waiter:';
+    loadSalesmen('waiter');
+    loadTables();
+  } else {
+    if (currentDineInOrder) {
+      currentDineInOrder = null;
+      cart = [];
+      updateCartDisplay();
+    }
+    const tableSelect = document.getElementById('tableSelect');
+    if (tableSelect) tableSelect.value = '';
+
+    if (type === 'delivery') {
+      tableDiv.style.display = 'none';
+      if (salesmanDiv) salesmanDiv.style.display = 'block';
+      if (salesmanLabel) salesmanLabel.textContent = t('delivery_man') || 'Delivery Man:';
+      loadSalesmen('delivery');
+    } else {
+      // Take Away
+      tableDiv.style.display = 'none';
+      if (salesmanDiv) salesmanDiv.style.display = 'none';
+      loadSalesmen([]);
+    }
+  }
+
+  // Recalculate Prices in Cart
+  if (cart.length > 0) {
+    cart.forEach(item => {
+      const product = window.DB.getPart(item.product_id);
+      if (!product) return;
+
+      let basePrice = 0;
+      let sizeObj = null;
+      if (item.sizeId) {
+        sizeObj = product.sizes.find(s => s.id == item.sizeId);
+      }
+
+      // Determine Price
+      if (sizeObj) {
+        if (type === 'dine_in' && sizeObj.priceDineIn) basePrice = sizeObj.priceDineIn;
+        else if (type === 'delivery' && sizeObj.priceDelivery) basePrice = sizeObj.priceDelivery;
+        else basePrice = sizeObj.price;
+      } else {
+        if (type === 'dine_in' && product.priceDineIn) basePrice = product.priceDineIn;
+        else if (type === 'delivery' && product.priceDelivery) basePrice = product.priceDelivery;
+        else basePrice = product.price;
+      }
+
+      // Update item
+      item.basePrice = basePrice;
+      let unitPrice = basePrice;
+      item.addons.forEach(a => unitPrice += a.price);
+      item.price = unitPrice;
+    });
+    updateCartDisplay();
+  }
+
+  // Delivery UI Toggle
+  const deliverySection = document.getElementById('deliverySection');
+  if (deliverySection) {
+    deliverySection.style.display = (type === 'delivery') ? 'block' : 'none';
+  }
+
+  // The delivery fee follows the order type and the chosen address, whichever came first.
+  if (type === 'delivery') {
+    if (selectedAddress) setAddressAndFee(selectedAddress);
+  } else {
+    currentDeliveryFee = 0;
+  }
+
+  // Update Taxes based on new Order Type
+  if (typeof applyTaxesForOrderType === 'function') {
+    applyTaxesForOrderType();
+    updateCartSummary();
+  }
+};
+// ===================== DELIVERY CUSTOMER LOGIC =====================
+let currentCustomer = null;
+let selectedAddress = null;
+let currentDeliveryFee = 0;
+let currentDeliveryTicketId = null;
+
+async function searchCustomerPos() {
+  openCustomerPicker();
+}
+
+// ===================== CUSTOMER PICKER (every order type) =====================
+let customerSearchTimer = null;
+let customerSearchSeq = 0;
+
+function posEscapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function customerPickerHint(text) {
+  return '<p style="margin:0;padding:14px;text-align:center;font-size:12px;color:#64748b;">' + posEscapeHtml(text) + '</p>';
+}
+
+function openCustomerPicker() {
+  const modal = document.getElementById('customerPickerModal');
+  if (!modal) return;
+  const input = document.getElementById('customerPickerSearch');
+  if (input) input.value = '';
+  const addBtn = document.getElementById('customerPickerAddNew');
+  if (addBtn) addBtn.style.display = 'none';
+  const box = document.getElementById('customerPickerResults');
+  if (box) box.innerHTML = customerPickerHint(t('customer_search_hint'));
+  modal.style.display = 'flex';
+  setTimeout(() => { if (input) input.focus(); }, 60);
+}
+
+function closeCustomerPicker() {
+  const modal = document.getElementById('customerPickerModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function onCustomerSearchInput() {
+  clearTimeout(customerSearchTimer);
+  customerSearchTimer = setTimeout(runCustomerSearch, 250);
+}
+
+async function runCustomerSearch() {
+  const input = document.getElementById('customerPickerSearch');
+  const box = document.getElementById('customerPickerResults');
+  const addBtn = document.getElementById('customerPickerAddNew');
+  if (!box) return;
+
+  const q = (input?.value || '').trim();
+  if (!q) {
+    box.innerHTML = customerPickerHint(t('customer_search_hint'));
+    if (addBtn) addBtn.style.display = 'none';
+    return;
+  }
+
+  const seq = ++customerSearchSeq;
+  box.innerHTML = customerPickerHint(t('loading') || '...');
+
+  let list = [];
+  try {
+    if (window.apiFetch) {
+      list = await window.apiFetch('/parties/customers?q=' + encodeURIComponent(q));
+    } else if (window.electronAPI && window.electronAPI.getCustomers) {
+      list = await window.electronAPI.getCustomers();
+    } else {
+      list = window.DB.getCustomers();
+    }
+  } catch (e) {
+    console.error('Customer search failed:', e);
+    list = [];
+  }
+  if (seq !== customerSearchSeq) return; // a newer search replaced this one
+  if (!Array.isArray(list)) list = [];
+
+  const needle = q.toLowerCase();
+  const matches = list.filter(c => {
+    const name = String(c.name || '').toLowerCase();
+    const mobile = String(c.mobile || '');
+    return name.indexOf(needle) !== -1 || mobile.indexOf(needle) !== -1;
+  }).slice(0, 30);
+
+  window._posCustomerResults = matches;
+
+  if (!matches.length) {
+    box.innerHTML = customerPickerHint(t('customer_search_none'));
+    if (addBtn) addBtn.style.display = 'block';
+    return;
+  }
+
+  box.innerHTML = matches.map((c, i) => {
+    const area = (Array.isArray(c.addresses) && c.addresses[0] && c.addresses[0].area) ? c.addresses[0].area : '';
+    const meta = [c.mobile || '', area].filter(Boolean).join(' \u2022 ');
+    return '<button type="button" onclick="pickPosCustomer(' + i + ')" style="display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;text-align:start;">'
+      + '<span style="font-weight:700;font-size:14px;color:#0f172a;">' + posEscapeHtml(c.name || '') + '</span>'
+      + '<span style="font-size:12px;color:#64748b;white-space:nowrap;">' + posEscapeHtml(meta) + '</span>'
+      + '</button>';
+  }).join('');
+  if (addBtn) addBtn.style.display = 'block';
+}
+
+function pickPosCustomer(index) {
+  const customer = (window._posCustomerResults || [])[index];
+  if (!customer) return;
+  selectCustomer(customer);
+  closeCustomerPicker();
+}
+
+function selectCustomer(customer) {
+  currentCustomer = customer;
+  document.getElementById('selectedCustomerDisplay').style.display = 'block';
+  document.getElementById('selCustName').textContent = customer.name || '';
+  document.getElementById('selCustMobile').textContent = customer.mobile || '';
+  document.getElementById('newCustomerBtnArea').style.display = 'none';
+  const posCustomerLabel = document.getElementById('posCustomerLabel');
+  if (posCustomerLabel) posCustomerLabel.textContent = [customer.name, customer.mobile].filter(Boolean).join(' \u2022 ') || '\u2014';
+
+  // Load Addresses
+  const addrSelect = document.getElementById('custAddressSelect');
+  addrSelect.innerHTML = '';
+
+  if (customer.addresses && customer.addresses.length > 0) {
+    customer.addresses.forEach((addr, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = formatAddress(addr);
+      addrSelect.appendChild(opt);
+    });
+    document.getElementById('addressSection').style.display = 'block';
+
+    // Select first by default
+    setAddressAndFee(customer.addresses[0]);
+
+    addrSelect.onchange = () => {
+      setAddressAndFee(customer.addresses[addrSelect.value]);
+    };
+  } else {
+    document.getElementById('addressSection').style.display = 'block';
+    const opt = document.createElement('option');
+    opt.textContent = "-- No Addresses --";
+    addrSelect.appendChild(opt);
+    currentDeliveryFee = 0;
+    updateCartDisplay();
+  }
+}
+
+async function setAddressAndFee(addr) {
+  selectedAddress = addr;
+
+  // Try local DB first, then fall back to backend API
+  // (In the web context, delivery zones are not preloaded into local storage)
+  let areas = (window.DB.getDeliveryAreas && window.DB.getDeliveryAreas()) || [];
+  if (!areas || areas.length === 0) {
+    try {
+      areas = await window.apiFetch('/delivery-zones') || [];
+    } catch (e) {
+      console.warn('Could not fetch delivery zones from API:', e);
+      areas = [];
+    }
+  }
+
+  const isDeliveryOrder = (document.querySelector('input[name="orderType"]:checked')?.value === 'delivery');
+  const area = isDeliveryOrder ? areas.find(a => a.name === addr.area) : null;
+  currentDeliveryFee = area ? (parseFloat(area.fee) || 0) : 0;
+  updateCartDisplay();
+}
+
+function clearSelectedCustomer() {
+  currentCustomer = null;
+  selectedAddress = null;
+  currentDeliveryFee = 0;
+  document.getElementById('selectedCustomerDisplay').style.display = 'none';
+  document.getElementById('addressSection').style.display = 'none';
+  document.getElementById('newCustomerBtnArea').style.display = 'none';
+  document.getElementById('custAddressSelect').innerHTML = '';
+  const posCustomerLabel = document.getElementById('posCustomerLabel');
+  if (posCustomerLabel) posCustomerLabel.textContent = '\u2014';
+  updateCartDisplay();
+}
+
+function formatAddress(addr) {
+  return `${addr.area} - ${addr.street || ''} ${addr.building ? 'B:' + addr.building : ''}`;
+}
+
+async function openQuickAddCustomer() {
+  const term = (document.getElementById('customerPickerSearch')?.value || '').trim();
+  const looksLikePhone = /^[0-9+\s-]+$/.test(term) && term.length > 0;
+  document.getElementById('quickCustName').value = (term && !looksLikePhone) ? term : '';
+  document.getElementById('quickCustMobile').value = looksLikePhone ? term : '';
+
+  // Populate Areas (web POS keeps zones on the server, not in the local DB)
+  const areaSelect = document.getElementById('quickCustArea');
+  if (areaSelect) {
+    let areas = (window.DB && window.DB.getDeliveryAreas && window.DB.getDeliveryAreas()) || [];
+    if ((!areas || !areas.length) && window.apiFetch) {
+      try { areas = (await window.apiFetch('/delivery-zones')) || []; } catch (e) { areas = []; }
+    }
+    areaSelect.innerHTML = '<option value="">-- Select Area --</option>';
+    (areas || []).forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a.name;
+      opt.textContent = `${a.name} (${a.fee})`;
+      areaSelect.appendChild(opt);
+    });
+  }
+
+  // Reset other fields
+  ['quickCustStreet', 'quickCustBuilding', 'quickCustFloor', 'quickCustApt', 'quickCustExtra'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+
+  document.getElementById('quickCustomerModal').style.display = 'flex';
+}
+
+async function saveQuickCustomer() {
+  const name = document.getElementById('quickCustName').value.trim();
+  const mobile = document.getElementById('quickCustMobile').value.trim();
+  if (!name || !mobile) { posAlert('Enter a name and a mobile number.', 'اكتب الاسم ورقم الموبايل.'); return; }
+
+  const area = document.getElementById('quickCustArea').value;
+  const street = document.getElementById('quickCustStreet').value.trim();
+  const building = document.getElementById('quickCustBuilding').value.trim();
+  const floor = document.getElementById('quickCustFloor').value.trim();
+  const apt = document.getElementById('quickCustApt').value.trim();
+  const extra = document.getElementById('quickCustExtra').value.trim();
+
+  const newCust = {
+    name,
+    mobile,
+    createdAt: new Date().toISOString(),
+    addresses: []
+  };
+
+  if (area || street) {
+    newCust.addresses.push({
+      id: Date.now(),
+      area: area || 'General',
+      street: street,
+      building: building,
+      floor: floor,
+      apt: apt,
+      extra: extra
+    });
+  }
+
+  let savedCustomer = null;
+
+  // ✅ Always try the backend first (web context)
+  if (window.apiFetch) {
+    try {
+      savedCustomer = await window.apiFetch('/parties/customers', {
+        method: 'POST',
+        body: JSON.stringify(newCust)
+      });
+    } catch (e) {
+      const errMsg = (e && e.message) || String(e);
+
+      // ✅ Handle duplicate mobile: fetch the existing customer and select them
+      if (errMsg.toLowerCase().includes('unique') || errMsg.toLowerCase().includes('mobile')) {
+        try {
+          const allCustomers = await window.apiFetch('/parties/customers');
+          const existing = allCustomers.find(c => c.mobile === mobile);
+          if (existing) {
+            document.getElementById('quickCustomerModal').style.display = 'none';
+            selectCustomer(existing);
+            window.showToast && window.showToast('Customer already exists — selected automatically.', 'info');
+            return;
+          }
+        } catch (fetchErr) {
+          console.error('Could not fetch existing customers:', fetchErr);
+        }
+        posAlert(`A customer with the mobile ${mobile} already exists.`, `في عميل مسجل بنفس الموبايل ${mobile} بالفعل.`);
+        return;
+      }
+
+      // Other API error — save locally as fallback
+      console.error('API save failed, saving locally:', e);
+      newCust.id = Date.now();
+      window.DB.saveCustomer(newCust);
+      savedCustomer = newCust;
+    }
+  } else if (window.electronAPI && window.electronAPI.saveCustomer) {
+    try {
+      savedCustomer = await window.electronAPI.saveCustomer(newCust);
+    } catch (e) {
+      console.error('Failed to save customer via electronAPI:', e);
+      newCust.id = Date.now();
+      window.DB.saveCustomer(newCust);
+      savedCustomer = newCust;
+    }
+  } else {
+    // Pure local fallback
+    newCust.id = Date.now();
+    window.DB.saveCustomer(newCust);
+    savedCustomer = newCust;
+  }
+
+  // ✅ After successful save, also update local DB cache so the customer is found in local searches
+  if (savedCustomer && savedCustomer.id) {
+    window.DB.saveCustomer(savedCustomer);
+  }
+
+  document.getElementById('quickCustomerModal').style.display = 'none';
+  if (savedCustomer) {
+    selectCustomer(savedCustomer);
+    closeCustomerPicker();
+    window.showToast && window.showToast('Customer added!', 'success');
+  }
+}
+
+// ===================== HOLD / DRAFT LOGIC =====================
+// POS dialogs go through posAlert/posConfirm (js/pos-dialog.js): the browser's
+// native popup shows the site address and OK/Cancel, which reads like a system
+// warning on a till PC. posText picks the UI language for short inline labels.
+const posText = (en, ar) => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? ar : en);
+
+function posBranchId() {
+  return localStorage.getItem('activeBranchId') || null;
+}
+
+function readHeldOrders() {
+  try {
+    const all = JSON.parse(localStorage.getItem('pendingOrders') || '[]');
+    return Array.isArray(all) ? all : [];
+  } catch (e) {
+    console.warn('Held orders could not be read:', e);
+    return [];
+  }
+}
+
+// A held order belongs to the branch that parked it: its items come from that
+// branch's menu and its stock. Rows written before branch tagging stay visible.
+function heldOrderMatchesBranch(order) {
+  const branchId = posBranchId();
+  if (!order || !order.branchId || !branchId) return true;
+  return String(order.branchId) === String(branchId);
+}
+
+// Delivery orders belong on the Delivery screen. The hold badge is only for
+// carts a cashier parked on purpose, so delivery rows never show there.
+function heldOrderIsVisible(order) {
+  if (!order || order.orderType === 'delivery') return false;
+  return heldOrderMatchesBranch(order);
+}
+
+function heldOrderLabel(type) {
+  if (type === 'dine_in') return posText('Dine-In', 'صالة');
+  if (type === 'delivery') return posText('Delivery', 'توصيل');
+  return posText('Takeaway', 'تيك أواي');
+}
+
+function resetCartAfterHold() {
+  cart = [];
+  currentDineInOrder = null;
+  globalDiscountType = 'none';
+  globalDiscountValue = 0;
+  const note = document.getElementById('orderNoteInput');
+  if (note) note.value = '';
+  const tableSelect = document.getElementById('tableSelect');
+  if (tableSelect) tableSelect.value = '';
+  clearSelectedCustomer(); // also redraws the cart
+}
+
+function holdTransaction() {
+  if (currentKitchenDraft) {
+    return posAlert(
+      'This order is already open on the kitchen screen, so it cannot be held again. Close its invoice from "View open orders", or keep working on it here.',
+      'الطلب ده مفتوح على المطبخ بالفعل، فمش ينفع يتعلّق تاني. اقفله من زر "عرض الطلبات المفتوحة" اللي فوق، أو كمّل عليه هنا.',
+      { titleAr: 'الطلب مفتوح على المطبخ', titleEn: 'Order is open on the kitchen' }
+    );
+  }
+
+  if (cart.length === 0) {
+    return posAlert(
+      'The cart is empty. Add items first, then press Hold.',
+      'السلة فاضية. ضيف أصناف الأول وبعدين اضغط "تعليق".',
+      { titleAr: 'السلة فاضية', titleEn: 'Cart is empty' }
+    );
+  }
+
+  const noteEl = document.getElementById('orderNoteInput');
+  const orderTypeNow = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
+  if (orderTypeNow === 'delivery') {
+    return posAlert(
+      'Delivery orders are followed on the Delivery screen, not held here. Print the pre-bill to send it there, or switch the order type.',
+      'طلبات التوصيل بتتابع من شاشة التوصيل، مش بتتعلق هنا. اطبع الفاتورة المبدئية عشان تروح هناك، أو غيّر نوع الطلب.',
+      { titleAr: 'طلب توصيل', titleEn: 'Delivery order' }
+    );
+  }
+
+  const pendingOrder = {
+    id: Date.now(),
+    date: new Date().toISOString(),
+    branchId: posBranchId(),
+    cart: [...cart],
+    customer: currentCustomer,
+    orderType: orderTypeNow,
+    salesman: document.getElementById('salesmanSelect')?.value || '',
+    tableId: document.getElementById('tableSelect')?.value || '',
+    address: selectedAddress,
+    deliveryFee: currentDeliveryFee,
+    note: noteEl ? noteEl.value.trim() : '',
+    discountType: globalDiscountType,
+    discountValue: globalDiscountValue
+  };
+
+  const pending = readHeldOrders();
+  pending.push(pendingOrder);
+  localStorage.setItem('pendingOrders', JSON.stringify(pending));
+
+  resetCartAfterHold();
+  updatePendingCount();
+  posAlert(
+    'Order held. Open it again with the ⏳ button next to "Current Order".',
+    'تم تعليق الطلب. ترجعه من زر ⏳ اللي جنب "الطلب الحالي".',
+    { titleAr: 'تم التعليق', titleEn: 'Order held', okAr: 'تمام', okEn: 'OK' }
+  );
+}
+
+function updatePendingCount() {
+  const count = readHeldOrders().filter(heldOrderIsVisible).length;
+  const btn = document.getElementById('pendingOrdersBtn');
+  if (btn) btn.textContent = count;
+}
+
+function openPendingOrders() {
+  const pending = readHeldOrders();
+  const visible = pending
+    .map((order, index) => ({ order, index }))
+    .filter(entry => heldOrderIsVisible(entry.order));
+
+  if (visible.length === 0) {
+    return posAlert(
+      'No held orders. Press Hold to park an order and come back to it later.',
+      'مفيش طلبات معلقة. اضغط "تعليق" عشان تحفظ طلب وترجعله بعدين.',
+      { titleAr: 'الطلبات المعلقة', titleEn: 'Held orders' }
+    );
+  }
+
+  const title = document.getElementById('pendingOrdersTitle');
+  if (title) title.textContent = posText('Held Orders', 'الطلبات المعلقة');
+
+  const list = document.getElementById('pendingOrdersList');
+  list.innerHTML = '';
+
+  visible.forEach(({ order, index }) => {
+    const div = document.createElement('div');
+    div.style.borderBottom = '1px solid #eee';
+    div.style.padding = '10px';
+    div.style.display = 'flex';
+    div.style.justifyContent = 'space-between';
+    div.style.alignItems = 'center';
+    div.style.gap = '8px';
+
+    let info = `${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')}`;
+    if (order.customer && order.customer.name) info += ` • ${order.customer.name}`;
+    if (order.note) info += ` • ${order.note}`;
+
+    const infoEl = document.createElement('div');
+    infoEl.textContent = info;
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.gap = '6px';
+    actions.style.flexShrink = '0';
+
+    const resumeBtn = document.createElement('button');
+    resumeBtn.className = 'btn btn-sm btn-primary';
+    resumeBtn.textContent = posText('Resume', 'استكمال');
+    resumeBtn.onclick = () => restorePendingOrder(index);
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'btn btn-sm btn-danger';
+    deleteBtn.textContent = 'x';
+    deleteBtn.title = posText('Delete', 'حذف');
+    deleteBtn.onclick = () => deletePendingOrder(index);
+
+    actions.appendChild(resumeBtn);
+    actions.appendChild(deleteBtn);
+    div.appendChild(infoEl);
+    div.appendChild(actions);
+    list.appendChild(div);
+  });
+
+  document.getElementById('pendingOrdersModal').style.display = 'flex';
+}
+
+async function restorePendingOrder(index) {
+  if (currentKitchenDraft) {
+    return posAlert(
+      'Close the kitchen order that is open first, then resume a held order.',
+      'اقفل طلب المطبخ المفتوح الأول، وبعدين ارجع الطلب المعلق.',
+      { titleAr: 'طلب المطبخ مفتوح', titleEn: 'Kitchen order is open' }
+    );
+  }
+
+  const pending = readHeldOrders();
+  const order = pending[index];
+  if (!order) {
+    updatePendingCount();
+    document.getElementById('pendingOrdersModal').style.display = 'none';
+    return posAlert(
+      'That held order is gone. Open the list again.',
+      'الطلب المعلق ده مش موجود خلاص. افتح القائمة تاني.',
+      { titleAr: 'الطلب مش موجود', titleEn: 'Order not found' }
+    );
+  }
+
+  if (cart.length > 0) {
+    const proceed = await posConfirm(
+      'The current cart will be cleared and replaced with the held order. Continue?',
+      'السلة الحالية هتتمسح ويتحط مكانها الطلب المعلق. تحب نكمل؟',
+      { titleAr: 'استرجاع الطلب المعلق', titleEn: 'Resume held order', okAr: 'استرجاع', okEn: 'Resume' }
+    );
+    if (!proceed) return;
+  }
+
+  cart = Array.isArray(order.cart) ? order.cart : [];
+  if (order.customer) selectCustomer(order.customer);
+  else clearSelectedCustomer();
+
+  if (order.address) await setAddressAndFee(order.address);
+  else currentDeliveryFee = 0;
+
+  const radio = document.querySelector(`input[name="orderType"][value="${order.orderType}"]`);
+  if (radio) { radio.checked = true; toggleOrderType(); }
+
+  if (order.orderType === 'dine_in') {
+    try { await loadTables(); } catch (e) { console.warn('Tables could not be reloaded', e); }
+  }
+
+  if (order.salesman) {
+    const salesmanSelect = document.getElementById('salesmanSelect');
+    if (salesmanSelect) salesmanSelect.value = order.salesman;
+  }
+
+  let tableMissing = false;
+  if (order.tableId) {
+    const tableSelect = document.getElementById('tableSelect');
+    if (tableSelect) {
+      tableSelect.value = order.tableId;
+      tableMissing = tableSelect.value !== order.tableId;
+    }
+  }
+
+  const noteEl = document.getElementById('orderNoteInput');
+  if (noteEl) noteEl.value = order.note || '';
+  globalDiscountType = order.discountType || 'none';
+  globalDiscountValue = Number(order.discountValue) || 0;
+
+  updateCartDisplay();
+
+  pending.splice(index, 1);
+  localStorage.setItem('pendingOrders', JSON.stringify(pending));
+  updatePendingCount();
+  document.getElementById('pendingOrdersModal').style.display = 'none';
+
+  if (tableMissing) {
+    posAlert(
+      'That table is no longer on the list, so the order came back without a table. Pick a table before you close it.',
+      'الطاولة دي مش في القائمة، فالطلب رجع من غير طاولة. اختار طاولة قبل ما تقفل الفاتورة.',
+      { titleAr: 'الطاولة غير موجودة', titleEn: 'Table not found' }
+    );
+  }
+}
+
+async function deletePendingOrder(index) {
+  const sure = await posConfirm(
+    'Delete this held order?',
+    'تحذف الطلب المعلق ده؟',
+    { titleAr: 'حذف طلب معلق', titleEn: 'Delete held order', okAr: 'حذف', okEn: 'Delete', danger: true }
+  );
+  if (!sure) return;
+
+  const pending = readHeldOrders();
+  if (!pending[index]) {
+    updatePendingCount();
+    document.getElementById('pendingOrdersModal').style.display = 'none';
+    return;
+  }
+
+  pending.splice(index, 1);
+  localStorage.setItem('pendingOrders', JSON.stringify(pending));
+  updatePendingCount();
+  document.getElementById('pendingOrdersModal').style.display = 'none';
+  if (pending.some(heldOrderIsVisible)) openPendingOrders();
+}
+
+function openAddAddressModal() {
+  if (!currentCustomer) { posAlert('Select a customer first.', 'اختار عميل الأول.'); return; }
+  document.getElementById('addressModal').style.display = 'flex';
+  // reset fields
+  ['addrArea', 'addrStreet', 'addrBuilding', 'addrFloor', 'addrApt', 'addrExtra'].forEach(id => document.getElementById(id).value = '');
+}
+
+async function saveCheckCustomerAddress() {
+  const addr = {
+    area: document.getElementById('addrArea').value.trim(),
+    street: document.getElementById('addrStreet').value.trim(),
+    building: document.getElementById('addrBuilding').value.trim(),
+    floor: document.getElementById('addrFloor').value.trim(),
+    apt: document.getElementById('addrApt').value.trim(),
+    extra: document.getElementById('addrExtra').value.trim(),
+    id: Date.now()
+  };
+
+  if (!addr.street && !addr.area) { posAlert('Enter an area or a street.', 'اكتب المنطقة أو الشارع.'); return; }
+
+  if (!currentCustomer.addresses) currentCustomer.addresses = [];
+  currentCustomer.addresses.push(addr);
+
+  try {
+    if (window.electronAPI && window.electronAPI.saveCustomer) {
+      const result = await window.electronAPI.saveCustomer(currentCustomer);
+      if (result) {
+        currentCustomer = result;
+      }
+    } else {
+      window.DB.saveCustomer(currentCustomer);
+    }
+  } catch (e) {
+    console.error('Failed to sync customer address, saving locally', e);
+    window.DB.saveCustomer(currentCustomer);
+  }
+
+  // Refresh list
+  selectCustomer(currentCustomer);
+
+  // Select the new one
+  const select = document.getElementById('custAddressSelect');
+  select.value = currentCustomer.addresses.length - 1;
+  selectedAddress = addr;
+
+  document.getElementById('addressModal').style.display = 'none';
+}
+
+// ===================== MANAGER PIN SYSTEM =====================
+// Uses global requireManagerPin, confirmManagerPin, cancelManagerPin from js/shared-nav.js
+
+// ===================== SPLIT PAYMENT SYSTEM =====================
+window.openSplitPaymentModal = function() {
+  if (cart.length === 0) return;
+  const total = Math.round((currentGrandTotal || 0) * 100) / 100;
+  const totalLabel = document.getElementById('splitTotalLabel');
+  if (totalLabel) totalLabel.textContent = `${total.toFixed(2)} ${t('currency') || 'EGP'}`;
+
+  const cashInput = document.getElementById('splitCashInput');
+  const cardInput = document.getElementById('splitCardInput');
+  if (cashInput) {
+    cashInput.value = total.toFixed(2);
+    cashInput.max = total.toFixed(2);
+    cashInput.min = '0';
+  }
+  if (cardInput) {
+    cardInput.value = '0.00';
+    cardInput.max = total.toFixed(2);
+    cardInput.min = '0';
+  }
+
+  document.getElementById('splitPaymentModal').style.display = 'flex';
+  calculateSplitDifference();
+};
+
+window.closeSplitPaymentModal = function() {
+  document.getElementById('splitPaymentModal').style.display = 'none';
+};
+
+window.onSplitCashInput = function() {
+  const total = Math.round((currentGrandTotal || 0) * 100) / 100;
+  const cashEl = document.getElementById('splitCashInput');
+  const cardEl = document.getElementById('splitCardInput');
+  if (!cashEl || !cardEl) return;
+
+  const rawVal = cashEl.value.trim();
+  if (rawVal === '') {
+    cardEl.value = total.toFixed(2);
+    calculateSplitDifference();
+    return;
+  }
+
+  let cash = parseFloat(rawVal);
+  if (isNaN(cash) || cash < 0) {
+    cash = 0;
+  }
+  if (cash > total) {
+    cash = total;
+    cashEl.value = total.toFixed(2);
+  }
+
+  const card = Math.max(0, Math.round((total - cash) * 100) / 100);
+  cardEl.value = card.toFixed(2);
+  calculateSplitDifference();
+};
+
+window.onSplitCardInput = function() {
+  const total = Math.round((currentGrandTotal || 0) * 100) / 100;
+  const cashEl = document.getElementById('splitCashInput');
+  const cardEl = document.getElementById('splitCardInput');
+  if (!cashEl || !cardEl) return;
+
+  const rawVal = cardEl.value.trim();
+  if (rawVal === '') {
+    cashEl.value = total.toFixed(2);
+    calculateSplitDifference();
+    return;
+  }
+
+  let card = parseFloat(rawVal);
+  if (isNaN(card) || card < 0) {
+    card = 0;
+  }
+  if (card > total) {
+    card = total;
+    cardEl.value = total.toFixed(2);
+  }
+
+  const cash = Math.max(0, Math.round((total - card) * 100) / 100);
+  cashEl.value = cash.toFixed(2);
+  calculateSplitDifference();
+};
+
+window.onSplitCashBlur = function() {
+  const cashEl = document.getElementById('splitCashInput');
+  if (!cashEl) return;
+  if (cashEl.value.trim() === '' || isNaN(parseFloat(cashEl.value))) {
+    cashEl.value = '0.00';
+  } else {
+    cashEl.value = parseFloat(cashEl.value).toFixed(2);
+  }
+  window.onSplitCashInput();
+};
+
+window.onSplitCardBlur = function() {
+  const cardEl = document.getElementById('splitCardInput');
+  if (!cardEl) return;
+  if (cardEl.value.trim() === '' || isNaN(parseFloat(cardEl.value))) {
+    cardEl.value = '0.00';
+  } else {
+    cardEl.value = parseFloat(cardEl.value).toFixed(2);
+  }
+  window.onSplitCardInput();
+};
+
+window.calculateSplitDifference = function() {
+  const total = Math.round((currentGrandTotal || 0) * 100) / 100;
+  const cash = parseFloat(document.getElementById('splitCashInput')?.value || 0) || 0;
+  const card = parseFloat(document.getElementById('splitCardInput')?.value || 0) || 0;
+  const sum = Math.round((cash + card) * 100) / 100;
+  const diff = Math.round((total - sum) * 100) / 100;
+
+  const label = document.getElementById('splitDiffLabel');
+  const banner = document.getElementById('splitDiffBanner');
+  const confirmBtn = document.getElementById('splitConfirmBtn');
+
+  if (Math.abs(diff) < 0.01) {
+    if (banner) {
+      banner.style.background = '#e8f5e9';
+      banner.style.color = '#2e7d32';
+    }
+    if (label) label.textContent = `✓ ${t('amount_matches_total') || 'Amount matches Grand Total'}`;
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.style.opacity = '1';
+      confirmBtn.style.cursor = 'pointer';
+    }
+  } else {
+    if (banner) {
+      banner.style.background = '#ffebee';
+      banner.style.color = '#c62828';
+    }
+    if (label) {
+      if (diff > 0) {
+        label.textContent = `${t('remaining') || 'Remaining'}: ${diff.toFixed(2)} ${t('currency') || 'EGP'}`;
+      } else {
+        label.textContent = `${t('overage') || 'Overage'}: ${Math.abs(diff).toFixed(2)} ${t('currency') || 'EGP'}`;
+      }
+    }
+    if (confirmBtn) {
+      confirmBtn.disabled = true;
+      confirmBtn.style.opacity = '0.5';
+      confirmBtn.style.cursor = 'not-allowed';
+    }
+  }
+};
+
+window.confirmSplitPayment = function() {
+  const total = Math.round((currentGrandTotal || 0) * 100) / 100;
+  const cash = parseFloat(document.getElementById('splitCashInput')?.value || 0) || 0;
+  const card = parseFloat(document.getElementById('splitCardInput')?.value || 0) || 0;
+  const sum = Math.round((cash + card) * 100) / 100;
+
+  if (Math.abs(sum - total) > 0.01) {
+    posAlert(`Total paid (${sum.toFixed(2)}) must equal the receipt total (${total.toFixed(2)}) exactly.`, `المبلغ المدفوع (${sum.toFixed(2)}) لازم يساوي إجمالي الفاتورة (${total.toFixed(2)}) بالظبط.`);
+    return;
+  }
+
+  document.getElementById('splitPaymentModal').style.display = 'none';
+  processSale('split');
+};
+
+// ===================== GLOBAL DISCOUNT SYSTEM =====================
+let globalDiscountType = 'none';
+let globalDiscountValue = 0;
+
+window.openGlobalDiscountModal = function() {
+  requireManagerPin('Authorize global discount', () => {
+    document.getElementById('globalDiscountType').value = globalDiscountType;
+    document.getElementById('globalDiscountVal').value = globalDiscountValue;
+    document.getElementById('globalDiscountModal').style.display = 'flex';
+  });
+};
+
+window.closeGlobalDiscountModal = function() {
+  document.getElementById('globalDiscountModal').style.display = 'none';
+};
+
+window.saveGlobalDiscount = function() {
+  globalDiscountType = document.getElementById('globalDiscountType').value;
+  globalDiscountValue = parseFloat(document.getElementById('globalDiscountVal').value || 0);
+  updateCartSummary();
+  closeGlobalDiscountModal();
+};
+
+// ===================== DISCOUNT MODAL =====================
+function openDiscountModal(index) {
+  requireManagerPin('Authorize discount on item', () => {
+    currentDiscountIndex = index;
+    const item = cart[index];
+    document.getElementById('discountType').value = item.discount?.type || 'none';
+    document.getElementById('discountValue').value = item.discount?.value || 0;
+    document.getElementById('discountModal').style.display = 'flex';
+  });
+}
+
+function closeDiscountModal() {
+  currentDiscountIndex = null;
+  document.getElementById('discountModal').style.display = 'none';
+}
+
+function saveDiscount() {
+  const type = document.getElementById('discountType').value;
+  const value = parseFloat(document.getElementById('discountValue').value);
+  if (!cart[currentDiscountIndex]) return;
+  cart[currentDiscountIndex].discount = { type, value: isNaN(value) ? 0 : value };
+  updateCartDisplay();
+  closeDiscountModal();
+}
+
+// Remove from cart with manager PIN gate
+window.removeFromCart = function (index) {
+  requireManagerPin('Authorize item removal from cart', () => {
+    cart.splice(index, 1);
+    updateCartDisplay();
+  });
+};
+
+
+// ===================== CART =====================
+let pendingProduct = null;
+let selectedAddons = [];
+let selectedSize = null; // {id, name, price}
+
+function addToCart(product) {
+  const isBundleProduct = product.itemType === 'bundle' || product.type === 'bundle';
+  if (isBundleProduct) {
+    if (product.isActive === false) { posAlert('This offer is stopped, so it cannot be sold.', 'العرض موقوف، فمش ينفع يتباع.'); return; }
+    if (product.recipeAvailable === false) { posAlert('This offer is not available: ' + (product.recipeUnavailableReason || 'check the offer items'), 'العرض غير متاح: ' + (product.recipeUnavailableReason || 'راجع أصناف العرض')); return; }
+    addItemToCartFinal(product, [], null);
+    return;
+  }
+  if(product.isActive===false || product.recipeAvailable===false) {posAlert('This item is not available: its recipe is missing or invalid. Check the item setup.', 'الصنف غير متاح: الريسبي ناقصة أو غير صالحة، راجع إعدادات الصنف.');return;}
+  // Logic: 
+  // 1. If hasSizes -> Open Modal (Force size selection).
+  // 2. If allowAllAddons or specific addons -> Open Modal.
+  // 3. Else -> Add directly (Single, No Addons).
+
+  const hasSpecificAddons = product.allowedAddons && product.allowedAddons.length > 0;
+  const allowsAll = !!product.allowAllAddons;
+  const hasSizes = !!product.hasSizes;
+
+  if (hasSizes || hasSpecificAddons || allowsAll) {
+    prodWithAddons(product);
+  } else {
+    addItemToCartFinal(product, [], null);
+  }
+}
+
+function prodWithAddons(product) {
+  pendingProduct = product;
+  selectedAddons = [];
+  selectedSize = null;
+
+  const modal = document.getElementById('addonsModal');
+  document.getElementById('addonsProductTitle').textContent = product.name;
+
+  document.getElementById('addonModalNote').value = ''; // Reset note
+
+  // Setup Sizes
+  const sizeArea = document.getElementById('size-selection-area');
+  const sizeList = document.getElementById('sizes-list');
+
+  if (product.hasSizes && product.sizes && product.sizes.length > 0) {
+    sizeArea.style.display = 'block';
+    sizeList.innerHTML = '';
+
+    // Auto-select first? Or require click? 
+    // Let's require click visually, but maybe default to first?
+    // Better to require click.
+
+    product.sizes.filter(size=>size.isActive!==false && !(product.recipeUnavailableSizes||[]).includes(String(size.id))).forEach(size => {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-outline-primary size-btn'; // need css for active
+      btn.textContent = `${size.name} (${size.price})`;
+      btn.style.border = '1px solid #ccc';
+      btn.style.padding = '5px 10px';
+      btn.style.cursor = 'pointer';
+
+      btn.onclick = (e) => {
+        // Highlight logic
+        document.querySelectorAll('.size-btn').forEach(b => b.style.background = 'white');
+        e.target.style.background = '#d0eaff';
+        selectedSize = size;
+      };
+      sizeList.appendChild(btn);
+    });
+  } else {
+    sizeArea.style.display = 'none';
+    selectedSize = null; // Single product
+  }
+
+  // Setup Addons
+  const list = document.getElementById('addonsList');
+  list.innerHTML = '<p>Loading...</p>';
+  modal.style.display = 'flex';
+
+  let allowedItems = [];
+  const allParts = window.DB.getParts().filter(item=>item.isActive!==false && item.recipeAvailable!==false);
+
+  if (product.allowAllAddons) {
+    // Case-insensitive category matching (consistent with products-app.js)
+    allowedItems = allParts.filter(p => isAddonCategory(p.category));
+  } else {
+    // Use loose equality (==) to handle int/string ID mismatches
+    const allowedAddons = product.allowedAddons || [];
+    allowedItems = allParts.filter(p => allowedAddons.some(aid => aid == p.id));
+  }
+
+  list.innerHTML = '';
+  if (allowedItems.length === 0) {
+    list.innerHTML = '<p>No add-ons available.</p>';
+  } else {
+    allowedItems.forEach(addon => {
+      const div = document.createElement('div');
+      div.style.padding = '5px';
+      div.style.borderBottom = '1px solid #eee';
+      div.innerHTML = `
+        <label style="cursor:pointer; display:flex; justify-content:space-between;">
+           <span>
+             <input type="checkbox" value="${addon.id}" data-price="${addon.price}" data-name="${addon.name}" onchange="toggleAddonSelection(this)">
+             ${addon.name}
+           </span>
+           <span>+${addon.price}</span>
+        </label>
+      `;
+      list.appendChild(div);
+    });
+  }
+}
+
+function toggleAddonSelection(cb) {
+  // Keep original ID type — may be string (MongoDB) or int (localStorage)
+  const rawId = cb.value;
+  const id = isNaN(rawId) ? rawId : parseInt(rawId);
+  const price = parseFloat(cb.dataset.price);
+  const name = cb.dataset.name;
+
+  if (cb.checked) {
+    selectedAddons.push({ id, name, price, qty: 1 });
+  } else {
+    selectedAddons = selectedAddons.filter(a => a.id != id);
+  }
+}
+
+function confirmAddons() {
+  if (pendingProduct) {
+    // Validation: If has sizes, must select size
+    if (pendingProduct.hasSizes && !selectedSize) {
+      posAlert('Choose a size first.', 'اختار الحجم الأول.');
+      return;
+    }
+
+    const note = document.getElementById('addonModalNote').value.trim();
+    addItemToCartFinal(pendingProduct, selectedAddons, selectedSize, note);
+    closeAddonsModal();
+  }
+}
+
+function closeAddonsModal() {
+  document.getElementById('addonsModal').style.display = 'none';
+  pendingProduct = null;
+  selectedAddons = [];
+  selectedSize = null;
+}
+
+window.confirmAddons = confirmAddons;
+window.closeAddonsModal = closeAddonsModal;
+window.toggleAddonSelection = toggleAddonSelection;
+
+function addItemToCartFinal(product, addons = [], sizeObj = null, note = '') {
+  addons.sort((a, b) => a.id - b.id);
+  const addonSignature = addons.map(a => a.id).join(',');
+  const sizeSignature = sizeObj ? sizeObj.id : 'single';
+
+  // Snapshot Cost
+  const baseCost = sizeObj ? (sizeObj.cost || 0) : (product.cost || 0);
+  let totalCost = baseCost;
+  addons.forEach(a => totalCost += (a.cost || 0)); // Assuming add-ons have cost property snapshot?
+  // Add-ons usually just price in 'addon-select', we might need to fetch cost.
+  // The 'addons' array processed in toggleAddonSelection doesn't have cost. 
+  // Let's fix that. We need to look up cost.
+
+  // Re-fetch add-on costs from DB to be safe
+  const addonCosts = addons.reduce((sum, a) => {
+    const part = window.DB.getPart(a.id);
+    return sum + (part ? (part.cost || 0) : 0);
+  }, 0);
+
+  totalCost = baseCost + addonCosts;
+
+  // Unique signature covers Size + Addons
+  const existingItem = cart.find(i =>
+    i.product_id === product.id &&
+    i.addonSignature === addonSignature &&
+    i.sizeSignature === sizeSignature
+  );
+
+  // If Size selected, use Size Price. Else Product Price.
+  const basePrice = sizeObj ? sizeObj.price : product.price;
+  const bundleIsProduct = product.itemType === 'bundle' || product.type === 'bundle';
+
+  if (existingItem) {
+    existingItem.qty++;
+  } else {
+    let unitPrice = basePrice;
+    addons.forEach(a => unitPrice += a.price);
+
+    cart.push({
+      lineId: (function () { try { return crypto.randomUUID(); } catch (e) { return 'L-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); } })(),
+      product_id: product.id,
+      code: product.partNumber,
+      name: product.name,
+      sizeName: sizeObj ? sizeObj.name : '',
+      price: unitPrice,
+      basePrice: basePrice,
+      cost: totalCost, // Snapshot Cost Here
+      qty: 1,
+      discount: { type: 'none', value: 0 },
+      addons: addons,
+      addonSignature: addonSignature,
+      sizeSignature: sizeSignature,
+      sizeId: sizeObj ? sizeObj.id : null,
+      bundleItems: bundleIsProduct ? (product.bundleItems || []).map(line => {
+        const component = window.DB.getPart(line.productId);
+        return { productId: String(line.productId), name: component ? component.name : '', qty: Number(line.qty) || 1, sizeName: line.sizeName || '' };
+      }) : null,
+      note: note
+    });
+  }
+
+  updateCartDisplay();
+}
+
+window.incrementQty = function(index) {
+  if (cart[index]) {
+    cart[index].qty++;
+    updateCartDisplay();
+  }
+};
+
+window.decrementQty = function(index) {
+  if (cart[index]) {
+    cart[index].qty--;
+    if (cart[index].qty <= 0) {
+      cart.splice(index, 1);
+    }
+    updateCartDisplay();
+  }
+};
+
+let currentNoteItemIndex = null;
+
+window.editItemNote = function(index) {
+  const item = cart[index];
+  if (!item) return;
+  currentNoteItemIndex = index;
+  document.getElementById('itemNoteTitle').textContent = item.name;
+  document.getElementById('itemNoteTextarea').value = item.note || '';
+  document.getElementById('itemNoteModal').style.display = 'flex';
+  document.getElementById('itemNoteTextarea').focus();
+};
+
+window.appendQuickTag = function(tag) {
+  const txt = document.getElementById('itemNoteTextarea');
+  const current = txt.value.trim();
+  txt.value = current ? `${current}, ${tag}` : tag;
+  txt.focus();
+};
+
+window.closeItemNoteModal = function() {
+  document.getElementById('itemNoteModal').style.display = 'none';
+  currentNoteItemIndex = null;
+};
+
+window.saveItemNote = function() {
+  if (currentNoteItemIndex !== null && cart[currentNoteItemIndex]) {
+    cart[currentNoteItemIndex].note = document.getElementById('itemNoteTextarea').value.trim();
+    updateCartDisplay();
+  }
+  closeItemNoteModal();
+};
+
+let currentSizeItemIndex = null;
+
+window.openCartSizeModal = function(index) {
+  const item = cart[index];
+  if (!item) return;
+  const product = window.DB.getPart(item.product_id);
+  if (!product || !product.hasSizes || !product.sizes) return;
+
+  currentSizeItemIndex = index;
+  document.getElementById('cartSizeProductTitle').textContent = product.name;
+  
+  const container = document.getElementById('cartSizeOptions');
+  container.innerHTML = product.sizes.map(size => {
+    const isCurrent = item.sizeId == size.id;
+    return `
+      <button onclick="selectCartSize(${size.id})" 
+        class="w-full flex items-center justify-between p-3 border ${isCurrent ? 'border-amber-500 bg-amber-500/10' : 'border-slate-700 bg-slate-800'} rounded-lg hover:border-amber-500 transition-colors text-left text-white font-bold">
+        <span>${size.name}</span>
+        <span class="text-amber-500">${parseFloat(size.price).toFixed(2)} EGP</span>
+      </button>
+    `;
+  }).join('');
+
+  document.getElementById('cartSizeModal').style.display = 'flex';
+};
+
+window.closeCartSizeModal = function() {
+  document.getElementById('cartSizeModal').style.display = 'none';
+  currentSizeItemIndex = null;
+};
+
+window.selectCartSize = function(sizeId) {
+  if (currentSizeItemIndex !== null && cart[currentSizeItemIndex]) {
+    const item = cart[currentSizeItemIndex];
+    const product = window.DB.getPart(item.product_id);
+    const sizeObj = product.sizes.find(s => s.id == sizeId);
+    if (sizeObj) {
+      item.sizeId = sizeObj.id;
+      item.sizeName = sizeObj.name;
+      item.sizeSignature = String(sizeObj.id);
+      
+      const basePrice = sizeObj.price;
+      let unitPrice = basePrice;
+      if (item.addons) {
+        item.addons.forEach(a => unitPrice += a.price);
+      }
+      item.price = unitPrice;
+      item.basePrice = basePrice;
+
+      const baseCost = sizeObj.cost || 0;
+      const addonCosts = (item.addons || []).reduce((sum, a) => {
+        const part = window.DB.getPart(a.id);
+        return sum + (part ? (part.cost || 0) : 0);
+      }, 0);
+      item.cost = baseCost + addonCosts;
+
+      updateCartDisplay();
+    }
+  }
+  closeCartSizeModal();
+};
+
+function updateCartDisplay() {
+  const container = document.getElementById("cartItems");
+  container.innerHTML = "";
+  if (cart.length === 0) {
+    container.innerHTML = `<p style="text-align:center; color:#666;">${t('cart_empty')}</p>`;
+    toggleCartButtons(false);
+    updateCartSummary();
+    return;
+  }
+
+  cart.forEach((item, index) => {
+    let discountText = "";
+    let finalPrice = parseFloat(item.price || 0);
+
+    if (item.discount?.type === "percent") {
+      finalPrice *= (1 - item.discount.value / 100);
+      discountText = ` (-${item.discount.value}%)`;
+    } else if (item.discount?.type === "value") {
+      finalPrice -= item.discount.value;
+      discountText = ` (-${item.discount.value})`; // Currency handled in summary
+    }
+
+    const product = window.DB.getPart(item.product_id);
+    const imgUrl = product ? product.image : null;
+    const imgHtml = imgUrl
+      ? `<img src="${imgUrl}" class="w-full h-full object-cover" onerror="this.style.display='none'">`
+      : `<span class="material-symbols-outlined text-slate-400">restaurant</span>`;
+
+    const div = document.createElement("div");
+    // Tailwind cart row
+    div.className = "flex items-center gap-3 bg-slate-50 dark:bg-slate-800/50 p-2 rounded-xl border border-slate-100 dark:border-slate-800 animate-fade-in";
+
+    let addonsHtml = '';
+    if (item.addons && item.addons.length > 0) {
+      addonsHtml = `<div class="text-[9px] text-slate-400 mt-0.5 ml-1">` +
+        item.addons.map(a => `+ ${a.name}`).join(', ') +
+        `</div>`;
+    }
+
+    // Display Size if exists
+    const displayName = item.sizeName ? `${item.name} (${item.sizeName})` : item.name;
+
+    const hasSizes = product && product.hasSizes && product.sizes && product.sizes.length > 0;
+
+    div.innerHTML = `
+      <div class="w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-white flex items-center justify-center border border-slate-100 dark:border-slate-700">
+        ${imgHtml}
+      </div>
+      <div class="flex-1 min-w-0">
+        <p class="text-xs font-bold truncate text-slate-800 dark:text-slate-200" title="${displayName}">${displayName}</p>
+        ${item.bundleItems && item.bundleItems.length ? `<div class="text-[9px] text-indigo-500 font-bold mt-0.5 leading-tight">عرض: ${item.bundleItems.map(b => b.name + (b.sizeName ? ' (' + b.sizeName + ')' : '') + ' ×' + b.qty).join(' + ')}</div>` : ''}
+        <div class="flex items-center gap-1.5 mt-0.5">
+          <button onclick="decrementQty(${index})" class="w-4 h-4 flex items-center justify-center bg-slate-200 dark:bg-slate-700 rounded-full font-black text-[10px] hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 transition-colors">-</button>
+          <span class="text-[10px] text-slate-500 font-bold min-w-[12px] text-center">${item.qty}</span>
+          <button onclick="incrementQty(${index})" class="w-4 h-4 flex items-center justify-center bg-slate-200 dark:bg-slate-700 rounded-full font-black text-[10px] hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 transition-colors">+</button>
+          <span class="text-[10px] text-slate-400 font-medium ml-1">x ${parseFloat(item.price || 0).toFixed(2)}${discountText}</span>
+        </div>
+        ${addonsHtml}
+        ${item.note ? `<p class="text-[10px] text-amber-600 font-bold italic mt-0.5">Note: ${item.note}</p>` : ''}
+      </div>
+      <div class="flex flex-col items-end gap-1">
+        <p class="text-xs font-black text-slate-800 dark:text-slate-100">${(finalPrice * item.qty).toFixed(2)}</p>
+        <div class="flex items-center gap-1">
+           <button onclick="editItemNote(${index})" class="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded border border-slate-200 dark:border-slate-600 hover:text-amber-500 hover:border-amber-300 transition-colors" title="Add Note">
+             <span class="material-symbols-outlined text-[14px]">edit_note</span>
+           </button>
+           ${hasSizes ? `
+           <button onclick="openCartSizeModal(${index})" class="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded border border-slate-200 dark:border-slate-600 hover:text-green-500 hover:border-green-300 transition-colors" title="Change Size">
+             <span class="material-symbols-outlined text-[14px]">aspect_ratio</span>
+           </button>
+           ` : ''}
+           <button onclick="openDiscountModal(${index})" class="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded border border-slate-200 dark:border-slate-600 hover:text-blue-500 hover:border-blue-300 transition-colors" title="${t('discount')}">
+             <span class="material-symbols-outlined text-[14px]">percent</span>
+           </button>
+           <button onclick="removeFromCart(${index})" class="w-6 h-6 flex items-center justify-center bg-white dark:bg-slate-700 rounded border border-slate-200 dark:border-slate-600 hover:text-red-500 hover:border-red-300 transition-colors" title="${t('delete')}">
+             <span class="material-symbols-outlined text-[14px]">delete</span>
+           </button>
+        </div>
+      </div>
+    `;
+    container.appendChild(div);
+  });
+
+  toggleCartButtons(true);
+  updateCartSummary();
+}
+
+function toggleCartButtons(enabled) {
+  const btns = ['cashBtn', 'cardBtn', 'mobileBtn', 'splitBtn', 'talabatCashBtn', 'talabatVisaBtn', 'holdBtn', 'clearCartBtn'];
+  btns.forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = !enabled;
+  });
+}
+
+// ===================== TAX LOGIC =====================
+let activeTaxes = [];
+let currentOrderTaxes = []; // Subset of activeTaxes applied to current order
+
+async function loadTaxes() {
+  try {
+    if (window.apiFetch) {
+      const taxes = await window.apiFetch('/taxes?enabled=true');
+      activeTaxes = taxes || [];
+      applyTaxesForOrderType();
+      updateCartSummary();
+    }
+  } catch (e) {
+    console.warn('Failed to load taxes', e);
+  }
+}
+
+function applyTaxesForOrderType() {
+  if(currentKitchenDraft)return;
+  const orderType = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
+  // Filter active taxes that match this order type
+  currentOrderTaxes = activeTaxes.filter(t => {
+    if (t.enabled === false) return false;
+    let types = [];
+    if (Array.isArray(t.orderTypes)) types = t.orderTypes;
+    else if (typeof t.orderTypes === 'string') {
+      try { types = JSON.parse(t.orderTypes); } catch(e) { types = []; }
+    }
+    // Strict match: must explicitly specify this order type
+    if (!types || types.length === 0) return false;
+    return types.includes(orderType);
+  });
+}
+
+// Update this function to be called on init
+const originalLoadProducts = loadProducts;
+loadProducts = function () {
+  originalLoadProducts();
+  loadTaxes();
+};
+
+function openTaxModal() {
+  const list = document.getElementById('taxToggleList');
+  list.innerHTML = '';
+
+  if (activeTaxes.length === 0) {
+    list.innerHTML = '<p class="text-sm text-slate-500">No taxes configured.</p>';
+  }
+
+  activeTaxes.forEach(tax => {
+    const taxId = tax.id || tax._id;
+    const isApplied = currentOrderTaxes.some(t => (t.id || t._id) === taxId);
+    const div = document.createElement('div');
+    div.className = "flex items-center justify-between p-2 bg-slate-50 rounded border border-slate-200";
+    div.innerHTML = `
+       <label class="flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" class="w-4 h-4 text-blue-600 rounded" 
+             onchange="toggleTax('${taxId}', this.checked)" ${isApplied ? 'checked' : ''}>
+          <span class="text-sm font-bold text-slate-700">${tax.name} (${tax.percentage}%)</span>
+       </label>
+    `;
+    list.appendChild(div);
+  });
+
+  document.getElementById('taxesModal').style.display = 'flex';
+}
+
+window.toggleTax = function (taxId, checked) {
+  if (checked) {
+    const tax = activeTaxes.find(t => (t.id || t._id) === taxId);
+    if (tax && !currentOrderTaxes.some(t => (t.id || t._id) === taxId)) {
+      currentOrderTaxes.push(tax);
+    }
+  } else {
+    currentOrderTaxes = currentOrderTaxes.filter(t => (t.id || t._id) !== taxId);
+  }
+  updateCartSummary();
+};
+
+window.openTaxModal = openTaxModal;
+
+// ===================== CART SUMMARY UPDATE =====================
+
+function updateCartSummary() {
+  let subtotal = 0;
+  let discountTotal = 0;
+
+  cart.forEach((item, idx) => {
+    const rawPrice = item.price;
+    const qty = item.qty;
+    const itemTotal = qty * parseFloat(rawPrice);
+
+    let discount = 0;
+
+    if (item.discount) {
+      if (item.discount.type === "percent") {
+        discount = itemTotal * (parseFloat(item.discount.value) / 100);
+      } else if (item.discount.type === "value") {
+        discount = parseFloat(item.discount.value);
+      }
+    }
+
+    subtotal += itemTotal;
+    discountTotal += discount;
+  });
+
+  // Calculate Global Invoice Discount
+  let globalDiscountAmt = 0;
+  const currentSubTotalAfterItemDiscounts = subtotal - discountTotal;
+  if (globalDiscountType === "percent") {
+    globalDiscountAmt = currentSubTotalAfterItemDiscounts * (globalDiscountValue / 100);
+  } else if (globalDiscountType === "value") {
+    globalDiscountAmt = globalDiscountValue;
+  }
+  discountTotal += globalDiscountAmt;
+
+  const totalAfterDiscount = subtotal - discountTotal;
+
+  // Calculate Taxes
+  let taxTotal = 0;
+  const taxListEl = document.getElementById("taxList");
+  if (taxListEl) taxListEl.innerHTML = '';
+
+  const appliedTaxesList = [];
+
+  currentOrderTaxes.forEach(tax => {
+    const amount = totalAfterDiscount * (tax.percentage / 100);
+    taxTotal += amount;
+    appliedTaxesList.push({ ...tax, amount });
+
+    if (taxListEl) {
+      const row = document.createElement('div');
+      row.className = "flex justify-between text-[11px] font-medium text-slate-500";
+      row.innerHTML = `<span>${tax.name} (${tax.percentage}%)</span><span>${amount.toFixed(2)}</span>`;
+      taxListEl.appendChild(row);
+    }
+  });
+
+  // A customer can now be attached on any order type; the delivery fee only applies to delivery orders.
+  const feeOrderType = document.querySelector('input[name="orderType"]:checked')?.value;
+  const fee = (feeOrderType === 'delivery' && typeof currentDeliveryFee !== 'undefined') ? (parseFloat(currentDeliveryFee) || 0) : 0;
+  const grandTotal = totalAfterDiscount + taxTotal + fee;
+  currentGrandTotal = grandTotal;
+
+  // Render
+  document.getElementById("cartSubtotal").textContent = subtotal.toFixed(2);
+  document.getElementById("cartDiscount").textContent = `- ${discountTotal.toFixed(2)}`;
+
+  // Update Tax Label to show total tax amount if needed, or just keep individual rows
+  // document.getElementById("cartTax").textContent = taxTotal.toFixed(2); // Removed static id use
+
+  const delRow = document.getElementById("deliveryFeeRow");
+  if (delRow) {
+    if (fee > 0) {
+      delRow.style.display = 'flex';
+      document.getElementById("cartDeliveryFee").textContent = fee.toFixed(2);
+    } else {
+      delRow.style.display = 'none';
+    }
+  }
+
+  document.getElementById("cartTotal").textContent = `${t('total') || 'Total'}: ${grandTotal.toFixed(2)}`;
+  document.getElementById("cartCounter").textContent = cart.length;
+
+  const mbBadge = document.getElementById("mobileCartBadge");
+  if (mbBadge) {
+    mbBadge.textContent = cart.length;
+    mbBadge.style.display = cart.length > 0 ? 'block' : 'none';
+  }
+}
+
+// ===================== SALE =====================
+function getProductCost(code) {
+  const product = allProducts.find(p => p.code === code);
+  return product?.cost || 0;
+}
+
+function validateIngredientStock() {
+  const shortages = [];
+  const requiredIngredients = {}; // Map: ingredientId -> requiredQty
+
+  for (const item of cart) {
+    const product = window.DB.getPart(item.product_id);
+    if (!product) continue;
+
+    // Skip validation for service and simple items (only validate recipe items)
+    const itemType = product.itemType || product.type;
+    if (itemType === 'service' || itemType === 'simple') {
+      continue;
+    }
+
+    // Determine if it has a recipe
+    let recipeToUse = [];
+    if (item.sizeId && product.hasSizes) {
+      const size = product.sizes.find(s => s.id == item.sizeId);
+      recipeToUse = size ? (size.recipe || []) : [];
+    } else {
+      recipeToUse = product.recipe || [];
+    }
+
+    if (recipeToUse && recipeToUse.length > 0) {
+      // Recipe item: aggregate ingredient requirements
+      for (const ingItem of recipeToUse) {
+        const factor = ingItem.conversionFactor || 1;
+        let consumeQty = 0;
+
+        if (ingItem.wasteType === 'fixed') {
+          consumeQty = (parseFloat(ingItem.qty) + parseFloat(ingItem.wasteValue || 0)) * item.qty * factor;
+        } else {
+          const w = parseFloat(ingItem.wasteValue) || parseFloat(ingItem.wastePercent) || 0;
+          if (w < 100) {
+            const yieldPct = (100 - w) / 100;
+            const grossUsageQty = parseFloat(ingItem.qty) / yieldPct;
+            consumeQty = grossUsageQty * item.qty * factor;
+          } else {
+            consumeQty = parseFloat(ingItem.qty) * item.qty * factor;
+          }
+        }
+
+        const ingId = ingItem.ingredientId;
+        if (!requiredIngredients[ingId]) {
+          requiredIngredients[ingId] = 0;
+        }
+        requiredIngredients[ingId] += consumeQty;
+      }
+    }
+  }
+
+  // Check ingredient stock
+  for (const ingId in requiredIngredients) {
+    const ingredient = window.DB.getIngredient(parseInt(ingId));
+    const required = requiredIngredients[ingId];
+    const available = ingredient ? (parseFloat(ingredient.stock) || 0) : 0;
+    if (available < required) {
+      const name = ingredient ? ingredient.name : `Ingredient #${ingId}`;
+      const unit = ingredient ? (ingredient.unit || '') : '';
+      shortages.push(`${name}: Required ${required.toFixed(3)}${unit}, Available ${available.toFixed(3)}${unit} (Shortage: ${(required - available).toFixed(3)}${unit})`);
+    }
+  }
+
+  return shortages;
+}
+
+async function processSale(method) {
+  if (window.saleInProgress) return;
+  window.saleInProgress = true;
+  try { if(await draftPaymentGate())return; if (currentKitchenDraft) return await closeOrdinaryKitchenDraft(method); return await completeSale(method); }
+  finally { window.saleInProgress = false; }
+}
+async function completeSale(method) {
+  if(currentKitchenDraft)return await closeOrdinaryKitchenDraft(method);
+  if(await draftPaymentGate())return;
+  if (cart.length === 0) return;
+
+  if (!currentShift) {
+    posAlert('You are in viewing mode. Open or join a shift to complete a sale.', 'انت في وضع العرض. افتح وردية أو انضم لوردية عشان تكمل بيع.');
+    return;
+  }
+
+  // Validate Stock before proceeding
+  const stockShortages = validateIngredientStock();
+  if (stockShortages.length > 0) {
+    posAlert(`Not enough stock:\n\n${stockShortages.join('\n')}`, `المخزون مش كفاية:\n\n${stockShortages.join('\n')}`, { titleAr: 'المخزون', titleEn: 'Stock' });
+    return;
+  }
+
+  const orderType = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
+  const salesmanSelect = document.getElementById('salesmanSelect');
+  const salesman = salesmanSelect?.value || '';
+  const tableSelect = document.getElementById('tableSelect');
+  const tableId = tableSelect?.value || null;
+  const tableName = tableId ? tableSelect.options[tableSelect.selectedIndex].text : null;
+
+  // Resolve Cashier Name
+  const currentUser = getCurrentUser();
+  let cashierName = currentUser.fullName || currentUser.username || "Unknown";
+  if (window.DB.getEmployees) {
+    const employees = window.DB.getEmployees();
+    const linkedEmp = employees.find(e => e.linkedUser === currentUser.username);
+    if (linkedEmp) cashierName = linkedEmp.name;
+  }
+
+  // Validation
+  if (orderType === 'dine_in') {
+    if (!tableId) {
+      posAlert(t('alert_select_table') || 'Select a table for this Dine-In order.', 'اختار طاولة لطلب الصالة.');
+      return;
+    }
+    if (!salesman) {
+      posAlert(t('alert_select_waiter') || 'Select a waiter for this Dine-In order.', 'اختار ويتر لطلب الصالة.');
+      return;
+    }
+  } else if (orderType === 'delivery') {
+    if (!salesman) {
+      posAlert(t('alert_select_delivery_man') || 'Select a delivery man.', 'اختار طيار للطلب.');
+      return;
+    }
+    if (!currentCustomer) {
+      posAlert('Select a customer for this delivery order.', 'اختار عميل لطلب التوصيل.');
+      return;
+    }
+    if (!selectedAddress) {
+      posAlert('Select a delivery address.', 'اختار عنوان التوصيل.');
+      return;
+    }
+  }
+
+  const isSplit = method === 'split';
+  const splitCash = isSplit ? parseFloat(document.getElementById('splitCashInput').value || 0) : 0;
+  const splitCard = isSplit ? parseFloat(document.getElementById('splitCardInput').value || 0) : 0;
+
+  // Recalculate totals
+  let subtotal = 0;
+  let discountTotal = 0;
+  cart.forEach(item => {
+    let itemTotal = item.qty * item.price;
+    let disc = 0;
+    if (item.discount?.type === "percent") disc = itemTotal * (item.discount.value / 100);
+    else if (item.discount?.type === "value") disc = currentKitchenDraft ? Number(item.discount.value) : item.discount.value;
+    subtotal += itemTotal;
+    discountTotal += disc;
+  });
+
+  // Calculate Global Invoice Discount
+  let globalDiscountAmt = 0;
+  const currentSubTotalAfterItemDiscounts = subtotal - discountTotal;
+  if (globalDiscountType === "percent") {
+    globalDiscountAmt = currentSubTotalAfterItemDiscounts * (globalDiscountValue / 100);
+  } else if (globalDiscountType === "value") {
+    globalDiscountAmt = globalDiscountValue;
+  }
+  discountTotal += globalDiscountAmt;
+
+  const totalAfterDiscount = subtotal - discountTotal;
+
+  // Capture Applied Taxes
+  const appliedTaxes = currentOrderTaxes.map(tax => ({
+    id: tax._id,
+    name: tax.name,
+    percentage: tax.percentage,
+    amount: totalAfterDiscount * (tax.percentage / 100)
+  }));
+  const taxTotal = appliedTaxes.reduce((sum, t) => sum + t.amount, 0);
+
+  const fee = (orderType === 'delivery' && typeof currentDeliveryFee !== 'undefined') ? currentDeliveryFee : 0;
+  const grandTotal = totalAfterDiscount + taxTotal + fee;
+
+  if (isSplit) {
+    const totalSplit = Math.round((splitCash + splitCard) * 100) / 100;
+    const roundedGrandTotal = Math.round(grandTotal * 100) / 100;
+    if (Math.abs(totalSplit - roundedGrandTotal) > 0.01) {
+      posAlert(`Split payment total (${totalSplit.toFixed(2)}) must match the grand total (${roundedGrandTotal.toFixed(2)}).`, `إجمالي الدفع المقسّم (${totalSplit.toFixed(2)}) لازم يساوي إجمالي الفاتورة (${roundedGrandTotal.toFixed(2)}).`);
+      return;
+    }
+  }
+
+  const receiptNo = getNextReceiptNumber(); // Ensure this helper exists or use Date.now() fallback if not
+
+  const sale = {
+    id: "REC-" + Date.now(),
+    receiptNo: receiptNo || String(Date.now()).slice(-4),
+    shiftId: currentShift ? (currentShift.id || currentShift._id) : null, // 🟢 Fix: Link Sale to Shift
+    date: new Date().toISOString(),
+    method: method,
+    splitCash: splitCash,
+    splitCard: splitCard,
+    orderType: orderType,
+    tableId: tableId,
+    tableName: tableName,
+    cashier: cashierName,
+    salesman: salesman,
+    status: "finished",
+    note: document.getElementById('orderNoteInput')?.value.trim() || '',
+    kitchenStatus: 'pending',
+    total: parseFloat(grandTotal) || 0,
+    subtotal: parseFloat(subtotal) || 0,
+    discount: parseFloat(discountTotal) || 0,
+    tax: parseFloat(taxTotal) || 0,
+    appliedTaxes: appliedTaxes,
+    deliveryFee: parseFloat(fee) || 0,
+    customer: currentCustomer ? {
+      id: currentCustomer.id,
+      name: currentCustomer.name,
+      mobile: currentCustomer.mobile,
+      address: orderType === 'delivery' ? selectedAddress : null
+    } : null,
+    items: cart.map(item => ({
+      id: item.product_id, // Ensure consistent ID naming
+      code: item.code,
+      name: item.name, // Will include size in name if added by logic
+      sizeName: item.sizeName,
+      qty: item.qty,
+      price: item.price,
+      basePrice: item.basePrice,
+      cost: item.cost,
+      sizeId: item.sizeId,
+      discount: item.discount,
+      note: [item.note || '', item.bundleItems && item.bundleItems.length ? 'عرض يشمل: ' + item.bundleItems.map(b => b.name + (b.sizeName ? ' (' + b.sizeName + ')' : '') + ' ×' + b.qty).join(' + ') : ''].filter(Boolean).join(' | '),
+      addons: item.addons || []
+    }))
+  };
+
+  if (window.electronAPI?.isWebAdapter && !currentDineInOrder && !currentOnlineOrderId) {
+    const { id, date, receiptNo, ...intent } = sale;
+    const fingerprint = JSON.stringify(intent);
+    if (window.pendingSale?.fingerprint === fingerprint) { sale.id = window.pendingSale.id; sale.receiptNo = window.pendingSale.receiptNo; }
+    else window.pendingSale = { fingerprint, id: sale.id, receiptNo: sale.receiptNo };
+  }
+
+  // Web stock is changed only by the server transaction after successful payment.
+  if (!window.electronAPI?.isWebAdapter) {
+    cart.forEach(item => {
+      processStockDeduction(item.product_id, item.qty, item.sizeId);
+      (item.addons || []).forEach(addon => processStockDeduction(addon.id, item.qty * (addon.qty || 1), null));
+    });
+  }
+
+  // Save Sale
+  if (currentDineInOrder) {
+    try {
+      const res = await window.apiFetch(`/orders/${currentDineInOrder.id || currentDineInOrder._id}/close`, {
+        method: 'POST',
+        body: JSON.stringify({
+          method: method,
+          discount: parseFloat(discountTotal) || 0,
+          discountType: 'value',
+          shiftId: currentShift ? (currentShift.id || currentShift._id) : null,
+          tax: parseFloat(taxTotal) || 0,
+          splitCash: splitCash,
+          splitCard: splitCard,
+          closeOverride: true
+        })
+      });
+      if (res && res.success) {
+        if (!res.sale?.id || !res.sale?.receiptNo) throw new Error('Saved bill receipt was not returned. Reload the bill before printing.');
+        Object.assign(sale, res.sale);
+        currentDineInOrder = null;
+        const tableSelect = document.getElementById('tableSelect');
+        if (tableSelect) tableSelect.value = '';
+        loadTables();
+      } else {
+        posAlert('The table order was not closed and nothing was saved.', 'طلب الطاولة متقفلش ومفيش حاجة اتسجلت.');
+        return;
+      }
+    } catch (e) {
+      console.error('Failed to close dine-in order:', e);
+      posAlert('The table order was not closed: ' + (e.message || ''), 'طلب الطاولة متقفلش: ' + (e.message || ''));
+      return;
+    }
+  } else if (currentOnlineOrderId) {
+    // ☁️ Update Existing Online Order
+    try {
+      const res = await window.apiFetch(`/sales/${currentOnlineOrderId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'finished',
+          kitchenStatus: 'completed',
+          method: method,
+          splitCash: splitCash,
+          splitCard: splitCard,
+          shiftId: currentShift ? (currentShift.id || currentShift._id) : null,
+          cashier: cashierName,
+          salesman: salesman,
+          tax: parseFloat(taxTotal) || 0,
+          date: new Date().toISOString()
+        })
+      });
+      if (res && res.success) {
+        if (!res.sale?.id) throw new Error('Saved order receipt was not returned. Reload the order before printing.');
+        Object.assign(sale, res.sale);
+        currentOnlineOrderId = null;
+        if (typeof fetchOnlineOrders === 'function') fetchOnlineOrders();
+      } else throw new Error(res?.error || 'Order finalization was not confirmed');
+    } catch (e) {
+      console.error('Failed to update online order:', e);
+      posAlert('The order was not finalized. Your cart is unchanged, so you can try again.', 'الطلب متسجلش. السلة زي ما هي، تقدر تحاول تاني.');
+      return;
+    }
+  } else {
+    try {
+      const saved = await window.DB.saveSale(sale);
+      if (!saved || saved.success === false) throw new Error(saved?.error?.message || saved?.error || 'Sale was not saved');
+      if (Array.isArray(saved.stockWarnings) && saved.stockWarnings.length) {
+        sale.stockWarnings = saved.stockWarnings;
+      }
+    } catch (err) {
+      posAlert('The sale was not saved. Your cart is unchanged: ' + (err.message || ''), 'البيع متسجلش. السلة زي ما هي: ' + (err.message || ''));
+      return;
+    }
+  }
+
+  window.pendingSale = null;
+  await closeDeliveryTicket(sale.id);
+  if (window.electronAPI?.isWebAdapter) {
+    try {
+      const fresh = await window.electronAPI.readData('spare_parts');
+      window.DataCache.spare_parts = typeof fresh === 'string' ? JSON.parse(fresh) : fresh;
+    } catch (e) { console.warn('Stock refresh failed', e); }
+  }
+  // Cache receipt for printing
+  try {
+    localStorage.setItem(sale.id, JSON.stringify(sale));
+  } catch (e) {
+    console.warn('Could not cache receipt to localStorage:', e);
+  }
+
+  // Safely attempt receipt print
+  try {
+    printReceipt(sale);
+  } catch (err) {
+    console.error('Print receipt error:', err);
+  }
+
+  // Reset cart & inputs
+  cart = [];
+  globalDiscountType = 'none';
+  globalDiscountValue = 0;
+  const noteInput = document.getElementById('orderNoteInput');
+  if (noteInput) noteInput.value = '';
+  
+  if (typeof clearSelectedCustomer === 'function') {
+    clearSelectedCustomer();
+  }
+
+  updateCartDisplay();
+
+  // Stock accuracy stays visible: name the ingredients this branch could not deduct.
+  if (Array.isArray(sale.stockWarnings) && sale.stockWarnings.length) {
+    const names = sale.stockWarnings.map(w => w.name + ' (' + (Number(w.requiredQty) || 0) + ')').join('، ');
+    posAlert('The invoice was closed, but the stock of these raw materials is unknown in this branch so it was not deducted: ' + names + '.\nCheck the branch stock balances.', 'الفاتورة اتقفلت، بس مخزون الخامات دي غير معروف في الفرع ده فمش اتخصم: ' + names + '.\nراجع أرصدة المخزون للفرع.');
+  }
+
+  // Feedback
+  if (window.showToast) {
+    window.showToast(t('sale_completed') || 'Sale Completed!', 'success');
+  } else {
+    console.log('Sale Completed');
+  }
+
+  // Optimize: Delay heavy refresh
+  setTimeout(() => {
+    if (typeof loadProducts === 'function') loadProducts();
+  }, 100);
+}
+
+// Helper: Simple Toast (if not exists globally)
+window.showToast = window.showToast || function (msg, type = 'info') {
+  const toast = document.createElement('div');
+  toast.className = `fixed top-24 right-5 px-6 py-4 rounded-xl shadow-2xl text-white font-bold transform transition-all duration-300 translate-y-10 z-[100000] flex items-center gap-3`;
+  toast.style.background = type === 'success' ? '#10B981' : '#3B82F6';
+  toast.innerHTML = `<span class="material-symbols-outlined text-2xl">check_circle</span> <span>${msg}</span>`;
+
+  document.body.appendChild(toast);
+
+  // Animate In
+  requestAnimationFrame(() => toast.style.transform = 'translateY(0)');
+
+  // Remove
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(-20px)';
+    setTimeout(() => toast.remove(), 300);
+  }, 2000);
+};
+
+function processStockDeduction(productId, qtyToDeduct, sizeId) {
+  const product = window.DB.getPart(productId);
+  if (!product) return;
+
+  let recipeToUse = [];
+  if (sizeId && product.hasSizes) {
+    const size = product.sizes.find(s => s.id == sizeId);
+    recipeToUse = size ? (size.recipe || []) : [];
+  } else {
+    recipeToUse = product.recipe || [];
+  }
+
+  if (recipeToUse && recipeToUse.length > 0) {
+    // Deduction from Ingredients
+    recipeToUse.forEach(ingItem => {
+      const ingredient = window.DB.getIngredient(ingItem.ingredientId);
+      if (ingredient) {
+        const factor = ingItem.conversionFactor || 1;
+        let consumeQty = 0;
+
+        if (ingItem.wasteType === 'fixed') {
+          // Fixed Waste is usually in the Usage Unit. e.g. 5g waste on 100g usage.
+          // So Gross Usage = (100 + 5) * factor = 105g * 0.001 = 0.105kg.
+          consumeQty = (parseFloat(ingItem.qty) + parseFloat(ingItem.wasteValue || 0)) * qtyToDeduct * factor;
+        } else {
+          // Percent Waste
+          const w = parseFloat(ingItem.wasteValue) || parseFloat(ingItem.wastePercent) || 0;
+          if (w < 100) {
+            const yieldPct = (100 - w) / 100;
+            // Gross = Net / Yield. 
+            // Qty is in Usage Unit.
+            const grossUsageQty = parseFloat(ingItem.qty) / yieldPct;
+            consumeQty = grossUsageQty * qtyToDeduct * factor;
+          } else {
+            // Safety
+            consumeQty = parseFloat(ingItem.qty) * qtyToDeduct * factor;
+          }
+        }
+
+        // Update Ingredient Stock
+        const oldStock = parseFloat(ingredient.stock) || 0;
+        ingredient.stock = oldStock - consumeQty;
+        ingredient.lastUsedAt = new Date().toISOString(); // Track Usage for Health
+        window.DB.saveIngredient(ingredient);
+
+        // Sync with Backend
+        if (window.electronAPI.updateStock) {
+          window.electronAPI.updateStock(ingredient.id, ingredient.stock);
+        }
+      }
+    });
+  } else {
+    // Direct Stock Deduction
+    const oldStock = parseFloat(product.stock) || 0;
+    product.stock = oldStock - qtyToDeduct;
+    window.DB.savePart(product);
+
+    // Sync with Backend
+    if (window.electronAPI.updateStock) {
+      window.electronAPI.updateStock(product.id, product.stock);
+    }
+  }
+}
+
+function calculateTotal(items) {
+  return items.reduce((sum, i) => {
+    let finalPrice = i.price;
+    if (i.discount?.type === "percent") finalPrice *= (1 - i.discount.value / 100);
+    else if (i.discount?.type === "value") finalPrice -= i.discount.value;
+    return sum + (finalPrice * i.qty);
+  }, 0);
+}
+
+// ===================== PRINT RECEIPT =====================
+function printReceipt(receipt) {
+  if (typeof printStoredReceipt === 'function') {
+    printStoredReceipt(receipt.id);
+  } else {
+    posAlert(t('print_function_not_available') || 'Printing is not available on this device.', 'الطباعة مش متاحة على الجهاز ده.');
+  }
+}
+
+
+
+window.printStoredReceipt = function (receiptId, printOpts) {
+  const R = window.ReceiptText || ((key, fallback) => (fallback && fallback.ar) || key);
+  const raw = localStorage.getItem(receiptId);
+  if (!raw) {
+    posAlert(t('receipt_not_found') + ': ' + receiptId, 'الفاتورة مش موجودة: ' + receiptId);
+    return;
+  }
+  const receipt = JSON.parse(raw);
+  const products = JSON.parse(localStorage.getItem('products') || '[]');
+  const shopName = localStorage.getItem('shopName') || 'My Shop';
+  const shopAddress = localStorage.getItem('shopAddress') || '';
+  const shopFooter = localStorage.getItem('shopFooter') || '';
+  const shopLogo = localStorage.getItem('shopLogo') || '';
+  const footerLang = localStorage.getItem('pos_language') || 'en';
+  const receiptFooterMessage = window.ReceiptFooter
+    ? window.ReceiptFooter(localStorage.getItem('footerMessage') || '', footerLang)
+    : (localStorage.getItem('footerMessage') || '');
+
+  const lang = localStorage.getItem('pos_language') || 'en';
+  // const t = ... using global t
+
+  const paymentMap = {
+    cash: t('cash'),
+    card: t('card'),
+    mobile: t('mobile')
+  };
+
+  let totalDiscount = 0;
+  let subtotal = 0;
+
+  const receiptItemRows = [];
+  const itemsHtml = receipt.items.map(item => {
+    // Try to find product for name fallbacks, but prefer receipt data
+    const product = products.find(p => p.code === item.code) || {};
+    // Use saved values if available to ensure historical accuracy
+    const price = parseFloat(item.price || 0);
+    const qty = item.qty || 0;
+    const originalTotal = price * qty;
+
+    let discountStr = "-";
+    let discountAmountPerUnit = 0;
+
+    if (item.discount?.type === "percent") {
+      discountAmountPerUnit = price * (item.discount.value / 100);
+      discountStr = `${item.discount.value}%`;
+    } else if (item.discount?.type === "value") {
+      discountAmountPerUnit = receipt.isKitchenDraftReceipt ? item.discount.value / qty : item.discount.value;
+      discountStr = `${discountAmountPerUnit.toFixed(2)}`;
+    }
+
+    const itemDiscountTotal = discountAmountPerUnit * qty;
+    totalDiscount += itemDiscountTotal;
+    subtotal += originalTotal;
+
+    const itemName = item.sizeName ? `${item.name} (${item.sizeName})` : (item.name || product.name || '-');
+
+    // Add-ons Text
+    let addonsText = '';
+    if (item.addons && item.addons.length > 0) {
+      addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
+    }
+
+    receiptItemRows.push({
+      name: itemName,
+      addons: (item.addons && item.addons.length) ? item.addons.map(a => a.name).join(', ') : '',
+      qty: qty,
+      price: price.toFixed(2),
+      total: originalTotal.toFixed(2),
+      discount: discountStr
+    });
+
+    return `
+      <tr>
+        <td style="text-align:left;">${itemName}${addonsText}</td>
+        <td>${qty}</td>
+        <td>${price.toFixed(2)}</td>
+        <td>${originalTotal.toFixed(2)}</td>
+        <td>${discountStr}</td>
+      </tr>
+    `;
+  }).join('');
+
+  // Tax Breakdown HTML
+  let taxesHtml = '';
+  if (receipt.appliedTaxes && receipt.appliedTaxes.length > 0) {
+    taxesHtml = receipt.appliedTaxes.map(tax => {
+      // Only print a rate the sale actually carries; a missing/zero rate must not read as "0%".
+      const pct = Number(tax.percentage);
+      const rate = window.ReceiptRate ? window.ReceiptRate(pct, lang) : (pct > 0 ? ` (${pct}%)` : '');
+      const label = (tax.name || R('tax_label', { ar: 'الضريبة', en: 'Tax' })) + rate;
+      return `<p>${label}: ${Number(tax.amount || 0).toFixed(2)}</p>`;
+    }).join('');
+  } else if (receipt.tax > 0) {
+    // Fallback if appliedTaxes detail is missing but tax total exists
+    taxesHtml = `<p>${R('tax_label', { ar: 'الضريبة', en: 'Tax' })}: ${receipt.tax.toFixed(2)}</p>`;
+  }
+
+  // Delivery Fee HTML
+  let deliveryHtml = '';
+  const delFeeNum = parseFloat(receipt.deliveryFee || 0);
+  if (delFeeNum > 0) {
+    deliveryHtml = `<p style="display:flex; justify-content:space-between;"><span>${R('delivery_fee', { ar: 'التوصيل', en: 'Delivery' })}:</span> <span>${delFeeNum.toFixed(2)}</span></p>`;
+  }
+
+  const dateFormatted = new Date(receipt.date).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+
+  const ps = (window.getPrintSettings ? window.getPrintSettings() : { paperWidth: 80, contentWidthMm: 72, baseFontPx: 11.5, cellFontPx: 11, headingFontPx: 15, summaryFontPx: 12, footerFontPx: 10.5, logoMaxHeightPx: 70 });
+  /* The summary mirrors the stored sale, so a discount line can never print
+     without the total having deducted it. Recomputed values are the fallback
+     for records that carry no subtotal/discount field. */
+  const brandFooter = window.ReceiptBrandFooter
+    ? window.ReceiptBrandFooter({ narrow: ps.paperWidth === 58, lang: footerLang })
+    : '';
+  const shownSubtotal = Number(receipt.subtotal) > 0 ? Number(receipt.subtotal) : subtotal;
+  const shownDiscount = (receipt.discount != null && Number(receipt.discount) >= 0)
+    ? Number(receipt.discount)
+    : (receipt.isKitchenDraftReceipt ? Number(receipt.discount || 0) : totalDiscount);
+
+  const itemsTable = window.ReceiptItemsTable
+    ? window.ReceiptItemsTable(receiptItemRows, { narrow: ps.paperWidth === 58 })
+    : `<table><tbody>${itemsHtml}</tbody></table>`;
+
+  const html = `
+    <html>
+<head>
+  <title>${t('receipt') || 'Receipt'}</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    font-size: 11.5px;
+    font-weight: bold;
+    line-height: 1.5;
+    direction: ${lang === 'ar' ? 'rtl' : 'ltr'};
+    margin: 0;
+    padding: 0;
+  }
+
+  .receipt-container {
+    width: 72mm;
+    margin: 0;
+    padding: 5px 0;
+    background: #fff;
+    box-sizing: border-box;
+  }
+
+  .center {
+    text-align: center;
+  }
+
+  img.logo {
+    max-height: 70px;
+    display: block;
+    margin: 0 auto 5px;
+  }
+
+  h2 {
+    margin: 3px 0;
+    font-size: 15px;
+    font-weight: bold;
+  }
+
+  p {
+    margin: 2px 8px;
+    font-weight: bold;
+  }
+
+  table {
+    width: 98%;
+    border-collapse: collapse;
+    margin: 8px auto 4px;
+    table-layout: fixed;
+  }
+
+  th, td {
+    border: 1px dashed #444;
+    padding: 4px 5px;
+    text-align: center;
+    font-size: 11px;
+    white-space: normal;
+    word-break: break-word;
+    font-weight: bold;
+  }
+
+  th:nth-child(1), td:nth-child(1) { width: 35%; text-align:left; } /* Name */
+  th:nth-child(2), td:nth-child(2) { width: 12%; } /* Qty */
+  th:nth-child(3), td:nth-child(3) { width: 18%; } /* Price */
+  th:nth-child(4), td:nth-child(4) { width: 18%; } /* Total */
+  th:nth-child(5), td:nth-child(5) { width: 17%; } /* Discount */
+
+  .summary {
+    margin: 10px 8px 0;
+    font-size: 12px;
+    font-weight: bold;
+    border-top: 1px solid #000;
+    padding-top: 5px;
+  }
+
+  .footer {
+    text-align: center;
+    margin: 12px 0 0;
+    font-size: ${ps.footerFontPx}px;
+    border-top: 1px dashed #ccc;
+    padding-top: 6px;
+    font-weight: bold;
+  }
+
+  /* Paper width (58mm / 80mm) — set in admin > Printing */
+  @page { size: ${ps.paperWidth}mm 297mm; margin: 0; }
+  html, body { margin: 0; padding: 0; }
+  body { font-size: ${ps.baseFontPx}px; }
+  .receipt-container { width: ${ps.contentWidthMm}mm; }
+  img.logo { max-height: ${ps.logoMaxHeightPx}px; }
+  h2 { font-size: ${ps.headingFontPx}px; }
+  th, td { font-size: ${ps.cellFontPx}px; }
+  .summary { font-size: ${ps.summaryFontPx}px; }
+</style>
+</head>
+<body>
+  <div class="receipt-container">
+    ${shopLogo ? `<img src="${shopLogo}" class="logo">` : ''}
+    <h2 class="center">${shopName}</h2>
+    <p class="center">${shopAddress}</p>
+    <hr/>
+    <p>${t('receipt_no') || 'Receipt No'}: <span dir="ltr">#${receipt.receiptNo || receipt.id}</span></p>
+    ${receipt.cashier ? `<p>${t('cashier') || 'Cashier'}: ${receipt.cashier}</p>` : ''}
+    ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
+    
+    <p>${t('date') || 'Date'}: ${dateFormatted}</p>
+    <p>${t('method') || 'Method'}: ${receipt.method === 'split' ? `${t('split') || 'Split'} (${t('cash') || 'Cash'}: ${(parseFloat(receipt.splitCash) || 0).toFixed(2)}, ${t('card') || 'Card'}: ${(parseFloat(receipt.splitCard) || 0).toFixed(2)})` : (paymentMap[receipt.method] || receipt.method || '-')}</p>
+
+    ${itemsTable}
+
+    <div class="summary">
+      <p style="display:flex; justify-content:space-between;"><span>${R('subtotal', { ar: 'المجموع', en: 'Subtotal' })}:</span> <span>${shownSubtotal.toFixed(2)}</span></p>
+      ${shownDiscount > 0 ? `<p style="display:flex; justify-content:space-between;"><span>${R('total_discounts', { ar: 'إجمالي الخصومات', en: 'Total Discounts' })}:</span> <span>-${shownDiscount.toFixed(2)}</span></p>` : ''}
+      
+      <!-- Taxes -->
+      ${taxesHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${taxesHtml}</div>` : ''}
+      
+      <!-- Delivery Fee -->
+      ${deliveryHtml ? `<div style="border-top:1px dashed #ccc; margin:5px 0; padding:2px 0;">${deliveryHtml}</div>` : ''}
+      
+      <p style="display:flex; justify-content:space-between; font-size:16px; margin-top:5px; border-top:2px solid #000; padding-top:2px;">
+         <span>${R('total', { ar: 'الإجمالي', en: 'Total' })}:</span> 
+         <span>${receipt.total.toFixed(2)}</span>
+      </p>
+    </div>
+    
+    <hr/>
+    ${receiptFooterMessage ? `<p class="footer" style="font-size:13px; font-weight: bold;">${receiptFooterMessage}</p>` : ''}
+    ${brandFooter}
+  </div>
+  <script>window.onload = () => window.print();</script>
+</body>
+    </html>
+  `;
+
+  window.printHtml(html, printOpts || {});
+};
+
+async function confirmLogout() {
+  if (await posConfirm(t('logout_confirm') || 'Log out now?', 'تسجل خروج دلوقتي؟', { titleAr: 'تسجيل الخروج', titleEn: 'Log out', okAr: 'خروج', okEn: 'Log out' })) {
+    localStorage.removeItem("pos_user");
+    location.href = "index.html";
+  }
+}
+
+function printDailySummary() {
+  const receipts = Object.keys(localStorage)
+    .filter(k => k.startsWith("receipt_"))
+    .map(k => JSON.parse(localStorage.getItem(k)))
+    .filter(r => r.status === "finished");
+
+  const today = new Date().toISOString().slice(0, 10);
+  const todayReceipts = receipts.filter(r => r.date.startsWith(today));
+
+  let cash = 0, card = 0, mobile = 0, discount = 0, total = 0;
+
+  todayReceipts.forEach(r => {
+    if (r.method === "cash") cash += r.total;
+    else if (r.method === "card") card += r.total;
+    else if (r.method === "mobile") mobile += r.total;
+    r.items.forEach(i => {
+      if (i.discount) {
+        if (i.discount.type === "percent") discount += (i.qty * i.price) * (i.discount.value / 100);
+        else if (i.discount.type === "value") discount += i.qty * i.discount.value;
+      }
+    });
+    total += r.total;
+  });
+
+  // 🔹 حساب المصاريف اليومية 🔹
+  let expensesTotal = 0;
+  for (let key in localStorage) {
+    if (key.startsWith("expense_")) {
+      try {
+        const e = JSON.parse(localStorage.getItem(key));
+        if (e.date === today) expensesTotal += parseFloat(e.amount) || 0;
+      } catch { }
+    }
+  }
+
+  const netAfterExpenses = total - expensesTotal;
+
+  const lang = localStorage.getItem('pos_language') || 'en';
+  // const t = ...
+
+  const summary = `
+    <html><head><title>${t('day_summary_title')}</title></head>
+    <body style="font-family:monospace;font-size:14px;text-align:center;direction:${lang === 'ar' ? 'rtl' : 'ltr'}">
+    <h2>${t('day_summary_title')}</h2>
+    <p>${t('date')}: ${today}</p>
+    <hr/>
+    <p>💵 ${t('cash')}: ${cash.toFixed(2)}</p>
+    <p>💳 ${t('card')}: ${card.toFixed(2)}</p>
+    <p>📱 ${t('mobile')}: ${mobile.toFixed(2)}</p>
+    <p>🔻 ${t('total_discounts')}: ${discount.toFixed(2)}</p>
+    <p>🧾 ${t('total_expenses')}: ${expensesTotal.toFixed(2)}</p>
+    <p><strong>${t('net_before_expenses') || 'Net before expenses'}: ${total.toFixed(2)}</strong></p>
+    <p><strong style="color:green;">${t('net_after_expenses') || 'Net After Expenses'}: ${netAfterExpenses.toFixed(2)}</strong></p>
+    <hr/>
+    <script>window.onload = () => window.print()</script>
+    </body></html>
+  `;
+
+  window.printHtml(summary);
+}
+
+// ===================== SHIFT MANAGEMENT =====================
+function getNextReceiptNumber() {
+  let currentShift = localStorage.getItem('currentShiftId');
+  if (!currentShift) {
+    startNewShift(true); // Silent start
+  }
+
+  let counter = parseInt(localStorage.getItem('dailyReceiptCounter') || '0');
+  counter++;
+  localStorage.setItem('dailyReceiptCounter', counter);
+
+  return String(counter).padStart(3, '0');
+}
+
+window.startNewShift = async function (silent = false) {
+  if (!silent && !(await posConfirm(t('confirm_start_shift') || 'Start a new shift? The receipt counter resets to 001.', 'تبدأ وردية جديدة؟ عدّاد الفواتير هيرجع لـ 001.', { titleAr: 'وردية جديدة', titleEn: 'New shift', okAr: 'بدء', okEn: 'Start' }))) return;
+
+  const shiftId = 'SHIFT-' + Date.now();
+  localStorage.setItem('currentShiftId', shiftId);
+  localStorage.setItem('dailyReceiptCounter', '0');
+
+  if (!silent && window.showToast) {
+    window.showToast(t('shift_started') || 'New Shift Started! Receipt # reset to 001.', 'success');
+  }
+};
+
+// ===================== ONLINE ORDERS NOTIFICATION & PREVIEW =====================
+
+let _titleBlinkTimer = null;
+let _originalDocTitle = document.title || 'Tashgheel POS';
+
+function startTitleBlink(count) {
+    if (_titleBlinkTimer) clearInterval(_titleBlinkTimer);
+    let state = false;
+    _titleBlinkTimer = setInterval(() => {
+        state = !state;
+        const _arTitle = localStorage.getItem('pos_language') === 'ar';
+        document.title = state ? (_arTitle ? `🔔 (${count}) طلب جديد! - Tashgheel POS` : `🔔 (${count}) NEW ORDER! - Tashgheel POS`) : _originalDocTitle;
+    }, 1000);
+}
+
+function stopTitleBlink() {
+    if (_titleBlinkTimer) {
+        clearInterval(_titleBlinkTimer);
+        _titleBlinkTimer = null;
+    }
+    document.title = _originalDocTitle;
+}
+
+async function fetchOnlineOrders() {
+    try {
+        const orders = await window.apiFetch('/kitchen/online-pending');
+        const badge = document.getElementById('online-orders-badge');
+        const orderList = Array.isArray(orders) ? orders : [];
+        const orderCount = orderList.length;
+
+        if (badge) {
+            if (orderCount > 0) {
+                badge.textContent = orderCount;
+                badge.style.display = 'flex';
+                badge.classList.remove('hidden');
+            } else {
+                badge.style.display = 'none';
+                badge.classList.add('hidden');
+                stopTitleBlink();
+            }
+        }
+
+        // Check against acknowledged order IDs in localStorage
+        let acknowledgedIds = [];
+        try {
+            acknowledgedIds = JSON.parse(localStorage.getItem('pos_acknowledged_online_orders') || '[]');
+        } catch (e) {
+            acknowledgedIds = [];
+        }
+        const ackSet = new Set(acknowledgedIds.map(String));
+
+        // Find any order that has NOT been acknowledged yet
+        const unacknowledged = orderList.filter(o => !ackSet.has(String(o.id || o._id)));
+
+        if (unacknowledged.length > 0) {
+            // 🔔 Chime and visual notifications!
+            playOnlineOrderSound();
+            if (window.showToast) {
+                const latest = unacknowledged[0];
+                const custName = latest.customer?.name ? ` from ${latest.customer.name}` : '';
+                window.showToast(`🔔 New Online Order #${latest.receiptNo}${custName} (${orderCount} pending)`, 'info');
+            }
+            startTitleBlink(orderCount);
+
+            // Mark these as acknowledged in storage so we only chime once per new order
+            const newAckList = [...acknowledgedIds, ...unacknowledged.map(o => String(o.id || o._id))];
+            try {
+                localStorage.setItem('pos_acknowledged_online_orders', JSON.stringify(newAckList.slice(-200)));
+            } catch (e) {}
+        }
+
+        window.latestOnlineOrders = orderList;
+
+        // If the modal is currently open or new unacknowledged orders arrived, update the modal list immediately!
+        renderOnlineOrdersList();
+    } catch (e) {
+        console.warn('Failed to fetch online orders', e);
+    }
+}
+
+function renderOnlineOrdersList() {
+    const list = document.getElementById('onlineOrdersList');
+    if (!list) return;
+
+    if (!window.latestOnlineOrders || window.latestOnlineOrders.length === 0) {
+        list.innerHTML = `<p class="text-slate-400 text-sm py-10 text-center">No pending online orders.</p>`;
+        return;
+    }
+
+    list.innerHTML = window.latestOnlineOrders.map(order => `
+        <div class="p-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 flex justify-between items-center group">
+            <div>
+                <div class="font-bold text-sm">#${order.receiptNo} — ${order.customer?.name || 'Guest'}</div>
+                <div class="text-[10px] text-slate-500">${order.orderType.toUpperCase()} | ${new Date(order.date).toLocaleTimeString()}</div>
+                <div class="text-[11px] font-bold text-success mt-1">${parseFloat(order.total || 0).toFixed(2)} EGP</div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="resumeOnlineOrder('${order.id}')"
+                    class="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg">
+                    Resume
+                </button>
+                <button onclick="rejectOnlineOrder('${order.id}')"
+                    class="px-3 py-1.5 bg-white border border-red-200 text-red-600 text-xs font-bold rounded-lg hover:bg-red-50">
+                    ${localStorage.getItem('pos_language') === 'ar' ? 'رفض' : 'Reject'}
+                </button>
+            </div>
+        </div>
+    `).join('');
+}
+
+// Reject a pending online order. It was never paid and never became an invoice,
+// so it is marked rejected (and drops out of the pending list and the invoices).
+async function rejectOnlineOrder(orderId) {
+    const order = (window.latestOnlineOrders || []).find(o => String(o.id) === String(orderId));
+    if (!order) return;
+    const isArReject = localStorage.getItem('pos_language') === 'ar';
+    if (!(await window.confirmAsync(isArReject
+        ? `رفض طلب الأونلاين #${order.receiptNo}؟ لن يتحول إلى فاتورة.`
+        : `Reject online order #${order.receiptNo}? It will not become an invoice.`))) return;
+    try {
+        const result = await window.apiFetch(`/kitchen/reject/${encodeURIComponent(orderId)}`, { method: 'POST' });
+        if (result && result.success) {
+            window.latestOnlineOrders = (window.latestOnlineOrders || []).filter(o => String(o.id) !== String(orderId));
+            renderOnlineOrdersList();
+            if (window.showToast) window.showToast(`تم رفض الطلب #${order.receiptNo}`, 'success');
+            fetchOnlineOrders();
+        } else {
+            posAlert('The order could not be rejected: ' + ((result && result.error) || 'unknown error'), 'تعذر رفض الطلب: ' + ((result && result.error) || 'خطأ غير معروف'));
+        }
+    } catch (err) {
+        let message = err.message || String(err);
+        try { const parsed = JSON.parse(message); if (parsed && parsed.error) message = parsed.error; } catch (e) { }
+        posAlert('The order could not be rejected: ' + message, 'تعذر رفض الطلب: ' + message);
+    }
+}
+window.rejectOnlineOrder = rejectOnlineOrder;
+
+
+function openOnlineOrders() {
+    stopTitleBlink();
+    const modal = document.getElementById('onlineOrdersModal');
+    if (modal) modal.style.display = 'flex';
+
+    // Mark current orders as acknowledged
+    if (window.latestOnlineOrders && window.latestOnlineOrders.length > 0) {
+        try {
+            const currentIds = window.latestOnlineOrders.map(o => String(o.id || o._id));
+            let existing = JSON.parse(localStorage.getItem('pos_acknowledged_online_orders') || '[]');
+            const combined = Array.from(new Set([...existing, ...currentIds]));
+            localStorage.setItem('pos_acknowledged_online_orders', JSON.stringify(combined.slice(-200)));
+        } catch (e) {}
+    }
+
+    renderOnlineOrdersList();
+}
+
+async function resumeOnlineOrder(orderId) {
+    if(currentKitchenDraft)return posAlert('Finish or close the open kitchen order before resuming another order.', 'اقفل طلب المطبخ المفتوح الأول قبل ما ترجع طلب تاني.');
+    const order = window.latestOnlineOrders.find(o => o.id === orderId);
+    if (!order) return;
+
+    if (cart.length > 0 && !(await posConfirm('Resume this online order? The current cart will be cleared.', 'ترجع الطلب الأونلاين ده؟ السلة الحالية هتتمسح.', { titleAr: 'استرجاع طلب أونلاين', titleEn: 'Resume online order', okAr: 'استرجاع', okEn: 'Resume' }))) return;
+
+    cart = order.items.map(i => ({
+        product_id: i.productId,
+        code: i.productCode,
+        name: i.name,
+        sizeName: i.sizeName || '',
+        price: i.price,
+        qty: i.qty,
+        cost: i.cost || 0,
+        note: i.note || '',
+        addons: i.addons || []
+    }));
+
+    currentOnlineOrderId = order.id;
+    
+    // Set Order Type
+    const radios = document.querySelectorAll('input[name="orderType"]');
+    radios.forEach(r => {
+        if (r.value === order.orderType) r.checked = true;
+    });
+    if (typeof toggleOrderType === 'function') toggleOrderType();
+
+    // Set Customer Info if Delivery
+    if (order.orderType === 'delivery') {
+        if (typeof order.deliveryFee !== 'undefined' && order.deliveryFee !== null) {
+            currentDeliveryFee = parseFloat(order.deliveryFee) || 0;
+        }
+        if (order.customer) {
+            currentCustomer = { 
+                id: order.customer.id || order.customer.mobile, 
+                name: order.customer.name, 
+                mobile: order.customer.mobile 
+            };
+            selectedAddress = order.customer.address;
+            const selDisp = document.getElementById('selectedCustomerDisplay');
+            if (selDisp) {
+                selDisp.style.display = 'block';
+                document.getElementById('selCustName').textContent = currentCustomer.name;
+                document.getElementById('selCustMobile').textContent = currentCustomer.mobile;
+            }
+            const posCustLabel = document.getElementById('posCustomerLabel');
+            if (posCustLabel) posCustLabel.textContent = [currentCustomer.name, currentCustomer.mobile].filter(Boolean).join(' \u2022 ') || '\u2014';
+        }
+    }
+
+    updateCartDisplay();
+    document.getElementById('onlineOrdersModal').style.display = 'none';
+}
+
+async function printReceiptPreview() {
+    if (cart.length === 0) return posAlert('The cart is empty.', 'السلة فاضية.');
+
+    const orderType = document.querySelector('input[name="orderType"]:checked')?.value || 'take_away';
+    const salesmanSelect = document.getElementById('salesmanSelect');
+    const salesman = salesmanSelect?.value || '';
+    const tableSelect = document.getElementById('tableSelect');
+    const tableId = tableSelect?.value || null;
+    const tableName = tableId ? (tableSelect.options[tableSelect.selectedIndex]?.text || '') : null;
+
+    // Resolve Cashier Name
+    const currentUser = (typeof getCurrentUser === 'function') ? getCurrentUser() : {};
+    let cashierName = currentUser.fullName || currentUser.username || "Staff";
+    if (window.DB && window.DB.getEmployees) {
+      const employees = window.DB.getEmployees();
+      const linkedEmp = employees.find(e => e.linkedUser === currentUser.username);
+      if (linkedEmp) cashierName = linkedEmp.name;
+    }
+
+    // Recalculate totals matching updateCartSummary / processSale
+    let subtotal = 0;
+    let discountTotal = 0;
+    cart.forEach(item => {
+      let itemTotal = item.qty * item.price;
+      let disc = 0;
+      if (item.discount?.type === "percent") disc = itemTotal * (item.discount.value / 100);
+      else if (item.discount?.type === "value") disc = currentKitchenDraft ? Number(item.discount.value) : item.discount.value;
+      subtotal += itemTotal;
+      discountTotal += disc;
+    });
+
+    let globalDiscountAmt = 0;
+    const currentSubTotalAfterItemDiscounts = subtotal - discountTotal;
+    if (globalDiscountType === "percent") {
+      globalDiscountAmt = currentSubTotalAfterItemDiscounts * (globalDiscountValue / 100);
+    } else if (globalDiscountType === "value") {
+      globalDiscountAmt = globalDiscountValue;
+    }
+    discountTotal += globalDiscountAmt;
+
+    const totalAfterDiscount = subtotal - discountTotal;
+
+    const appliedTaxes = (currentOrderTaxes || []).map(tax => ({
+      id: tax._id || tax.id,
+      name: tax.name,
+      percentage: tax.percentage,
+      amount: totalAfterDiscount * (tax.percentage / 100)
+    }));
+    const taxTotal = appliedTaxes.reduce((sum, t) => sum + t.amount, 0);
+
+    const fee = (orderType === 'delivery' && typeof currentDeliveryFee !== 'undefined') ? (parseFloat(currentDeliveryFee) || 0) : 0;
+    const grandTotal = totalAfterDiscount + taxTotal + fee;
+
+    // Full object for preview printing
+    const previewSale = {
+        id: 'preview_receipt',
+        receiptNo: 'PREVIEW',
+        date: new Date().toISOString(),
+        items: cart,
+        total: parseFloat(grandTotal.toFixed(2)),
+        subtotal: parseFloat(subtotal.toFixed(2)),
+        discount: parseFloat(discountTotal.toFixed(2)),
+        tax: parseFloat(taxTotal.toFixed(2)),
+        appliedTaxes: appliedTaxes,
+        deliveryFee: parseFloat(fee.toFixed(2)),
+        cashier: cashierName,
+        salesman: salesman,
+        orderType: orderType,
+        tableId: tableId,
+        tableName: tableName,
+        method: 'cash',
+        customer: (orderType === 'delivery' && currentCustomer) ? {
+          id: currentCustomer.id,
+          name: currentCustomer.name,
+          mobile: currentCustomer.mobile,
+          address: selectedAddress
+        } : (currentCustomer ? {
+          id: currentCustomer.id,
+          name: currentCustomer.name,
+          mobile: currentCustomer.mobile
+        } : null)
+    };
+
+    // Delivery work belongs to the Delivery board, not the local hold list.
+    if (orderType === 'delivery') {
+        try {
+            await ensureDeliveryTicket(previewSale);
+        } catch (e) {
+            posAlert('The delivery ticket was not saved: ' + (e.message || e), 'تذكرة التوصيل متحفظتش: ' + (e.message || e));
+            return;
+        }
+    }
+
+    // Use existing print stored receipt if possible
+    const tempId = 'preview_receipt';
+    localStorage.setItem(tempId, JSON.stringify(previewSale));
+    
+    if (typeof window.printStoredReceipt === 'function') {
+        // A pre-bill is not a sale: it prints, but it must not open the cash drawer.
+        window.printStoredReceipt(tempId, { drawer: false });
+    } else {
+        posAlert('The print engine is not loaded on this device.', 'برنامج الطباعة مش محمّل على الجهاز ده.');
+    }
+}
+
+async function sendToKitchen() {
+    if (cart.length === 0) return posAlert('The cart is empty.', 'السلة فاضية.');
+
+    if (currentOnlineOrderId) {
+        try {
+            const res = await window.apiFetch(`/kitchen/preparing/${currentOnlineOrderId}`, {
+                method: 'POST'
+            });
+            if (res.success) {
+                window.showToast('Order sent to kitchen!', 'success');
+            }
+        } catch (e) {
+            posAlert('The order was not sent to the kitchen: ' + (e.message || ''), 'الطلب ماتبعتش للمطبخ: ' + (e.message || ''));
+        }
+    } else {
+        return await sendOrdinaryKitchenDraft();
+    }
+}
+
+window.openOnlineOrders = openOnlineOrders;
+window.resumeOnlineOrder = resumeOnlineOrder;
+window.printReceiptPreview = printReceiptPreview;
+window.sendToKitchen = sendToKitchen;
+window.fetchOnlineOrders = fetchOnlineOrders;
+
+window.addEventListener('SystemDataReady', () => {
+  loadProducts();
+  loadSalesmen();
+  loadTables();
+  checkShift();
+  if (window.getCurrentUser) {
+    const user = window.getCurrentUser();
+    if (user && (user.fullName || user.username)) {
+      const nameEl = document.getElementById('currentUserName');
+      if (nameEl) nameEl.textContent = user.fullName || user.username;
+    }
+  }
+  fetchOnlineOrders();
+  if (!window._onlineOrdersPollTimer) {
+    window._onlineOrdersPollTimer = setInterval(fetchOnlineOrders, 5000);
+  }
+});
+
+// ⚡ Instant Cross-Tab Order Alerts (BroadcastChannel & localStorage StorageEvent)
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    const ordersChannel = new BroadcastChannel('tashgheel_orders_channel');
+    ordersChannel.onmessage = (event) => {
+      if (event && event.data && event.data.type === 'NEW_ONLINE_ORDER') {
+        console.log('⚡ Instant online order received via BroadcastChannel');
+        fetchOnlineOrders();
+      }
+    };
+  }
+} catch (e) {
+  console.warn('BroadcastChannel setup error:', e);
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'pos_new_online_order_ping' && e.newValue) {
+    console.log('⚡ Instant online order received via StorageEvent');
+    fetchOnlineOrders();
+  }
+});
+
+// ===================== DELIVERY TICKETS =====================
+// A ticket is created the moment the pre-bill is printed and closed when the
+// invoice is completed. The Delivery board reads these, so delivery work no
+// longer waits in the local hold list.
+async function ensureDeliveryTicket(sale) {
+  const payload = {
+    id: currentDeliveryTicketId || undefined,
+    driverName: sale.salesman || '',
+    customer: sale.customer ? {
+      name: sale.customer.name || '',
+      mobile: sale.customer.mobile || '',
+      address: sale.customer.address || ''
+    } : {},
+    items: (sale.items || []).map(i => ({
+      name: i.name || '',
+      qty: i.qty || 1,
+      price: Number(i.price) || 0,
+      addons: (i.addons || []).map(a => ({ name: a.name || '', qty: a.qty || 1 })),
+      note: i.note || ''
+    })),
+    total: Number(sale.total) || 0,
+    deliveryFee: Number(sale.deliveryFee) || 0,
+    note: sale.note || ''
+  };
+  const res = await window.apiFetch('/delivery', { method: 'POST', body: JSON.stringify(payload) });
+  if (!res || !res.ticket || !res.ticket.id) throw new Error((res && res.error) || 'No ticket returned');
+  currentDeliveryTicketId = res.ticket.id;
+  return res.ticket;
+}
+
+async function closeDeliveryTicket(saleId) {
+  if (!currentDeliveryTicketId) return;
+  const id = currentDeliveryTicketId;
+  currentDeliveryTicketId = null;
+  try {
+    await window.apiFetch(`/delivery/${id}/close`, { method: 'POST', body: JSON.stringify({ saleId: saleId || null }) });
+  } catch (e) {
+    console.warn('Delivery ticket close failed', e);
+  }
+}
+
+async function loadDeliveryTicket(id) {
+  const res = await window.apiFetch(`/delivery/${id}`);
+  const ticket = res && res.ticket;
+  if (!ticket) throw new Error('Ticket not found');
+  if (ticket.status !== 'open') throw new Error('This delivery ticket is already closed');
+  cart = (ticket.items || []).map(i => ({
+    product_id: i.id || i.name,
+    code: '',
+    name: i.name,
+    qty: i.qty,
+    price: i.price,
+    basePrice: i.price,
+    cost: 0,
+    sizeId: null,
+    sizeName: '',
+    discount: { type: 'none', value: 0 },
+    note: i.note || '',
+    addons: i.addons || []
+  }));
+  currentDeliveryTicketId = ticket.id;
+  if (ticket.customer && ticket.customer.name) selectCustomer({ id: null, name: ticket.customer.name, mobile: ticket.customer.mobile || '' });
+  else clearSelectedCustomer();
+  if (ticket.customer && ticket.customer.address) setAddressAndFee(ticket.customer.address);
+  const radio = document.querySelector('input[name="orderType"][value="delivery"]');
+  if (radio) { radio.checked = true; toggleOrderType(); }
+  const sel = document.getElementById('salesmanSelect');
+  if (sel && ticket.driverName) {
+    const opt = [...sel.options].find(o => (o.text || '').trim() === ticket.driverName.trim());
+    if (opt) sel.value = opt.value;
+  }
+  updateCartDisplay();
+  window.showToast && window.showToast('Delivery order loaded', 'success');
+}
+
+window.addEventListener('load', async () => {
+  const ticketParam = new URLSearchParams(location.search).get('ticket');
+  if (!ticketParam) return;
+  try { await loadDeliveryTicket(ticketParam); }
+  catch (e) { posAlert('The delivery ticket could not be opened: ' + (e.message || e), 'تذكرة التوصيل مفتحتش: ' + (e.message || e)); }
+});
