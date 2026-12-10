@@ -1549,8 +1549,16 @@
         border-radius: 18px 0 0 18px !important;
       }
       /* landscape has half the height, so the menu strip and the extra actions give way first */
-      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 0 !important; flex: 1 1 0% !important; }
-      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #cartMoreActions { max-height: 30vh; }
+      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 40vh !important; flex: 1 1 auto !important; }
+      #cartSidebar.pos-cart-sheet.pos-cart-more > div.flex-1 { min-height: 0 !important; }
+      /* the footer never shrinks, so the total and the pay row can never be clipped or covered */
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 { flex: 0 0 auto !important; overflow: visible !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #cartMoreActions { flex: 0 1 auto !important; min-height: 0 !important; max-height: 18vh !important; overflow-y: auto !important; }
+      /* short landscape: the customer picker and the note give the list their height back */
+      #cartSidebar.pos-cart-sheet #salesmanSection,
+      #cartSidebar.pos-cart-sheet #orderNoteInput { display: none !important; }
+      #cartSidebar.pos-cart-sheet > div.flex-1 > div.flex.gap-2.shrink-0 > label > div { padding: 2px 0 !important; }
+      #cartSidebar.pos-cart-sheet > div.flex-1 > div.flex.gap-2.shrink-0 .material-symbols-outlined { font-size: 14px !important; }
     }
   </style>
 </body>
