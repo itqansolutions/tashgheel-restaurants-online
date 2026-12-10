@@ -269,8 +269,9 @@ try {
 Check 'a test printer is available to time a receipt' $timingReady $timingPrinter
 
 if ($timingReady) {
-  $rows = (1..24 | ForEach-Object { '<tr><td>صنف ' + $_ + '</td><td>12.50</td></tr>') -join ''
-  $receiptHtml = '<html><head><meta charset="utf-8"><style>body{font-family:Arial;font-size:12px;width:72mm}td{padding:1px}</style></head><body><h2>Tashgheel</h2><table>' + $rows + '</table><p>Total 300.00</p></body></html>'
+  $rowText = ''
+  foreach ($n in 1..24) { $rowText = $rowText + '<tr><td>Item ' + $n + '</td><td>12.50</td></tr>' }
+  $receiptHtml = '<html><body><h2>Tashgheel</h2><table>' + $rowText + '</table><p>Total 300.00</p></body></html>'
   $timingLines = @()
   $okCount = 0
   for ($i = 1; $i -le 3; $i++) {
