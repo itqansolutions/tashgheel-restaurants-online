@@ -1668,6 +1668,7 @@ function holdTransaction() {
  * "nothing to do". */
 let openKitchenDraftIds = [];
 let openDraftCountRequest = null;
+let openDraftRetryTimer = null;
 
 function paintPendingCount() {
   /* A cart parked after it went to the kitchen carries that kitchen order's id, and
@@ -1683,16 +1684,27 @@ function paintPendingCount() {
   if (headerBadge) headerBadge.textContent = count;
 }
 
-function refreshOpenDraftCount() {
+function refreshOpenDraftCount(attempt) {
   if (openDraftCountRequest) return openDraftCountRequest;
+  const tries = Number(attempt) || 0;
   openDraftCountRequest = (async () => {
     try {
-      if (typeof apiFetch !== 'function') return;
+      if (typeof apiFetch !== 'function') throw new Error('api not ready');
       const drafts = await apiFetch('/kitchen-drafts');
-      openKitchenDraftIds = Array.isArray(drafts) ? drafts.map(d => String(d.id)) : [];
+      if (!Array.isArray(drafts)) throw new Error('unexpected kitchen draft list');
+      openKitchenDraftIds = drafts.map(d => String(d.id));
       paintPendingCount();
     } catch (e) {
-      /* the held half still shows; the kitchen half keeps its last known value */
+      /* The parked carts are already counted, so a failed kitchen read leaves the
+       * badge short by exactly the orders the panel lists under مفتوحة على المطبخ:
+       * seven parked carts and one open kitchen order read as seven. Say nothing,
+       * keep the last known kitchen half, and read it again in a moment. */
+      if (tries < 3 && !openDraftRetryTimer) {
+        openDraftRetryTimer = setTimeout(function () {
+          openDraftRetryTimer = null;
+          refreshOpenDraftCount(tries + 1);
+        }, 2000);
+      }
     } finally {
       openDraftCountRequest = null;
     }
@@ -4104,6 +4116,12 @@ if (document.readyState === 'loading') {
 } else {
   paintReceiptPrintPill();
 }
+
+/* A till left open on the desk catches up when the cashier comes back to it, so the
+ * badge is not a number from this morning. */
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && typeof updatePendingCount === 'function') updatePendingCount();
+});
 
 async function confirmLogout() {
   if (await posConfirm(t('logout_confirm') || 'Log out now?', 'تسجل خروج دلوقتي؟', { titleAr: 'تسجيل الخروج', titleEn: 'Log out', okAr: 'خروج', okEn: 'Log out' })) {
