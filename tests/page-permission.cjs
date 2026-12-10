@@ -118,6 +118,26 @@ const staff = (allowedPages, extra) => Object.assign({
         check('guarded: ' + line.split(',')[0], orders.includes(line));
     }
 
+    // ---- the kitchen screen answers to its own permission ----
+    const index = require('fs').readFileSync(path.join(repo, 'server', 'index.js'), 'utf8');
+    const kitchenMount = index.split('\n').find(l => l.includes("'/api/dine-in/kitchen'"));
+    check('the kitchen display is guarded', kitchenMount && kitchenMount.includes("pagePermission('kitchen.html')"), kitchenMount);
+    const drafts = require('fs').readFileSync(path.join(repo, 'server', 'routes', 'kitchen-drafts.js'), 'utf8');
+    check('moving a kitchen order to ready is guarded', /router\.post\('\/:id\/status',requireKitchen/.test(drafts));
+    /* Void stays open: the till voids an open kitchen order from its held list, and a
+     * cashier without the kitchen screen must still be able to clear it. */
+    const voidLine = drafts.split('\n').find(l => l.includes("router.post('/:id/void'"));
+    check('void stays open for the till', voidLine && !voidLine.includes('requireKitchen'), voidLine);
+    const createLine = drafts.split('\n').find(l => l.includes("router.post('/',"));
+    check('sending an order to the kitchen stays open', createLine && !createLine.includes('requireKitchen'), createLine);
+
+    userRow = { allowedPages: ['pos.html', 'kitchen.html', 'tables-v1'] };
+    check('a saved account with the kitchen screen is let through',
+        (await run(pagePermission('kitchen.html'), staff())).passed === true);
+    userRow = { allowedPages: ['pos.html', 'tables-v1'] };
+    check('a saved account without it is refused',
+        (await run(pagePermission('kitchen.html'), staff())).status === 403);
+
     // ---- a guard that cannot read must not stop a sale ----
     readThrows = true;
     const broken = await run(tables, staff());

@@ -97,7 +97,9 @@ app.use('/api/tables/by-code', require('./routes/qr-public'));                  
 const pagePermission = require('./middleware/pagePermission');
 app.use('/api/tables', auth, branchScope, pagePermission('tables.html', { methods: ['POST', 'PUT', 'PATCH', 'DELETE'] }), require('./routes/tables')); // Table management (staff only)
 app.use('/api/orders', qrAuth, require('./routes/orders'));                        // Orders (staff + customer QR) — auth handled by qrAuth
-app.use('/api/dine-in/kitchen', auth, branchScope, require('./routes/kitchen-orders')); // Kitchen display (staff only)
+// The kitchen display answers to the Kitchen permission: the screen and the status it
+// sets are the kitchen's own, and nothing on the till calls either route.
+app.use('/api/dine-in/kitchen', auth, branchScope, pagePermission('kitchen.html'), require('./routes/kitchen-orders')); // Kitchen display (staff only)
 
 app.use('/api/kitchen-drafts', auth, branchScope, require('./routes/kitchen-drafts'));
 app.use('/api/delivery', auth, roleGuard, branchScope, require('./routes/delivery-tickets')); // Delivery board (pre-bill to invoice close)
