@@ -15,7 +15,8 @@
    * cannot be granted from the screen, and an unknown key in the database is ignored
    * rather than shown as a checkbox nobody can explain. */
   const PAGES = [
-    { key: 'pos.html', ar: 'نقطة البيع', note: 'الكاشير والطلبات، ومعاها التوصيل والطاولات والدليفري' },
+    { key: 'pos.html', ar: 'نقطة البيع', note: 'الكاشير والطلبات، ومعاها التوصيل' },
+    { key: 'tables.html', ar: 'الترابيزات', note: 'الطلبات على الطاولة، ومن غيرها مفيش صالة خالص' },
     { key: 'products.html', ar: 'قائمة الطعام', note: '' },
     { key: 'inventory.html', ar: 'المخزون', note: '' },
     { key: 'kitchen.html', ar: 'المطبخ', note: '' },
@@ -59,6 +60,45 @@
     if (ROLE_LABELS[key]) return ROLE_LABELS[key];
     const raw = String(role == null ? '' : role).trim();
     return raw || 'بدون دور';
+  }
+
+  /* The Tables permission is new. An account that has never been saved since this
+   * key existed has no tables.html in its list, and reading that as "no dine-in"
+   * would take the tables screen and the dine-in order type away from every cashier
+   * the moment this ships. So: pos.html with no tables.html entry and no marker
+   * below means "not decided yet" and keeps the dine-in it has today. Every save
+   * from now on writes the marker into the list, and from then on a missing
+   * tables.html is a real refusal with no fallback. The same rule lives in
+   * js/shared-nav.js for the menu and in the server guard; keep the three equal. */
+  const PAGES_MARKER = 'tables-v1';
+  const TABLES_PAGE = 'tables.html';
+
+  function rawKeys(pages) {
+    return (Array.isArray(pages) ? pages : []).map(function (p) {
+      return String(p == null ? '' : p).trim().toLowerCase();
+    }).filter(Boolean);
+  }
+
+  /* What this account may actually open. */
+  function effectivePages(pages) {
+    const list = normalize(pages);
+    const raw = rawKeys(pages);
+    if (raw.indexOf(PAGES_MARKER) !== -1) return list;
+    if (list.indexOf(TABLES_PAGE) === -1 && list.indexOf('pos.html') !== -1) list.push(TABLES_PAGE);
+    return list;
+  }
+
+  /* Has this account been saved since the Tables permission shipped? Until it has,
+   * nothing on the server refuses it a page: it keeps exactly the access it has today. */
+  function isDecided(pages) {
+    return rawKeys(pages).indexOf(PAGES_MARKER) !== -1;
+  }
+
+  /* What gets written back to the database for this account. */
+  function storedPages(pages) {
+    const list = normalize(pages);
+    if (list.length) list.push(PAGES_MARKER);
+    return list;
   }
 
   /* Keep only pages that exist, in the screen's order, each once. */
@@ -141,6 +181,11 @@
     roleLabel: roleLabel,
     hasFullAccess: hasFullAccess,
     normalize: normalize,
+    effectivePages: effectivePages,
+    isDecided: isDecided,
+    storedPages: storedPages,
+    PAGES_MARKER: PAGES_MARKER,
+    TABLES_PAGE: TABLES_PAGE,
     pageLabel: pageLabel,
     describeAccess: describeAccess,
     validateSave: validateSave

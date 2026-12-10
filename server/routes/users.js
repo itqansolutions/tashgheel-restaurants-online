@@ -115,7 +115,9 @@ router.post('/', async (req, res) => {
                 active: true,
                 createdBy: req.user.id,
                 defaultBranchId: effDefault,
-                allowedPages: allowedPages || [],
+                /* Every save from now on carries the marker, so a later save that
+                 * leaves Tables unticked really takes it away. */
+                allowedPages: allowedPages && allowedPages.length ? UserPermissions.storedPages(allowedPages) : (allowedPages || []),
                 branches: effBranchIds.length ? {
                     connect: effBranchIds.map(id => ({ id }))
                 } : undefined
@@ -176,7 +178,7 @@ router.put('/:id', async (req, res) => {
         if (fullName) updateData.fullName = fullName;
         if (role) updateData.role = role;
         if (defaultBranchId !== undefined) updateData.defaultBranchId = defaultBranchId;
-        if (allowedPages) updateData.allowedPages = allowedPages;
+        if (allowedPages) updateData.allowedPages = allowedPages.length ? UserPermissions.storedPages(allowedPages) : allowedPages;
 
         if (password) {
             const salt = await bcrypt.genSalt(10);

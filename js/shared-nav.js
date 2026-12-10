@@ -58,9 +58,11 @@ const navigationTranslations = {
  * cashier with two permissions gets two entries and nothing else. */
 const NAV_PERMISSION_OF = {
     'pos.html': 'pos.html',
-    'dine-in.html': 'pos.html',
+    /* Dine-in and the tables screens answer to the Tables permission, not to the
+     * till's: taking dine-in from someone must not mean taking the till too. */
+    'dine-in.html': 'tables.html',
     'delivery.html': 'pos.html',
-    'tables.html': 'pos.html',
+    'tables.html': 'tables.html',
     'products.html': 'products.html',
     'inventory.html': 'inventory.html',
     'kitchen.html': 'kitchen.html',
@@ -103,9 +105,15 @@ window.navAllowedPages = function () {
     /* Only the granted list counts. Nothing granted shows the till and nothing else;
      * a role never invents permissions, because a new account with no boxes ticked
      * then looked like a manager. */
-    let pages = Array.isArray(user && user.allowedPages) ? user.allowedPages.slice() : [];
+    let pages = Array.isArray(user && user.allowedPages) ? user.allowedPages.map(p => String(p).toLowerCase()) : [];
     if (!pages.length) pages = ['pos.html'];
-    return new Set(pages.map(p => String(p).toLowerCase()));
+    /* Same rule as UserPermissions.effectivePages on the server: an account saved
+     * before the Tables permission existed keeps the dine-in it has today, and the
+     * marker written by every save since ends that fallback for that account. */
+    if (pages.indexOf('tables-v1') === -1 && pages.indexOf('tables.html') === -1 && pages.indexOf('pos.html') !== -1) {
+        pages.push('tables.html');
+    }
+    return new Set(pages);
 };
 
 function navMayOpen(item, allowed) {
@@ -447,7 +455,12 @@ window.applyNavFeatureFlags = function () {
 window.applyPosHeaderFeatureFlags = function () {
     const settings = readShopSettings();
     if (!settings) return false; // nothing known yet, leave the header alone
-    const dineInOn = settings.enableDineIn !== false;
+    /* Dine-in needs the shop to sell it and this account to be allowed the Tables
+     * page. A session that has not arrived yet is not a refusal: the chip stays as
+     * it is and the next pass decides. */
+    const allowed = window.navAllowedPages();
+    const tablesAllowed = allowed === null || allowed.size === 0 || allowed.has('tables.html');
+    const dineInOn = settings.enableDineIn !== false && tablesAllowed;
     const btn = document.getElementById('posTablesBtn');
     if (btn) btn.style.display = dineInOn ? '' : 'none';
     /* The same flag decides whether dine-in is an order type at all. */

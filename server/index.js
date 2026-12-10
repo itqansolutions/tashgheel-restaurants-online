@@ -92,7 +92,10 @@ const qrAuth = require('./middleware/qrAuth');
 //   1. Customer QR tokens don't send x-branch-id header
 //   2. req.user is undefined for customer tokens, which crashes branchScope
 app.use('/api/tables/by-code', require('./routes/qr-public'));                    // Public QR session (rate limited, no staff login)
-app.use('/api/tables', auth, branchScope, require('./routes/tables'));             // Table management (staff only)
+// Table management is a back-office job: it answers to the Tables permission on
+// writes, while reading the floor plan stays open for any signed-in screen.
+const pagePermission = require('./middleware/pagePermission');
+app.use('/api/tables', auth, branchScope, pagePermission('tables.html', { methods: ['POST', 'PUT', 'PATCH', 'DELETE'] }), require('./routes/tables')); // Table management (staff only)
 app.use('/api/orders', qrAuth, require('./routes/orders'));                        // Orders (staff + customer QR) — auth handled by qrAuth
 app.use('/api/dine-in/kitchen', auth, branchScope, require('./routes/kitchen-orders')); // Kitchen display (staff only)
 

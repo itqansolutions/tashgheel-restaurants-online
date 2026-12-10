@@ -55,7 +55,11 @@ function loadNav(user, opts) {
   check('it hides the admin panel', !/href="admin\.html"/.test(html));
   check('it hides receipts', !/href="receipts\.html"/.test(html));
   const allowed = sandbox.window.navAllowedPages();
-  check('the permission set is the two pages', allowed && allowed.size === 2, allowed && [...allowed].join(','));
+  /* An account saved before the Tables permission existed keeps the dine-in it has
+   * today, so the set carries tables.html on top of the two granted pages. */
+  check('the permission set is the two pages plus the tables fallback',
+    allowed && allowed.size === 3 && allowed.has('pos.html') && allowed.has('customers.html') && allowed.has('tables.html'),
+    allowed && [...allowed].join(','));
 }
 
 // ---------- an admin sees everything ----------
@@ -80,7 +84,8 @@ function loadNav(user, opts) {
   // A brand new account whose role usually means more must not be given more.
   const sandbox = loadNav({ role: 'manager', allowedPages: [] });
   const set = sandbox.window.navAllowedPages();
-  check('a manager with nothing granted gets the till only', set && set.size === 1 && set.has('pos.html'), set && [...set].join(','));
+  check('a manager with nothing granted gets the till only',
+    set && set.size === 2 && set.has('pos.html') && set.has('tables.html'), set && [...set].join(','));
   const html = sandbox.renderNavigation('pos');
   check('a manager with nothing granted sees no reports', !/href="reports\.html"/.test(html));
 }
@@ -94,6 +99,27 @@ function loadNav(user, opts) {
   check('but not the kitchen screen', !/href="kitchen\.html"/.test(html));
 }
 
+// ---------- once an account is saved, its list is the whole story ----------
+{
+  // Saved since the Tables permission shipped, with Tables left unticked: no tables
+  // screen, no dine-in, and the till and delivery are untouched.
+  const sandbox = loadNav({ role: 'cashier', allowedPages: ['pos.html', 'tables-v1'] });
+  const set = sandbox.window.navAllowedPages();
+  check('a saved list without tables drops the tables screen', set && !set.has('tables.html'), set && [...set].join(','));
+  check('and drops dine-in with it', set && !set.has('dine-in.html'));
+  const html = sandbox.renderNavigation('pos');
+  check('the menu no longer offers dine-in', !/href="dine-in\.html"/.test(html));
+  check('the menu still offers delivery', /href="delivery\.html"/.test(html));
+}
+{
+  // The same list with Tables ticked keeps both.
+  const sandbox = loadNav({ role: 'cashier', allowedPages: ['pos.html', 'tables.html', 'tables-v1'] });
+  const set = sandbox.window.navAllowedPages();
+  check('a saved list with tables keeps them', set && set.has('tables.html'));
+  const html = sandbox.renderNavigation('pos');
+  check('and keeps dine-in in the menu', /href="dine-in\.html"/.test(html));
+}
+
 // ---------- every gated page is gated on the page itself ----------
 {
   const auth = read('js/auth.js');
@@ -101,8 +127,10 @@ function loadNav(user, opts) {
     const inList = new RegExp("'" + page.replace('.', '\\.') + "'").test(auth.split('const securedPages')[1].split('];')[0]);
     check('auth gates ' + page, inList);
   }
-  check('the POS screens map to the POS permission',
-    /else if \(\['dine-in\.html', 'delivery\.html', 'tables\.html'\]\.includes\(path\)\) permPath = 'pos\.html';/.test(auth));
+  check('dine-in and the tables screens map to the Tables permission',
+    /else if \(\['dine-in\.html', 'tables\.html'\]\.includes\(path\)\) permPath = 'tables\.html';/.test(auth));
+  check('delivery still maps to the POS permission',
+    /else if \(path === 'delivery\.html'\) permPath = 'pos\.html';/.test(auth));
   check('the admin bypass is still there', /Bypassing Enforcement/.test(auth));
   check('a refused session save does not restore the previous session',
     /const rollback = \(\) => \{\s*if \(key === 'session'\) return;/.test(auth));
@@ -153,7 +181,9 @@ function loadNav(user, opts) {
   // menu is drawn before the session is verified: it must not borrow the old role.
   const sandbox = loadNav({ role: 'cashier', allowedPages: ['pos.html', 'customers.html'] }, { store: [['role', 'admin']] });
   const allowed = sandbox.window.navAllowedPages();
-  check('a stored admin role does not leak to the next user', allowed !== null && allowed.size === 2, allowed && [...allowed].join(','));
+  check('a stored admin role does not leak to the next user',
+    allowed !== null && allowed.size === 3 && !allowed.has('admin.html') && !allowed.has('reports.html'),
+    allowed && [...allowed].join(','));
   const html = sandbox.renderNavigation('pos');
   check('the next user does not see reports', !/href="reports\.html"/.test(html));
   check('the next user does not see the admin panel', !/href="admin\.html"/.test(html));

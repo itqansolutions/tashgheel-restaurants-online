@@ -91,7 +91,12 @@ const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
   check('create refuses a locked-out account', /accessRefusal\(\{[\s\S]{0,300}role: role/.test(route));
   check('update checks the row as it will be after the save', /pages: allowedPages !== undefined \? allowedPages : \(user\.allowedPages \|\| \[\]\)/.test(route));
   check('the refusal carries the reason and a code', /res\.status\(400\)\.json\(\{ msg: refusal\.ar, code: refusal\.code/.test(route));
-  check('the route still keeps role and pages as the stored truth', /allowedPages: allowedPages \|\| \[\]/.test(route) && /updateData\.allowedPages = allowedPages/.test(route));
+  check('the route still keeps role and pages as the stored truth',
+    /allowedPages: allowedPages && allowedPages\.length \? UserPermissions\.storedPages\(allowedPages\)/.test(route) &&
+    /updateData\.allowedPages = allowedPages\.length \? UserPermissions\.storedPages\(allowedPages\) : allowedPages/.test(route));
+  /* Every save carries the marker, so the account's list becomes the whole truth from
+   * then on and the dine-in fallback stops applying to it. */
+  check('every save writes the tables marker', /storedPages\(allowedPages\)/.test(route) && /PAGES_MARKER = 'tables-v1'/.test(read('js/user-permissions.js')));
 
   const sw = read('sw.js');
   check('the new file is cached for offline tills', /'\/js\/user-permissions\.js'/.test(sw));

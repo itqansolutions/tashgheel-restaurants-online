@@ -161,6 +161,7 @@ const translations = {
     save_changes: { en: "Save Changes", ar: "حفظ التعديلات" },
     cancel_edit: { en: "Cancel Edit", ar: "إلغاء التعديل" },
     perm_pos: { en: "POS", ar: "نقطة البيع" },
+    perm_tables: { en: "Tables", ar: "الترابيزات" },
     perm_products: { en: "Menu", ar: "قائمة الطعام" },
     perm_inventory: { en: "Inventory", ar: "المخزون" },
     perm_kitchen: { en: "Kitchen", ar: "المطبخ" },

@@ -1663,6 +1663,16 @@ async function enforcePagePermissions() {
     // Default to empty array if undefined
     const allowed = (sessionUser.allowedPages || []).map(p => p.toLowerCase());
 
+    /* The Tables permission is new. An account saved before it existed has dine-in
+     * without a tables.html entry, and reading that as "no dine-in" would shut every
+     * cashier out of the tables screen the day this ships. So: no marker yet means the
+     * account keeps the dine-in it has today, and the marker every save now writes
+     * ends that for that account. Same rule as js/user-permissions.js and the server
+     * guard; keep the three equal. */
+    if (allowed.indexOf('tables-v1') === -1 && allowed.indexOf('tables.html') === -1 && allowed.indexOf('pos.html') !== -1) {
+        allowed.push('tables.html');
+    }
+
     console.log(`🔒 Enforcement: User=${sessionUser.username}, Path=${path}, Allowed=${JSON.stringify(allowed)}`);
 
     // Secured Pages List
@@ -1694,9 +1704,11 @@ async function enforcePagePermissions() {
     // The two vendor report pages follow the access of the vendors page.
     let permPath = path;
     if (path === 'vendor-report.html' || path === 'vendor-summary-report.html') permPath = 'vendors.html';
-    // The POS screens ride on the POS permission: a cashier allowed the till is allowed
-    // the table and delivery screens it opens, and nothing else.
-    else if (['dine-in.html', 'delivery.html', 'tables.html'].includes(path)) permPath = 'pos.html';
+    // The delivery screen rides on the POS permission. Dine-in and the tables screens
+    // answer to the Tables permission instead, so taking dine-in away from someone
+    // does not take the till with it.
+    else if (['dine-in.html', 'tables.html'].includes(path)) permPath = 'tables.html';
+    else if (path === 'delivery.html') permPath = 'pos.html';
     else if (path === 'test-settings.html') permPath = 'admin.html';
     if (securedPages.includes(path)) {
         // A page listed by its own name counts too, so a permission list written before
@@ -1706,9 +1718,7 @@ async function enforcePagePermissions() {
             alert('Access Denied: You do not have permission for this page. \nContact Admin.');
 
             // Redirect logic: Find first allowed secured page, or go to index/pos
-            const firstAllowed = sessionUser.allowedPages && sessionUser.allowedPages.length > 0
-                ? sessionUser.allowedPages[0]
-                : 'index.html';
+            const firstAllowed = (sessionUser.allowedPages || []).filter(p => String(p).toLowerCase().endsWith('.html'))[0] || 'index.html';
 
             window.location.href = firstAllowed;
             return;

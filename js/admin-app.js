@@ -362,8 +362,14 @@ document.addEventListener('DOMContentLoaded', () => {
       roleOther.value = u.role || '';
     }
 
+    /* Show what the account can actually open today, not just what was stored: an
+     * account saved before the Tables permission existed has dine-in without a
+     * tables.html entry, and a save here would otherwise take it away silently. */
+    const shownPages = (window.UserPermissions && typeof window.UserPermissions.effectivePages === 'function')
+      ? window.UserPermissions.effectivePages(u.allowedPages)
+      : (Array.isArray(u.allowedPages) ? u.allowedPages : []);
     accessBoxes().forEach(cb => {
-      cb.checked = Array.isArray(u.allowedPages) && u.allowedPages.includes(cb.value);
+      cb.checked = shownPages.includes(cb.value);
     });
 
     const branchSelect = document.getElementById('user-branch-select');

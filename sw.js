@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v86-users-screen-says-what-it-grants';
+const CACHE_NAME = 'tashgheel-cache-v87-tables-permission';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

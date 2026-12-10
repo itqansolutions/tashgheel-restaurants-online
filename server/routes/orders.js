@@ -104,7 +104,12 @@ async function lockedOrder(tx,req,allowLocked=false) {
     if(order.isLocked && !allowLocked) fail('The bill is being processed',423);
     return order;
 }
-router.post('/',async(req,res)=>{
+// Every route in this file is a table order (the table is required and checked), so
+// the Tables permission covers them. Settling an existing order does not: a bill that
+// is already open must always be closable, whatever the account may open today.
+const requireTables = require('../middleware/pagePermission')('tables.html');
+
+router.post('/',requireTables,async(req,res)=>{
     try {
         const order=await prisma.$transaction(async tx=>{
             await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${req.tenantId} FOR UPDATE`;
@@ -128,7 +133,7 @@ router.post('/',async(req,res)=>{
         });res.status(201).json({success:true,order:customerOrderView(req,order)});
     }catch(err){res.status(err.status||500).json({error:err.message});}
 });
-router.patch('/:id/items',async(req,res)=>{
+router.patch('/:id/items',requireTables,async(req,res)=>{
     try {
         const order=await prisma.$transaction(async tx=>{
             const order=await lockedOrder(tx,req);
@@ -149,7 +154,7 @@ router.patch('/:id/items',async(req,res)=>{
         });res.json({success:true,version:order.version,order:customerOrderView(req,order)});
     }catch(err){res.status(err.status||500).json({error:err.message});}
 });
-router.delete('/:id/items/:lineId',async(req,res)=>{
+router.delete('/:id/items/:lineId',requireTables,async(req,res)=>{
     try{
         await prisma.$transaction(async tx=>{
             const order=await lockedOrder(tx,req);const item=order.items.find(i=>i.lineId===req.params.lineId);
@@ -163,7 +168,7 @@ router.delete('/:id/items/:lineId',async(req,res)=>{
 });
 
 // @route  POST /api/orders/:id/send
-router.post('/:id/send',async(req,res)=>{
+router.post('/:id/send',requireTables,async(req,res)=>{
     try{
         const result=await prisma.$transaction(async tx=>{
             const order=await lockedOrder(tx,req);const pending=order.items.filter(i=>i.kitchenStatus==='pending');
