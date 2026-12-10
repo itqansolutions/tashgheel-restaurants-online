@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v75-delete-all';
+const CACHE_NAME = 'tashgheel-cache-v76-receipt-prints';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

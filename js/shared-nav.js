@@ -613,7 +613,7 @@ window.printHtml = function (html, opts) {
     // Local print agent on this PC: print silently to the mapped printer.
     // Anything that goes wrong falls through to the browser dialog below.
     if (window.PrintAgent && window.PrintAgent.isPaired() && agentPrinter) {
-        window.PrintAgent.printDocument(html, { printer: agentPrinter, kind: kind, title: o.title || 'Receipt', drawer: o.drawer })
+        window.PrintAgent.printDocument(window.stripSelfPrint(html), { printer: agentPrinter, kind: kind, title: o.title || 'Receipt', drawer: o.drawer })
             .then(function (res) {
                 if (res && res.printed) {
                     // The receipt is out; a drawer that did not open must still be said out loud.
@@ -625,6 +625,20 @@ window.printHtml = function (html, opts) {
                 }
                 var why = window.PrintAgent.explain(res);
                 if (why) window.PrintAgent.showBanner(why);
+                /* A closed bill with no receipt has to say so where the cashier is
+                 * looking. Falling back to the dialog alone is what made this silent:
+                 * by the time it fires there is no user gesture behind it and Chrome
+                 * can refuse without a word. He gets one line naming the reason and
+                 * the dialog if he wants it. */
+                if (kind === 'receipt' && typeof window.posConfirm === 'function') {
+                    var reason = why || ('reason: ' + ((res && (res.reason || res.code)) || 'unknown'));
+                    window.posConfirm(
+                        'The receipt did not print.\n' + reason + '\nThe bill is saved. Print it through the browser dialog instead?',
+                        'الإيصال ما طبعش.\n' + reason + '\nالفاتورة محفوظة. تحب تطبعه من نافذة المتصفح؟',
+                        { titleAr: 'الإيصال ما طبعش', titleEn: 'Receipt did not print', okAr: 'اطبع من المتصفح', okEn: 'Print via browser', cancelAr: 'بعدين', cancelEn: 'Later' }
+                    ).then(function (go) { if (go) window.printViaFrame(html); });
+                    return;
+                }
                 window.printViaFrame(html);
             });
         return;
@@ -673,6 +687,14 @@ window.printElement = function (el, opts) {
     window.printHtml(html, { kind: o.kind || 'receipt', title: o.title || 'Print', paper: paper });
 };
 
+/* A document that calls print() itself works in an iframe, but the print agent
+ * renders the HTML in a headless browser to build the PDF, and a self-printing page
+ * there renders nothing: the receipt reached the agent and produced no paper. Strip
+ * it before the agent sees it, and keep the dialog path doing what it always did. */
+window.stripSelfPrint = function (html) {
+    return String(html || '').replace(/<script>[^<]*window\.print\(\)[^<]*<\/script>/g, '');
+};
+
 window.printViaFrame = function (html) {
     try {
         const old = document.getElementById('printFrame');
@@ -682,7 +704,7 @@ window.printViaFrame = function (html) {
         iframe.setAttribute('aria-hidden', 'true');
         iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
         document.body.appendChild(iframe);
-        const cleaned = String(html).replace(/<script>[^<]*window\.print\(\)[^<]*<\/script>/g, '');
+        const cleaned = window.stripSelfPrint(html);
         const doc = iframe.contentWindow.document;
         doc.open();
         doc.write(cleaned);
