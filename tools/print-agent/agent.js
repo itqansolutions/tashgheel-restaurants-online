@@ -857,7 +857,12 @@ async function installSelf() {
 
   const startTray = () => {
     try {
-      spawn(wscript, [`"${trayVbs}"`], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir }).unref();
+      /* No hand-written quotes: Node quotes the argument itself, and a
+       * pre-quoted path reaches wscript as a name that does not exist, which
+       * fails with no message at all. */
+      const child = spawn(wscript, [trayVbs], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir });
+      child.on('error', (err) => log(`installer: tray spawn error: ${err.message}`));
+      child.unref();
       return true;
     } catch (err) {
       log(`installer: could not start the tray: ${err.message}`);
@@ -888,7 +893,10 @@ async function installSelf() {
   if (!health) {
     log('installer: still nothing, starting the agent without the tray');
     try {
-      spawn(wscript, [`"${path.join(dir, 'launch-agent.vbs')}"`], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir }).unref();
+      const agentExe = path.join(dir, 'TashgheelPrintAgent.exe');
+      const child = spawn(agentExe, [], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir });
+      child.on('error', (err) => log(`installer: agent spawn error: ${err.message}`));
+      child.unref();
     } catch (err) {
       log(`installer: could not start the agent: ${err.message}`);
     }
