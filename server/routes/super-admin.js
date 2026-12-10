@@ -2,15 +2,37 @@ const express = require('express');
 const router = express.Router();
 const prisma = require('../prisma');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
-// Hardcoded Super Admin Credentials
-const SUPER_ADMIN_USER = 'tashgheel';
-const SUPER_ADMIN_PASS = 'BuFF@li2025#';
+// Super Admin credentials and the console session secret come from the environment only.
+// This repository is public, so nothing here may hold them and nothing may fall back to a default.
+// If they are not set, the console refuses to serve instead of quietly opening a known login.
+const SUPER_ADMIN_USER = process.env.SUPER_ADMIN_USER || '';
+const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD || '';
+const SUPER_ADMIN_SECRET = process.env.SUPER_ADMIN_SECRET || '';
+
+const LOGIN_CONFIGURED = Boolean(SUPER_ADMIN_USER && SUPER_ADMIN_PASSWORD);
+const SECRET_CONFIGURED = Boolean(SUPER_ADMIN_SECRET);
+
+if (!LOGIN_CONFIGURED || !SECRET_CONFIGURED) {
+    console.warn('[super-admin] SUPER_ADMIN_USER / SUPER_ADMIN_PASSWORD / SUPER_ADMIN_SECRET is not fully set - the super admin console is disabled.');
+}
+
+// Compare without leaking how much of a guess was right.
+const safeEqual = (given, expected) => {
+    const a = Buffer.from(String(given), 'utf8');
+    const b = Buffer.from(String(expected), 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+};
 
 // Middleware to check super admin session
 const checkSuperAdmin = (req, res, next) => {
+    if (!SECRET_CONFIGURED) {
+        return res.status(503).json({ msg: 'Super admin console is not configured' });
+    }
     const secret = req.header('x-super-admin-secret');
-    if (secret === 'super_secret_key_123') {
+    if (secret && safeEqual(secret, SUPER_ADMIN_SECRET)) {
         next();
     } else {
         res.status(401).json({ msg: 'Unauthorized' });
@@ -19,12 +41,16 @@ const checkSuperAdmin = (req, res, next) => {
 
 // @route   POST /api/super-admin/login
 router.post('/login', (req, res) => {
-    const { username, password } = req.body;
-    if (username === SUPER_ADMIN_USER && password === SUPER_ADMIN_PASS) {
-        res.json({ secret: 'super_secret_key_123' });
-    } else {
-        res.status(400).json({ msg: 'Invalid Credentials' });
+    if (!LOGIN_CONFIGURED || !SECRET_CONFIGURED) {
+        return res.status(503).json({ msg: 'Super admin console is not configured' });
     }
+    const { username, password } = req.body || {};
+    if (typeof username === 'string' && typeof password === 'string'
+        && safeEqual(username, SUPER_ADMIN_USER)
+        && safeEqual(password, SUPER_ADMIN_PASSWORD)) {
+        return res.json({ secret: SUPER_ADMIN_SECRET });
+    }
+    res.status(400).json({ msg: 'Invalid Credentials' });
 });
 
 // @route   POST /api/super-admin/tenants
@@ -267,7 +293,7 @@ router.put('/tenants/:id/password', checkSuperAdmin, async (req, res) => {
 });
 
 // @route   POST /api/super-admin/import-itqan-demo
-router.post('/import-itqan-demo', async (req, res) => {
+router.post('/import-itqan-demo', checkSuperAdmin, async (req, res) => {
     try {
         const { importCustomerData, TARGET_TENANT_ID } = require('../utils/tenantDataImporter');
         const force = req.body?.force === true;
