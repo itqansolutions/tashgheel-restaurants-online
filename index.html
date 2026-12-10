@@ -11,6 +11,40 @@
     rel="stylesheet" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="stylesheet" href="css/tw/index.css">
+  <style>
+    /* The branch picker must fit the screen it opens on: the list scrolls inside the
+       card and the logout button stays reachable on a short phone. */
+    #branchModal.active { align-items: center; }
+    #branchModal > div {
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px);
+      overflow: hidden;
+    }
+    #branchModal > div > span.material-symbols-outlined { flex: 0 0 auto; margin-bottom: 0.5rem; }
+    #branchModal > div > h3, #branchModal > div > p { flex: 0 0 auto; }
+    #branchList {
+      flex: 1 1 auto;
+      min-height: 0;
+      max-height: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    #branchModal > div > button {
+      flex: 0 0 auto;
+      margin-top: 0.75rem;
+      padding-top: 0.6rem;
+      padding-bottom: 0.6rem;
+    }
+    @media (max-height: 560px) {
+      #branchModal > div { padding: 0.75rem 1rem; }
+      #branchModal > div > span.material-symbols-outlined { font-size: 1.75rem; }
+      #branchModal > div > h3 { font-size: 1rem; margin-bottom: 0.25rem; }
+      #branchModal > div > p { font-size: 0.75rem; margin-bottom: 0.5rem; }
+      #branchList { gap: 0.4rem; }
+    }
+  </style>
 </head>
 
 <body class="min-h-screen overflow-x-hidden flex items-center justify-center p-4 bg-deep-gradient">
