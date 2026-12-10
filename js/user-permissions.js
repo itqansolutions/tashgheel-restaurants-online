@@ -137,7 +137,9 @@
       };
     }
     const labels = list.map(pageLabel);
-    const posNote = list.indexOf('pos.html') !== -1 ? ' نقطة البيع معاها التوصيل والطاولات والدليفري.' : '';
+    /* The till comes with delivery, and no longer with the tables: dine-in has its own
+     * box now, so the preview must not promise it. */
+    const posNote = list.indexOf('pos.html') !== -1 ? ' نقطة البيع معاها التوصيل والدليفري.' : '';
     return {
       full: false,
       blocked: false,

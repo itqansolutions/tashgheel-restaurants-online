@@ -21,7 +21,9 @@ const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
   const cashier = UP.describeAccess('cashier', ['pos.html', 'receipts.html']);
   check('a cashier sees the pages named in Arabic', /نقطة البيع/.test(cashier.headline) && /الفواتير/.test(cashier.headline));
-  check('a cashier is told the till brings delivery and tables', /التوصيل والطاولات/.test(cashier.detail));
+  /* Dine-in has its own box now, so the till no longer promises the tables. */
+  check('a cashier is told the till brings delivery', /نقطة البيع معاها التوصيل والدليفري/.test(cashier.detail));
+  check('and is not promised tables the till does not bring', !/الطاولات/.test(cashier.detail));
   check('a cashier is not offered the admin panel', !/لوحة التحكم/.test(cashier.headline));
 
   const empty = UP.describeAccess('cashier', []);
