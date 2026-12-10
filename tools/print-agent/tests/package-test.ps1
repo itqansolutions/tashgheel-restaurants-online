@@ -253,6 +253,45 @@ $autoLog = ''
 if (Test-Path -LiteralPath (Join-Path $homeDir 'agent.log')) { $autoLog = Get-Content -LiteralPath (Join-Path $homeDir 'agent.log') -Raw }
 Check 'every auto-pair is written to the log' ($autoLog -like '*auto-pair from*') ''
 
+# --- 6. how long a receipt takes, from the request to the spooler ----------
+$timingPrinter = 'Tashgheel Timing'
+$timingPort = Join-Path $env:TEMP 'tashgheel-timing.pdf'
+$timingReady = $false
+try {
+  if (-not (Get-PrinterPort -Name $timingPort -ErrorAction SilentlyContinue)) {
+    Add-PrinterPort -Name $timingPort -ErrorAction SilentlyContinue | Out-Null
+  }
+  if (-not (Get-Printer -Name $timingPrinter -ErrorAction SilentlyContinue)) {
+    Add-Printer -Name $timingPrinter -Driver 'Microsoft Print to PDF' -Port $timingPort -ErrorAction SilentlyContinue | Out-Null
+  }
+  $timingReady = [bool](Get-Printer -Name $timingPrinter -ErrorAction SilentlyContinue)
+} catch { $timingReady = $false }
+Check 'a test printer is available to time a receipt' $timingReady $timingPrinter
+
+if ($timingReady) {
+  $rows = (1..24 | ForEach-Object { '<tr><td>صنف ' + $_ + '</td><td>12.50</td></tr>') -join ''
+  $receiptHtml = '<html><head><meta charset="utf-8"><style>body{font-family:Arial;font-size:12px;width:72mm}td{padding:1px}</style></head><body><h2>Tashgheel</h2><table>' + $rows + '</table><p>Total 300.00</p></body></html>'
+  $timingLines = @()
+  $okCount = 0
+  for ($i = 1; $i -le 3; $i++) {
+    $payload = @{ printer = $timingPrinter; html = $receiptHtml; title = 'timing'; drawer = $false } | ConvertTo-Json -Compress
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+      $pr = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/print' -f $port) -Headers @{ Origin = $Origin; Authorization = ('Bearer ' + $token) } -ContentType 'application/json' -Body $payload -UseBasicParsing -TimeoutSec 90
+      $sw.Stop()
+      $res = $pr.Content | ConvertFrom-Json
+      $okCount++
+      $timingLines += ('run {0} {1}ms (list {2}, render {3} launch {4} wait {5}, spooler {6})' -f $i, $sw.ElapsedMilliseconds, $res.timings.list, $res.timings.render, $res.timings.renderLaunch, $res.timings.renderWait, $res.timings.spooler)
+    } catch {
+      $sw.Stop()
+      $timingLines += ('run {0} failed after {1}ms: {2}' -f $i, $sw.ElapsedMilliseconds, $_.Exception.Message)
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  Check 'a receipt reaches the spooler three times' ($okCount -eq 3) ($timingLines -join ' | ')
+  try { Remove-Printer -Name $timingPrinter -ErrorAction SilentlyContinue } catch { }
+}
+
 # --- 6. reboot equivalent -----------------------------------------------
 Stop-Everything
 $down = Get-Health

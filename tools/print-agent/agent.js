@@ -290,6 +290,7 @@ async function renderPdf(html, title, outPath) {
     fs.writeFileSync(pdfPath, `%PDF-1.4\n% dry-run stand-in for the rendered ticket "${title || 'ticket'}"\n% html bytes: ${html.length}\n`);
     return { pdfPath, title };
   }
+  const renderStart = Date.now();
   const browsers = browserCandidates();
   if (!browsers.length) {
     log('render failed: no Chromium browser found (looked for msedge.exe and chrome.exe under Program Files and LocalAppData)');
@@ -326,15 +327,19 @@ async function renderPdf(html, title, outPath) {
     ];
     for (const variant of variants) {
       log(`render: browser=${browser} variant=${variant.name} profile=${profileDir} out=${pdfPath}`);
+      const launchStart = Date.now();
       const res = await execFileCapture(browser, variant.flags, 45000);
+      const launchMs = Date.now() - launchStart;
+      const waitStart = Date.now();
       for (let i = 0; i < 30 && !fs.existsSync(pdfPath); i++) await sleepMs(200);
+      const waitMs = Date.now() - waitStart;
       const size = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).size : 0;
       log(`render result: browser=${path.basename(browser)} variant=${variant.name} exit=${res.code} killed=${res.killed} pdf=${size} bytes` +
         (res.stderr ? ` stderr=${res.stderr.replace(/\s+/g, ' ').slice(0, 300)}` : ''));
       if (size > 200) {
         try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* keep going */ }
         try { fs.unlinkSync(htmlPath); } catch { /* keep going */ }
-        return { pdfPath, title };
+        return { pdfPath, title, launchMs, waitMs, renderMs: Date.now() - renderStart };
       }
       problems.push(`${path.basename(browser)}/${variant.name} exit=${res.code}${res.killed ? ' (timed out)' : ''} pdf=${size} bytes`);
     }
@@ -606,18 +611,23 @@ async function handle(req, res) {
       return json(res, 200, Object.assign({ printed: true, printer: escMatch.name }, rawLocal), origin);
     }
 
+    const tReq = Date.now();
+    const printersStart = Date.now();
     const printers = await listPrinters();
+    const listMs = Date.now() - printersStart;
     const match = printers.find((p) => p.name.toLowerCase() === printerName.toLowerCase());
     if (!match) return json(res, 404, { error: `printer not found on this computer: ${printerName}`, code: 'printer-not-found', printer: printerName, printers: printers.map((p) => p.name) }, origin);
     const started = Date.now();
     let pdfPath = null;
+    let renderInfo = {};
     try {
-      ({ pdfPath } = await renderPdf(html, body.title));
+      ({ pdfPath, ...renderInfo } = await renderPdf(html, body.title));
     } catch (err) {
       log(`render failed for "${body.title || 'ticket'}": ${err.message}`);
       return json(res, 502, { error: err.message, code: 'render-failed' }, origin);
     }
     let result;
+    const spoolStart = Date.now();
     try {
       result = await sendToPrinter(match.name, pdfPath);
     } catch (err) {
@@ -646,8 +656,18 @@ async function handle(req, res) {
         log(`drawer pulse failed on "${match.name}": ${err.message}`);
       }
     }
-    log(`printed "${body.title || 'ticket'}" to "${match.name}" in ${Date.now() - started}ms`);
-    return json(res, 200, { printed: true, printer: match.name, ms: Date.now() - started, ...result, drawer }, origin);
+    const timings = {
+      list: listMs,
+      render: renderInfo.renderMs || 0,
+      renderLaunch: renderInfo.launchMs || 0,
+      renderWait: renderInfo.waitMs || 0,
+      spooler: Date.now() - spoolStart,
+      before: started - tReq,
+      agent: Date.now() - tReq,
+    };
+    log(`printed "${body.title || 'ticket'}" to "${match.name}" in ${Date.now() - started}ms` +
+      ` [list ${timings.list}ms, render ${timings.render}ms (launch ${timings.renderLaunch}, wait ${timings.renderWait}), spooler ${timings.spooler}ms, before ${timings.before}ms, agent ${timings.agent}ms]`);
+    return json(res, 200, { printed: true, printer: match.name, ms: Date.now() - started, timings, ...result, drawer }, origin);
   }
 
   if (req.method === 'POST' && url.pathname === '/drawer') {
