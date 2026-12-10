@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.17';
+const VERSION = '0.3.18';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -1156,6 +1156,7 @@ async function start() {
     log(`Tashgheel print agent ${VERSION} listening on http://${HOST}:${PORT} (dryRun=${DRY_RUN})`);
     log(`allowed origins: ${ALLOWED_ORIGINS.join(', ')}`);
     log(`pairing code: ${code}`);
+    log(`renderer warm-up: the listener is up, starting the warm-up`);
     warmRenderer();
   });
 
@@ -1167,6 +1168,7 @@ async function start() {
    * is exactly the one that used to wait for the browser. */
   let warmTries = 0;
   function warmRenderer() {
+    log(`renderer warm-up: called (dryRun=${DRY_RUN})`);
     if (DRY_RUN) return;
     const attempt = () => {
       if (warmTries >= 3) return;

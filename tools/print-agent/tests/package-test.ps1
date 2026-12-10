@@ -261,6 +261,12 @@ if ($warmHealth -and $warmHealth.warm) {
   $warmOk = ($warmHealth.warm.status -eq 'ok')
 }
 $warmLine = $warmState
+if (-not $warmOk) {
+  $tail = @()
+  $liveLog = Join-Path $homeDir 'agent.log'
+  if (Test-Path -LiteralPath $liveLog) { $tail = (Get-Content -LiteralPath $liveLog | Select-Object -Last 14) }
+  $warmLine = $warmLine + ' || ' + ($tail -join ' ~ ')
+}
 
 # --- 6. how long a receipt takes, from the request to the spooler ----------
 $timingPrinter = 'Tashgheel Timing'
