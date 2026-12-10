@@ -10,6 +10,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Never let a failure dialog block the run: the agent shows a message box when it
+# cannot bind or finds another copy, and CI has nobody to click OK.
+$env:TASHGHEEL_PRINT_NO_DIALOG = '1'
 
 $package = (Resolve-Path -LiteralPath $PackageDir).Path
 $homeDir = Join-Path $env:LOCALAPPDATA 'TashgheelPrint'
@@ -166,6 +169,21 @@ if (-not ($trayProcs.Count -eq 1) -or -not $trayMutex) {
     Where-Object { $_.CommandLine -and ($_.CommandLine -like '*Tashgheel*') } |
     Select-Object ProcessId, Name, CommandLine | Format-List | Out-String | Write-Host
 }
+
+# --- 4b. a second launch must never look like nothing happened ------------
+$exe = Join-Path $installDir 'TashgheelPrintAgent.exe'
+$second = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+$null = $second.Handle
+if (-not $second.WaitForExit(30000)) { try { $second.Kill() } catch { } }
+Check 'a second launch exits by itself' ($second.HasExited) ''
+Check 'a second launch exits cleanly' ($second.ExitCode -eq 0) ('exit ' + [string]$second.ExitCode)
+Start-Sleep -Seconds 1
+Check 'a second launch leaves one agent' ((Get-AgentProcess).Count -eq 1) ('count ' + (Get-AgentProcess).Count)
+Check 'a second launch keeps the first one answering' ([bool](Get-Health)) ''
+$noticeLog = Join-Path $homeDir 'agent.log'
+$noticeText = ''
+if (Test-Path -LiteralPath $noticeLog) { $noticeText = Get-Content -LiteralPath $noticeLog -Raw }
+Check 'the second launch said why it stopped' ($noticeText -like '*notice:*') ''
 
 $visible = @()
 foreach ($p in $agentProcs) { if (Test-VisibleWindow -ProcessId $p.Id) { $visible += ('agent ' + $p.Id) } }

@@ -64,6 +64,11 @@ try {
   if (-not (Test-Path -LiteralPath (Join-Path $installDir 'TashgheelPrintAgent.exe'))) {
     throw 'TashgheelPrintAgent.exe is missing from the package'
   }
+  # Copying keeps the "came from the internet" mark, and Windows then blocks the
+  # installed exe the same way it blocked the download. Clear it here so the copy
+  # that actually runs is never in that state.
+  Get-ChildItem -LiteralPath $installDir -File -ErrorAction SilentlyContinue |
+    Unblock-File -ErrorAction SilentlyContinue
 
   Write-Host '[3/5] بظبط التشغيل التلقائي مع ويندوز...'
   Enable-TashgheelStartup -InstallDir $installDir

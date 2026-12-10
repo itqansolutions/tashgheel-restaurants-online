@@ -21,11 +21,11 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.10';
+const VERSION = '0.3.11';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -467,12 +467,14 @@ async function handle(req, res) {
   // so nobody has to read a file or retype six digits. Loopback only, and only
   // the app's own origins get an answer.
   if (req.method === 'GET' && url.pathname === '/pair-code') {
-    const cfgNow = readConfig();
-    if (cfgNow.tokenHash) return json(res, 200, { paired: true }, origin);
-    if (!pairing.code || Date.now() > pairing.expiresAt) {
-      const fresh = newPairingCode();
-      return json(res, 200, { code: fresh, expiresAt: new Date(pairing.expiresAt).toISOString(), fresh: true }, origin);
-    }
+    /* Always hand out a live code, even when this agent already holds a token.
+     * A pairing belongs to one browser on one site address. When that browser
+     * loses its token (a new profile, cleared site data, the other Tashgheel
+     * address, a reinstall) the old answer here said "already paired" and the
+     * page refused to pair, so the till stayed dead until somebody deleted
+     * config.json by hand. The origin allowlist above is what keeps this safe:
+     * only the Tashgheel app can ask. */
+    if (!pairing.code || Date.now() > pairing.expiresAt) newPairingCode();
     return json(res, 200, { code: pairing.code, expiresAt: new Date(pairing.expiresAt).toISOString() }, origin);
   }
 
@@ -726,9 +728,112 @@ function sweepOldFiles() {
   } catch { /* housekeeping must never break printing */ }
 }
 
-function start() {
+/* ------------------------------------------------------- visible messages */
+
+/* A double-click that flashes and disappears tells the user nothing, and that is
+ * how two nights of printing were lost. Anything that stops the agent at startup,
+ * or a second launch that finds the port taken, says so in a window, in Arabic,
+ * with the one thing to do about it. */
+function psQuote(value) {
+  return "'" + String(value == null ? '' : value).replace(/'/g, "''") + "'";
+}
+
+function dialogsAllowed() {
+  if (process.platform !== 'win32') return false;
+  if (DRY_RUN) return false;
+  if (process.env.TASHGHEEL_PRINT_NO_DIALOG === '1') return false;
+  return true;
+}
+
+function showNotice(title, body) {
+  log(`notice: ${title} | ${String(body).replace(/\s+/g, ' ')}`);
+  if (!dialogsAllowed()) {
+    console.log(`${title}: ${body}`);
+    return;
+  }
+  try {
+    ensureHome();
+    const psPath = path.join(HOME_DIR, 'notice.ps1');
+    const script = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      `$t = ${psQuote(title)}`,
+      `$b = ${psQuote(body)}`,
+      '[void][System.Windows.Forms.MessageBox]::Show($b, $t, [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)',
+    ].join('\r\n');
+    /* A BOM, or Windows PowerShell reads the Arabic as ANSI garbage. */
+    fs.writeFileSync(psPath, '\ufeff' + script, 'utf8');
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+  } catch (err) {
+    log(`could not show a message window: ${err.message}`);
+  }
+}
+
+/* Is one of ours already on the port? Our own agent answers /health with a
+ * version; anything else on that port does not. */
+function probeRunningCopy(port, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    let req;
+    try {
+      req = http.request(
+        {
+          host: HOST,
+          port: port || PORT,
+          method: 'GET',
+          path: '/health',
+          headers: { Origin: ALLOWED_ORIGINS[0] || 'https://fb.itqansolutions.org' },
+          timeout: timeoutMs || 1500,
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            let body = null;
+            try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { body = null; }
+            if (res.statusCode === 200 && body && body.status === 'ok' && typeof body.version === 'string') finish(body);
+            else finish(null);
+          });
+        }
+      );
+    } catch {
+      return finish(null);
+    }
+    req.on('timeout', () => { try { req.destroy(); } catch { /* gone */ } finish(null); });
+    req.on('error', () => finish(null));
+    req.end();
+  });
+}
+
+async function start() {
   ensureHome();
   writeConfig(readConfig());
+
+  /* One copy per PC. A second launch used to die at the bind with nothing on
+   * screen, which looks exactly like a broken program. Ask the port who holds it
+   * before binding. */
+  const already = await probeRunningCopy(PORT, 1500);
+  if (already) {
+    showNotice(
+      'برنامج الطباعة شغال بالفعل',
+      `النسخة ${already.version} شغالة على الكمبيوتر ده على المنفذ ${PORT}.` +
+        (already.paired
+          ? '\n\nوالكمبيوتر مربوط بيها، فمفيش حاجة تعملها.'
+          : '\n\nوالكمبيوتر لسه مش مربوط بيها. اربطه من Admin > Printing.') +
+        '\n\nلو مش لاقي أيقونتها جنب الساعة، اقفلها من Task Manager وشغّل INSTALL.bat مرة واحدة.'
+    );
+    return null;
+  }
+
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err && err.status ? err.status : 500;
@@ -742,6 +847,18 @@ function start() {
   });
   server.on('error', (err) => {
     log(`cannot listen on ${HOST}:${PORT}: ${err.message}`);
+    if (err && err.code === 'EADDRINUSE') {
+      showNotice(
+        'منفذ الطباعة مشغول',
+        `المنفذ ${PORT} واخده برنامج تاني، فبرنامج الطباعة مش قادر يشتغل.` +
+          '\n\nاقفل البرنامج اللي واخد المنفذ، أو أعد تشغيل الكمبيوتر، وبعدين شغّل INSTALL.bat مرة واحدة.'
+      );
+    } else {
+      showNotice(
+        'برنامج الطباعة مش قادر يبدأ',
+        `حصل خطأ: ${err.message}\n\nالسجلات في: ${HOME_DIR}`
+      );
+    }
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
@@ -753,6 +870,26 @@ function start() {
     log(`allowed origins: ${ALLOWED_ORIGINS.join(', ')}`);
     log(`pairing code: ${code}`);
   });
+
+  /* Self-healing: if the listener stops answering while the process is still
+   * alive, rebuild it rather than sit there looking healthy while the till
+   * cannot print. Three misses in a row, one a minute. */
+  let misses = 0;
+  const watchdog = setInterval(async () => {
+    const live = await probeRunningCopy(PORT, 2500);
+    misses = live ? 0 : misses + 1;
+    if (misses < 3) return;
+    misses = 0;
+    log('watchdog: the agent stopped answering on its own port, restarting the listener');
+    try { server.close(); } catch { /* already closed */ }
+    try {
+      server.listen(PORT, HOST, () => log(`listening again on http://${HOST}:${PORT}`));
+    } catch (err) {
+      log(`watchdog could not restart the listener: ${err.message}`);
+    }
+  }, 60000);
+  watchdog.unref();
+
   const shutdown = () => {
     log('shutting down');
     server.close(() => process.exit(0));
@@ -1089,7 +1226,12 @@ async function cliSelftest() {
   const check = (name, ok, extra) => results.push((ok ? 'PASS  ' : 'FAIL  ') + name + (extra ? '  [' + extra + ']' : ''));
 
   const child = require('child_process').spawn(process.execPath, [], {
-    env: Object.assign({}, process.env, { TASHGHEEL_PRINT_PORT: String(port), TASHGHEEL_PRINT_HOME: tmpHome }),
+    env: Object.assign({}, process.env, {
+      TASHGHEEL_PRINT_PORT: String(port),
+      TASHGHEEL_PRINT_HOME: tmpHome,
+      /* A test must never wait on a message box. */
+      TASHGHEEL_PRINT_NO_DIALOG: '1',
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const code = await new Promise((resolve, reject) => {
@@ -1318,7 +1460,7 @@ async function cli() {
     return cliTestPrint(next && !next.startsWith('--') ? next : null);
   }
   if (args.includes('--version')) { console.log(VERSION); return 0; }
-  start();
+  await start();
   return null;
 }
 

@@ -75,7 +75,9 @@ if (-not $SkipTest) {
 Step 'zip'
 $zip = Join-Path $buildRoot ($pkgName + '.zip')
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-Compress-Archive -Path $pkg -DestinationPath $zip -CompressionLevel Optimal
+# The archive holds the files themselves, not a folder named after the version, so
+# after Extract All the manager sees INSTALL.bat straight away.
+Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip -CompressionLevel Optimal
 Write-Host ('zip: ' + $zip + ' (' + (Get-Item -LiteralPath $zip).Length + ' bytes)')
 
 if ($NoPublish) {
