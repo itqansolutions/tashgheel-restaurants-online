@@ -3716,6 +3716,40 @@ function queueUnprintedReceipt(receiptId) {
   writeUnprintedReceipts(list);
 }
 
+/* The print agent's red banner sits along the bottom edge, so the button lifts
+ * above it instead of hiding under it: a receipt waiting for paper is exactly the
+ * situation in which that banner is showing. */
+function positionReceiptPrintPill() {
+  const pill = document.getElementById('receiptPrintPill');
+  if (!pill) return;
+  const banner = document.getElementById('printAgentBanner');
+  let offset = 12;
+  try {
+    if (banner && window.getComputedStyle(banner).display !== 'none') offset = banner.offsetHeight + 12;
+  } catch (e) { /* keep the plain corner offset */ }
+  pill.style.bottom = offset + 'px';
+}
+
+/* The banner can appear after the button was drawn, so the position is kept right
+ * while a receipt waits. The watcher is only alive while the button is. */
+function watchPrintBanner() {
+  if (window._receiptPillObserver || typeof MutationObserver === 'undefined' || !document.body) return;
+  let queued = false;
+  window._receiptPillObserver = new MutationObserver(function () {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () { queued = false; positionReceiptPrintPill(); });
+  });
+  window._receiptPillObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+}
+
+function stopWatchingPrintBanner() {
+  if (window._receiptPillObserver) {
+    window._receiptPillObserver.disconnect();
+    window._receiptPillObserver = null;
+  }
+}
+
 /* One button, and only while a receipt is waiting for paper. It is fixed to the
  * corner so the till layout is exactly the same as it was before this existed. */
 function paintReceiptPrintPill() {
@@ -3723,6 +3757,7 @@ function paintReceiptPrintPill() {
   let pill = document.getElementById('receiptPrintPill');
   if (!waiting.length) {
     if (pill) pill.remove();
+    stopWatchingPrintBanner();
     return;
   }
   if (!pill) {
@@ -3747,6 +3782,8 @@ function paintReceiptPrintPill() {
   }
   const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
   pill.textContent = (ar ? 'طباعة الإيصال' : 'Print receipt') + (waiting.length > 1 ? ' (' + waiting.length + ')' : '');
+  positionReceiptPrintPill();
+  watchPrintBanner();
 }
 
 window.printStoredReceipt = function (receiptId, printOpts) {
