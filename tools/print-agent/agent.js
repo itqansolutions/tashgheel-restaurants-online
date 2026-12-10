@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.19';
+const VERSION = '0.3.20';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -649,6 +649,7 @@ async function handle(req, res) {
       return json(res, 200, Object.assign({ printed: true, printer: escMatch.name }, rawLocal), origin);
     }
 
+    skipWarmForRealWork();
     const tReq = Date.now();
     const printersStart = Date.now();
     let printers = await listPrinters();
@@ -1101,6 +1102,18 @@ function probeRunningCopy(port, timeoutMs) {
  * is already open. Kept at module scope because /health is served from handle(). */
 let warmState = { status: 'pending', ms: 0, error: '', attempts: 0 };
 
+/* A receipt that arrives while the warm-up is still queued must not wait behind a
+ * page nobody asked for. The warm-up yields, and the receipt renders instead. */
+let warmTimer = null;
+let warmStarted = false;
+function skipWarmForRealWork() {
+  if (warmTimer && !warmStarted) {
+    clearTimeout(warmTimer);
+    warmTimer = null;
+    log('renderer warm-up skipped: a real print arrived first');
+  }
+}
+
 async function start() {
   ensureHome();
   writeConfig(readConfig());
@@ -1193,7 +1206,7 @@ async function start() {
         setTimeout(attempt, 15000);
       });
     };
-    setTimeout(attempt, 2000);
+    warmTimer = setTimeout(() => { warmStarted = true; attempt(); }, 2000);
   }
 
   /* Self-healing: if the listener stops answering while the process is still
