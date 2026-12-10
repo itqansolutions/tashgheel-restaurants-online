@@ -3214,6 +3214,15 @@ async function completeSale(method) {
 
   if (!hasOpenShift()) { window.requireOpenShift(); return; }
 
+  /* A tracked product with less stock than the bill asks for stops here, before the
+   * kitchen gets a ticket for food that cannot be paid for. The held-list close runs
+   * the same check, so the same sale cannot be refused on one button and completed on
+   * the other. An untracked item is unlimited by the shop's own rule and passes. */
+  if (typeof window.trackedStockShortages === 'function') {
+    const short = window.trackedStockShortages(cart.map(i => ({ id: i.product_id, name: i.name, qty: i.qty })));
+    if (short.length) { await window.posStockShortageAlert(short); return; }
+  }
+
   /* Every path that saves a sale passes here, so this is where an unsent bill goes to
    * the kitchen first. The old check sat in processSale behind an "is the app online"
    * flag, and a till whose flag was stale closed the bill without sending anything. */

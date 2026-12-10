@@ -373,7 +373,7 @@
                                 <span class="material-symbols-outlined text-amber-400 text-xl">table_restaurant</span>
                                 <h3 class="text-base font-bold text-white">${order.tableName || 'Table'}</h3>
                             </div>
-                            <span class="text-xs text-slate-500">Order #${String(order.orderId).slice(-6)}</span>
+                            <span class="text-xs text-slate-500">Order ${window.formatOrderNo(order.orderNo) || '—'}</span>
                         </div>
                         ${billBadge}
                         ${batchesHtml}

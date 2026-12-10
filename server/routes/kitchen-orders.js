@@ -47,9 +47,25 @@ router.get('/', async (req, res) => {
             orderBy: { openedAt: 'asc' }
         });
 
+        // The number the order took when it opened lives beside the order, under
+        // order_number_v1:<orderId>. The board used to print the last six characters of
+        // the uuid instead, which reads like an order number and matches nothing on the
+        // floor. Read the real one; a missing row renders as the caller's dash.
+        const numbers = orders.length ? await prisma.data.findMany({
+            where: { tenantId: req.tenantId, key: { in: orders.map(o => 'order_number_v1:' + o.id) } }
+        }) : [];
+        const orderNoById = {};
+        for (const row of numbers) {
+            try {
+                const parsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
+                orderNoById[String(row.key).replace('order_number_v1:', '')] = (parsed && parsed.orderNo) || '';
+            } catch (_) { /* an unreadable row is not a number */ }
+        }
+
         // Flatten to kitchen-relevant structure
         const kitchenView = orders.map(order => ({
             orderId: order.id,
+            orderNo: orderNoById[order.id] || '',
             tableId: order.tableId,
             tableName: order.tableName,
             requestedBillAt: order.requestedBillAt,

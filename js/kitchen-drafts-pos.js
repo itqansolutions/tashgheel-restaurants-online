@@ -59,6 +59,51 @@ function orderChangedSinceSend(d){
 // cashier a real way out instead of a dead end. Lines are matched by kitchen
 // identity and by quantity, so a rebuilt line is not new, a smaller quantity is a
 // removal, and only a real difference shows up in the prompt.
+/* One shortage check for both buttons. A tracked product with less on the shelf than
+ * the bill asks for is a shortage wherever the bill is closed from - the cash button
+ * in the cart or the held list - and it is named here, before the kitchen gets the
+ * order. An item with no recipe and no counted balance is unlimited by the shop's own
+ * rule (the server marks it stockTracked), so it is never a shortage and stays
+ * sellable. */
+function trackedLineProduct(line,list){
+ const raw=(line&&line.id!==undefined&&line.id!==null)?line.id:(line&&line.productId);
+ const id=String(raw===undefined||raw===null?'':raw);
+ if(!id)return null;
+ const p=(list||[]).find(x=>String(x.id)===id);
+ if(!p)return null;
+ const type=p.itemType||p.type||'';
+ if(type==='bundle'||type==='service')return null;
+ return (p.stockTracked===true||p.trackStock===true)?p:null;
+}
+function trackedStockShortages(lines,products){
+ const list=products||((window.DB&&window.DB.getParts)?window.DB.getParts():((window.DB&&window.DB.getProducts)?window.DB.getProducts():[]));
+ const out=[];
+ for(const line of (lines||[])){
+  const p=trackedLineProduct(line,list);
+  if(!p)continue;
+  const available=Number(p.stock);
+  if(!Number.isFinite(available))continue;
+  const qty=Number((line&&line.qty)||0);
+  if(available+1e-9<qty)out.push({id:p.id,name:p.name||(line&&line.name)||'',qty,available});
+ }
+ return out;
+}
+function trackedStockInLines(lines,products){
+ const list=products||((window.DB&&window.DB.getParts)?window.DB.getParts():((window.DB&&window.DB.getProducts)?window.DB.getProducts():[]));
+ return (lines||[]).some(line=>!!trackedLineProduct(line,list));
+}
+function stockShortageMessage(shortages,ar){
+ const lines=(shortages||[]).map(s=>s.name+': '+(s.available<=0?(ar?'المخزون صفر':'stock is zero'):(ar?('المتاح '+s.available):('only '+s.available+' left'))));
+ return (ar?'الفاتورة متقفلتش. الأصناف دي مخزونها مش كفاية:\n\n':'The bill was not closed. These items do not have enough stock:\n\n')+lines.join('\n')+'\n\n'+(ar?'راجع المخزون أو شيل الصنف من الطلب.':'Check the stock, or take the item off the order.');
+}
+function stockShortageAlert(shortages){
+ if(!shortages||!shortages.length)return;
+ return posAlert(stockShortageMessage(shortages,false),stockShortageMessage(shortages,true),
+  {titleAr:'المخزون مش كفاية',titleEn:'Not enough stock',okAr:'تمام',okEn:'OK'});
+}
+window.trackedStockShortages=trackedStockShortages;
+window.trackedStockInLines=trackedStockInLines;
+window.posStockShortageAlert=stockShortageAlert;
 function draftLineDiff(d){
  const sent=kitchenQtyMap((d&&d.items)||[]);
  const now=kitchenQtyMap(cart);
@@ -329,7 +374,10 @@ if(saved&&saved.fingerprint!==fingerprint)saved=null;if(!saved){saved={fingerpri
   // Ali's flow: the send both prints the ticket and parks the order, so the cart is
   // never left half-sent. The close path asks for the cart to stay so it can close it.
   if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend(r.draft);return true;}
-  posAlert('Kitchen order saved. No stock was deducted and no invoice was closed.', 'حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');return true;
+  // The close path keeps the cart and closes the bill in the same press. Telling the
+  // cashier there that "no invoice was closed" is false there, and it reads like a
+  // refusal, so it only speaks when the send really is the end of the flow.
+  if(!keepCart)posAlert('Kitchen order saved. No stock was deducted and no invoice was closed.', 'حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');return true;
  }catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});
   const gone=missingCartLines();
   const goneEn=gone.length?('\nThese lines are not in the menu any more: '+gone.join(', ')+'. Remove them from the cart and send again.'):'';
@@ -428,7 +476,17 @@ async function closeOrdinaryKitchenDraft(method){
  // After a revise the draft the server returned carries the money that is actually
  // owed; the copy taken at the top of this function is stale by then.
  const closeDraft=(currentKitchenDraft&&currentKitchenDraft.id===d.id)?currentKitchenDraft:d;
- if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+Number(closeDraft.total||0).toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+Number(closeDraft.total||0).toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
+ // The held list runs the same shortage check as the cash button, so one sale cannot
+ // be refused on one and completed on the other.
+ const closeLines=(closeDraft.items||[]).map(i=>({id:i.id,name:i.name,qty:i.qty}));
+ const closeShortages=trackedStockShortages(closeLines);
+ if(closeShortages.length)return stockShortageAlert(closeShortages);
+ // Promise a deduction only when there is something tracked to deduct. An untracked
+ // item is sellable and nothing moves for it, so saying it is deducted is a lie.
+ const tracksStock=trackedStockInLines(closeLines);
+ const stockEn=tracksStock?'Stock for the tracked items is deducted now, and the bill closes with what was already sent to the kitchen.':'No stock is tracked for these items, so nothing is deducted. The bill closes with what was already sent to the kitchen.';
+ const stockAr=tracksStock?'المخزون بيتخصم للأصناف المتتبعة، والفاتورة هتتقفل على اللي اتبعت للمطبخ.':'مفيش مخزون متتبع للأصناف دي، فمفيش خصم. الفاتورة هتتقفل على اللي اتبعت للمطبخ.';
+ if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+Number(closeDraft.total||0).toFixed(2)+' EGP?\n'+stockEn, 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+Number(closeDraft.total||0).toFixed(2)+' ج.م؟\n'+stockAr, {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
  try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-Number(closeDraft.total||0))>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('The invoice is saved and closed. Only printing failed: do not sell it again.', 'الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
  catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{kind:'generic',en:e.message,ar:e.message});
   if(info.kind==='no_shift'){
