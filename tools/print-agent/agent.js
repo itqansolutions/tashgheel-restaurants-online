@@ -728,6 +728,167 @@ function sweepOldFiles() {
   } catch { /* housekeeping must never break printing */ }
 }
 
+/* ------------------------------------------------- one-file installer mode */
+
+/* Tashgheel-Print-Setup.exe is this same program with the package appended to
+ * the end of the file: a small table of names and offsets, then the bytes of
+ * every support file. Started from anywhere that is not the install folder, it
+ * installs itself and starts the tray; started from the install folder it is the
+ * agent. One file to download, no zip, no separate .bat to find. */
+const BUNDLE_MAGIC = 'TSGSETUP';
+
+function readBundle(exePath) {
+  let fd;
+  try {
+    fd = fs.openSync(exePath, 'r');
+    const size = fs.fstatSync(fd).size;
+    if (size < 32) return null;
+    const footer = Buffer.alloc(16);
+    fs.readSync(fd, footer, 0, 16, size - 16);
+    if (footer.slice(8, 16).toString('latin1') !== BUNDLE_MAGIC) return null;
+    const length = Number(footer.readBigUInt64LE(0));
+    if (!length || length > size - 16) return null;
+    const bundle = Buffer.alloc(length);
+    fs.readSync(fd, bundle, 0, length, size - 16 - length);
+    const head = bundle.slice(0, 4).readUInt32LE(0);
+    const table = JSON.parse(bundle.slice(4, 4 + head).toString('utf8'));
+    return { table, body: bundle.slice(4 + head) };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* gone */ } }
+  }
+}
+
+function installDirPath() {
+  return path.join(HOME_DIR, 'app');
+}
+
+function isInstalledLocation() {
+  try {
+    const here = path.resolve(process.execPath).toLowerCase();
+    const want = path.resolve(path.join(installDirPath(), 'TashgheelPrintAgent.exe')).toLowerCase();
+    return here === want;
+  } catch {
+    return false;
+  }
+}
+
+function runPowerShell(script, timeoutMs) {
+  return new Promise((resolve) => {
+    const psPath = path.join(HOME_DIR, 'install-step.ps1');
+    try { fs.writeFileSync(psPath, '\ufeff' + script, 'utf8'); } catch { return resolve({ ok: false, out: 'cannot write script' }); }
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psPath], { timeout: timeoutMs || 60000, windowsHide: true }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || '') + String(stderr || '') });
+    });
+  });
+}
+
+async function stopRunningCopies() {
+  await new Promise((resolve) => {
+    execFile('taskkill.exe', ['/F', '/IM', 'TashgheelPrintAgent.exe'], { windowsHide: true }, () => resolve());
+  });
+  await runPowerShell(
+    [
+      "$me = $PID",
+      "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |",
+      "  Where-Object { $_.CommandLine -and ($_.CommandLine -like '*TashgheelPrintTray.ps1*') } |",
+      "  ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch { } }",
+    ].join('\r\n'),
+    30000
+  );
+  await new Promise((r) => setTimeout(r, 1500));
+}
+
+async function installSelf() {
+  ensureHome();
+  const dir = installDirPath();
+  const bundle = readBundle(process.execPath);
+  if (!bundle) {
+    showNotice('ملف التثبيت ناقص', 'الملف اللي اتفتح مش ملف تثبيت كامل. نزّله تاني من Admin > Printing.');
+    return 2;
+  }
+  log(`installer: installing into ${dir} (${bundle.table.files.length} support files)`);
+  try {
+    await stopRunningCopies();
+    fs.mkdirSync(dir, { recursive: true });
+    const selfTarget = path.join(dir, 'TashgheelPrintAgent.exe');
+    if (path.resolve(selfTarget).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) {
+      fs.copyFileSync(process.execPath, selfTarget);
+    }
+    for (const entry of bundle.table.files) {
+      const bytes = bundle.body.slice(entry.offset, entry.offset + entry.size);
+      fs.writeFileSync(path.join(dir, entry.name), bytes);
+    }
+  } catch (err) {
+    log(`installer: could not copy the files: ${err.message}`);
+    showNotice('التثبيت مكملش', `مقدرتش أنسخ الملفات: ${err.message}\n\nالملفات في: ${dir}`);
+    return 1;
+  }
+
+  const trayVbs = path.join(dir, 'launch-tray.vbs');
+  const wscript = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'wscript.exe');
+  const runValue = `"${wscript}" "${trayVbs}"`;
+
+  const reg = await new Promise((resolve) => {
+    execFile(
+      'reg.exe',
+      ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'TashgheelPrintAgent', '/t', 'REG_SZ', '/d', runValue, '/f'],
+      { windowsHide: true },
+      (err) => resolve(!err)
+    );
+  });
+
+  const shortcut = await runPowerShell(
+    [
+      "$startup = [Environment]::GetFolderPath('Startup')",
+      "$lnk = Join-Path $startup 'Tashgheel Print Agent.lnk'",
+      "$sh = New-Object -ComObject WScript.Shell",
+      "$sc = $sh.CreateShortcut($lnk)",
+      `$sc.TargetPath = '${wscript.replace(/'/g, "''")}'`,
+      `$sc.Arguments = '"${trayVbs.replace(/'/g, "''")}"'`,
+      `$sc.WorkingDirectory = '${dir.replace(/'/g, "''")}'`,
+      "$sc.Description = 'Tashgheel Print Agent'",
+      "$sc.Save()",
+      "if (Test-Path -LiteralPath $lnk) { 'shortcut ok' } else { 'shortcut missing' }",
+    ].join('\r\n'),
+    60000
+  );
+
+  try {
+    spawn(wscript, [`"${trayVbs}"`], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir }).unref();
+  } catch (err) {
+    log(`installer: could not start the tray: ${err.message}`);
+  }
+
+  let health = null;
+  for (let i = 0; i < 40; i++) {
+    health = await probeRunningCopy(PORT, 1500);
+    if (health) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+
+  const autostartOk = reg || String(shortcut.out).includes('shortcut ok');
+  if (!health) {
+    log(`installer: the agent did not answer after install (reg ${reg}, shortcut ${String(shortcut.out).trim()})`);
+    showNotice(
+      'التثبيت خلص بس البرنامج مش شغال',
+      `الملفات اتثبتت في:\n${dir}\n\nبس البرنامج مش بيرد على المنفذ ${PORT}.\n\nاقفل الرسالة دي وشغّل Tashgheel-Print-Setup.exe تاني، ولو كرر ابعت السجلات من:\n${HOME_DIR}`
+    );
+    return 1;
+  }
+
+  log(`installer: done, agent ${health.version} answering, autostart ${autostartOk ? 'ok' : 'not registered'}`);
+  showNotice(
+    'تم تثبيت برنامج الطباعة',
+    `الإصدار ${health.version} شغال دلوقتي وهيفتح لوحده مع ويندوز.\n\nهتلاقي أيقونته جنب الساعة.\n\n` +
+      (health.paired
+        ? 'الكمبيوتر مربوط بالبرنامج بالفعل، فمفيش حاجة تعملها.'
+        : 'افتح Admin > Printing واضغط "اربط الكمبيوتر ده تاني" مرة واحدة.')
+  );
+  return 0;
+}
+
 /* ------------------------------------------------------- visible messages */
 
 /* A double-click that flashes and disappears tells the user nothing, and that is
@@ -1460,6 +1621,14 @@ async function cli() {
     return cliTestPrint(next && !next.startsWith('--') ? next : null);
   }
   if (args.includes('--version')) { console.log(VERSION); return 0; }
+  if (args.includes('--install')) return installSelf();
+  /* A downloaded Tashgheel-Print-Setup.exe runs from Downloads and installs
+   * itself. The installed copy, or anything started with an argument, is the
+   * agent. TASHGHEEL_PRINT_AGENT_MODE forces agent mode for tests. */
+  if (!args.length && process.env.TASHGHEEL_PRINT_AGENT_MODE !== '1' && !isInstalledLocation()) {
+    const bundle = readBundle(process.execPath);
+    if (bundle) return installSelf();
+  }
   await start();
   return null;
 }

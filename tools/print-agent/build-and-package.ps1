@@ -81,38 +81,31 @@ Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip -CompressionLe
 Write-Host ('zip: ' + $zip + ' (' + (Get-Item -LiteralPath $zip).Length + ' bytes)')
 
 Step 'one-file installer'
-# Windows ships IExpress, which packs a folder of files into one .exe that
-# extracts itself to a temp folder and runs a single command. That is what turns
-# "download a zip, extract it, find INSTALL.bat, hope Windows lets it run" into
-# one file to double-click, and it reuses the install path the packaging test
-# already proves. The command it runs is SETUP.bat, which never pauses.
+# One file the manager double-clicks: the agent exe with the support files it
+# needs appended to the end of it. Run from Downloads it installs itself and
+# starts the tray; run from the install folder it is the agent. No zip, no .bat
+# to find, nothing to extract.
 $setupExe = Join-Path $buildRoot 'Tashgheel-Print-Setup.exe'
-if (Test-Path -LiteralPath $setupExe) { Remove-Item -LiteralPath $setupExe -Force }
-$pkgFiles = @(Get-ChildItem -LiteralPath $pkg -File | Sort-Object Name)
-$sedLines = New-Object System.Collections.Generic.List[string]
-foreach ($line in @(
-  '[Version]', 'Class=IEXPRESS', 'SEDVersion=3',
-  '[Options]', 'PackagePurpose=InstallApp', 'ShowInstallProgramWindow=1',
-  'HideExtractAnimation=1', 'UseLongFileName=1', 'InsideCompressed=0',
-  'CAB_FixedSize=0', 'CAB_ResvCodeSigning=0', 'RebootMode=N', 'InstallPrompt=',
-  'DisplayLicense=', 'FinishMessage=',
-  ('TargetName=' + $setupExe), 'FriendlyName=Tashgheel Print Agent',
-  'AppLaunched=cmd /c SETUP.bat', 'PostInstallCmd=<None>',
-  'AdminQuietInstCmd=', 'UserQuietInstCmd=', 'SourceFiles=SourceFiles'
-)) { $sedLines.Add($line) }
-$sedLines.Add('[Strings]')
-for ($i = 0; $i -lt $pkgFiles.Count; $i++) { $sedLines.Add(('FILE{0}={1}' -f $i, $pkgFiles[$i].Name)) }
-$sedLines.Add('[SourceFiles]')
-$sedLines.Add('SourceFiles0=' + $pkg + '\')
-$sedLines.Add('[SourceFiles0]')
-for ($i = 0; $i -lt $pkgFiles.Count; $i++) { $sedLines.Add(('%%FILE{0}%%=' -f $i)) }
-$sedFile = Join-Path $buildRoot 'setup.sed'
-[IO.File]::WriteAllLines($sedFile, $sedLines, (New-Object Text.UTF8Encoding($false)))
-$iexpress = Join-Path $env:WINDIR 'System32\iexpress.exe'
-if (-not (Test-Path -LiteralPath $iexpress)) { throw 'iexpress.exe is missing, cannot build the one-file installer' }
-& $iexpress /N /Q $sedFile | Out-Null
-if (-not (Test-Path -LiteralPath $setupExe)) { throw 'the one-file installer was not produced' }
-Write-Host ('setup: ' + $setupExe + ' (' + (Get-Item -LiteralPath $setupExe).Length + ' bytes)')
+$support = @(Get-ChildItem -LiteralPath $pkg -File | Where-Object { $_.Name -ne 'TashgheelPrintAgent.exe' } | Sort-Object Name)
+$entries = @()
+$body = New-Object System.Collections.Generic.List[byte]
+foreach ($f in $support) {
+  $bytes = [IO.File]::ReadAllBytes($f.FullName)
+  $entries += [pscustomobject]@{ name = $f.Name; offset = $body.Count; size = $bytes.Length }
+  $body.AddRange($bytes)
+}
+$tableBytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -Depth 5 -InputObject @{ files = $entries }))
+Copy-Item -LiteralPath (Join-Path $pkg 'TashgheelPrintAgent.exe') -Destination $setupExe -Force
+$bundleLength = [uint64](4 + $tableBytes.Length + $body.Count)
+$fs = [IO.File]::Open($setupExe, 'Append')
+try {
+  $fs.Write([BitConverter]::GetBytes([uint32]$tableBytes.Length), 0, 4)
+  $fs.Write($tableBytes, 0, $tableBytes.Length)
+  if ($body.Count -gt 0) { $bytes = $body.ToArray(); $fs.Write($bytes, 0, $bytes.Length) }
+  $fs.Write([BitConverter]::GetBytes($bundleLength), 0, 8)
+  $fs.Write([Text.Encoding]::ASCII.GetBytes('TSGSETUP'), 0, 8)
+} finally { $fs.Close() }
+Write-Host ('setup: ' + $setupExe + ' (' + (Get-Item -LiteralPath $setupExe).Length + ' bytes, ' + $support.Count + ' files inside)')
 
 if (-not $SkipTest) {
   Step 'one-file installer: install, start, uninstall'
