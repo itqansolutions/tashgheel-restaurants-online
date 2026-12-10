@@ -253,7 +253,13 @@ $autoLog = ''
 if (Test-Path -LiteralPath (Join-Path $homeDir 'agent.log')) { $autoLog = Get-Content -LiteralPath (Join-Path $homeDir 'agent.log') -Raw }
 Check 'every auto-pair is written to the log' ($autoLog -like '*auto-pair from*') ''
 
+# The warm-up renders a real page and takes a few seconds on a cold machine, so
+# give it the time it needs before deciding it never happened.
 $warmHealth = Get-Health
+for ($w = 0; $w -lt 20 -and $warmHealth -and $warmHealth.warm -and $warmHealth.warm.status -eq 'pending'; $w++) {
+  Start-Sleep -Milliseconds 1500
+  $warmHealth = Get-Health
+}
 $warmState = ''
 $warmOk = $false
 if ($warmHealth -and $warmHealth.warm) {
