@@ -200,5 +200,16 @@ function loadNav(user, opts) {
   check('a session with no role can still open the till', set && set.has('pos.html') && !set.has('admin.html'));
 }
 
+{
+  // Signing in has to end with the account the server says, not with whatever was
+  // left in storage; and a stale session must never survive a failed write.
+  const auth = read('js/auth.js');
+  check('login confirms the account with the server', /const verified = await verifyWebSession\(\)/.test(auth));
+  check('login refuses a session it could not confirm', /could not confirm the session/.test(auth));
+  check('login takes its branch list from the confirmed session', /const branches = verified\.branches \|\| user\.branches/.test(auth));
+  check('a session that cannot be written does not leave the old one', /if \(key === 'session'\) \{ try \{ localStorage\.removeItem\(backupKey\); \} catch \(e2\) \{\} \}/.test(auth));
+  check('an expired check is refreshed before it is believed', /auth\/refresh/.test(auth.slice(auth.indexOf('async function verifyWebSession'), auth.indexOf('async function initializeDataSystem'))));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

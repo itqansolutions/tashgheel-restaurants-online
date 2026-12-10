@@ -17,10 +17,19 @@ window.DataCache = window.DataCache || {};
  * so the session on screen is always the session the server recognises. */
 async function verifyWebSession() {
     try {
-        const res = await fetch('/api/auth/me', {
+        const ask = () => fetch('/api/auth/me', {
             credentials: 'include',
             headers: { 'Cache-Control': 'no-cache' }
         });
+        let res = await ask();
+        /* The access cookie is short-lived. A refused check means "expired" far more
+         * often than "somebody else", so refresh once before believing it. */
+        if (res.status === 401) {
+            try {
+                await fetch('/api/auth/refresh', { credentials: 'include' });
+                res = await ask();
+            } catch (e) {}
+        }
         if (!res.ok) return null;
         const me = await res.json();
         if (!me || !me.username) return null;
@@ -632,7 +641,13 @@ var EnhancedSecurity = {
         try {
             const backupKey = this._getBackupKey(key);
             localStorage.setItem(backupKey, JSON.stringify(data));
-        } catch (e) { console.warn('LocalStorage Quota Exceeded or Error:', e); }
+        } catch (e) {
+            console.warn('LocalStorage Quota Exceeded or Error:', e);
+            /* A session that could not be written must not leave the previous one
+             * behind: the next page load reads it back and the till opens as whoever
+             * used the browser last. No session is safer than the wrong session. */
+            if (key === 'session') { try { localStorage.removeItem(backupKey); } catch (e2) {} }
+        }
 
         // 3. Async save to File (if available)
         if (window.electronAPI && window.electronAPI.saveData) {
@@ -1053,10 +1068,27 @@ async function login(username, password) {
 
         // Persist session to file/storage
         await EnhancedSecurity.storeSecureData('session', sessionUser);
+
+        /* The write above can fail without saying so - a full localStorage keeps the
+         * previous session in place, and the page that follows reads whatever is
+         * stored there. So ask the server which account this login actually is before
+         * leaving the login page. If it does not match, the till stays on the login
+         * page instead of opening as somebody else. */
+        const verified = await verifyWebSession();
+        if (!verified || String(verified.username) !== String(sessionUser.username)) {
+            const msg = 'تم تسجيل الدخول لكن التل لم يستطع تأكيد الجلسة. أعد تحميل الصفحة وحاول مرة أخرى. / Signed in, but the till could not confirm the session. Reload and try again.';
+            const errorDiv = document.getElementById('loginError');
+            if (errorDiv) errorDiv.textContent = msg;
+            await EnhancedSecurity.storeSecureData('session', null);
+            throw new Error(msg);
+        }
+        sessionUser = Object.assign({}, sessionUser, verified, {
+            allowedPages: Array.isArray(verified.allowedPages) ? verified.allowedPages : []
+        });
         try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: sessionUser } })); } catch (e) {}
 
         // 🚀 Multi-Branch Logic
-        const branches = user.branches || [];
+        const branches = verified.branches || user.branches || [];
 
         // Scenario A: Legacy / No Branches
         if (branches.length === 0) {

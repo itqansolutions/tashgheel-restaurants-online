@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v81-till-always-opens';
+const CACHE_NAME = 'tashgheel-cache-v82-confirmed-login';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
