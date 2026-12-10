@@ -6,6 +6,7 @@ const prisma = require('../prisma');
 const storage = require('../utils/storage');
 const { resolveStoreTax, resolveStoreTaxForStore, normalizeOrderType } = require('../utils/store-tax');
 const { isAddonCategory } = require('../utils/addon-category');
+const { nextOrderNo } = require('../utils/orderNumbers');
 const rateLimit = require('express-rate-limit');
 
 // Rate Limiting
@@ -224,10 +225,19 @@ router.post('/order', async (req, res) => {
         const finalTotal = subtotal + taxAmount + deliveryFee;
         const orderId = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-        const sale = await prisma.sale.create({
+        /* The invoice number comes from the same per-shift sequence an in-store sale
+         * takes its number from. It used to be the last six characters of the order id,
+         * which is not a number, belongs to no shift and cannot be found in a shift's
+         * list. A store order can arrive while no shift is open, so it falls back to the
+         * no-shift counter: the number is still issued by the sequence, never invented. */
+        const sale = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`;
+            const openShift = await tx.shift.findFirst({ where: { tenantId, branchId, status: 'open' } });
+            const receiptNo = await nextOrderNo(tx, tenantId, openShift ? openShift.id : null);
+            return tx.sale.create({
             data: {
                 id: orderId,
-                receiptNo: orderId.slice(-6),
+                receiptNo,
                 tenantId: tenantId,
                 branchId: branchId,
                 subtotal: subtotal,
@@ -251,6 +261,7 @@ router.post('/order', async (req, res) => {
                     create: validItems
                 }
             }
+            });
         });
 
         res.json({

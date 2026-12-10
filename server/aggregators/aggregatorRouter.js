@@ -11,6 +11,7 @@ const prisma = require('../prisma');
 const storage = require('../utils/storage');
 const {readCatalog,snapshotItems}=require('../utils/catalog');
 const {applyStock}=require('../utils/stock');
+const {nextOrderNo}=require('../utils/orderNumbers');
 const crypto=require('crypto');
 const { getAdapter, listProviders } = require('./adapters');
 const auth = require('../middleware/auth');
@@ -183,7 +184,12 @@ router.post('/orders/:id/accept', async (req, res) => {
             const nextId='AGG-'+crypto.randomUUID();
             const saleData=mapToSale(order,branch,nextId);
             saleData.items=snapshotItems(saleData.items,await readCatalog(tx,req.tenantId));
-            await tx.sale.create({data:{id:nextId,receiptNo:nextId.slice(-6),tenantId:req.tenantId,branchId:req.branchId,subtotal:saleData.subtotal,tax:saleData.tax,deliveryFee:saleData.deliveryFee,total:saleData.total,orderType:saleData.orderType,source:'aggregator',aggregatorOrderId:order.id,status:'finished',kitchenStatus:'pending',method:saleData.method,date:new Date(),customer:saleData.customer,items:{create:saleData.items.map(i=>({productId:String(i.id),productCode:i.productCode,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note}))}}});
+            /* The invoice number is the shift's own number, the same one an in-store
+             * sale gets, not the tail of the sale id. The tenant lock is already held
+             * above, so two accepted orders cannot take the same number. */
+            const openShift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open'}});
+            const receiptNo=await nextOrderNo(tx,req.tenantId,openShift?openShift.id:null);
+            await tx.sale.create({data:{id:nextId,receiptNo,tenantId:req.tenantId,branchId:req.branchId,subtotal:saleData.subtotal,tax:saleData.tax,deliveryFee:saleData.deliveryFee,total:saleData.total,orderType:saleData.orderType,source:'aggregator',aggregatorOrderId:order.id,status:'finished',kitchenStatus:'pending',method:saleData.method,date:new Date(),customer:saleData.customer,items:{create:saleData.items.map(i=>({productId:String(i.id),productCode:i.productCode,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note}))}}});
             const movements=await applyStock(tx,req.tenantId,req.branchId,saleData.items);
             await tx.auditLog.create({data:{tenantId:req.tenantId,branchId:req.branchId,userId:req.userId,action:'SALE_CREATE',details:{saleId:nextId,aggregatorOrderId:order.id,movements},ipAddress:req.ip}});
             await tx.aggregatorOrder.update({where:{id:order.id},data:{status:AGGREGATOR_STATUSES.ACCEPTED,statusHistory:[...(Array.isArray(order.statusHistory)?order.statusHistory:[]),{status:AGGREGATOR_STATUSES.ACCEPTED,at:new Date(),note:'Mapped to Sale '+nextId}],mappedSaleId:nextId}});
