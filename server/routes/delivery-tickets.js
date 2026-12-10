@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const prisma = require('../prisma');
+const { splitByAge } = require('../utils/shift-close-guard');
 
 const router = express.Router();
 const PREFIX = 'delivery_ticket_v1:';
@@ -44,15 +45,12 @@ async function save(req, ticket) {
 router.get('/', async (req, res) => {
   try {
     const docs = await prisma.data.findMany({ where: { tenantId: req.tenantId, key: { startsWith: PREFIX } } });
-    const since = Date.now() - OPEN_WINDOW_HOURS * 3600 * 1000;
-    const tickets = docs.map(parse)
-      .filter(t => t && t.branchId === req.branchId && t.status === 'open')
-      .filter(t => {
-        const opened = Date.parse(t.preBillAt || t.createdAt || '');
-        return !Number.isFinite(opened) || opened >= since;
-      })
-      .sort((a, b) => String(a.preBillAt).localeCompare(String(b.preBillAt)));
-    res.json({ success: true, tickets, serverTime: new Date().toISOString(), windowHours: OPEN_WINDOW_HOURS });
+    const open = docs.map(parse).filter(t => t && t.branchId === req.branchId && t.status === 'open');
+    /* One old ticket used to be invisible here and still block the shift close, so the
+     * cashier had nothing to cancel. Aged tickets come back as their own list. */
+    const { active, aged } = splitByAge(open, OPEN_WINDOW_HOURS);
+    const byAge = (a, b) => String(a.preBillAt || a.createdAt).localeCompare(String(b.preBillAt || b.createdAt));
+    res.json({ success: true, tickets: active.sort(byAge), aged: aged.sort(byAge), serverTime: new Date().toISOString(), windowHours: OPEN_WINDOW_HOURS });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 

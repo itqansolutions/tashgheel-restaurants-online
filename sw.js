@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v83-session-is-the-servers';
+const CACHE_NAME = 'tashgheel-cache-v84-aged-prebills-are-reachable';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

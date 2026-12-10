@@ -76,4 +76,21 @@ function shiftCloseRefusal(invoices, timeZone) {
     };
 }
 
-module.exports = { DELIVERY_TICKET_PREFIX, openDeliveryInvoices, shiftCloseRefusal, parseTicketRow };
+/* The delivery board shows the current window only. A pre-bill older than that window
+ * is still open, and the shift close counts every open ticket - so one old ticket was
+ * invisible on the board and still blocked the close: a dead end the cashier could
+ * neither see nor cancel. Aged tickets are returned separately so the board can list
+ * them with the same cancel action. Nothing here changes what blocks a close. */
+function splitByAge(tickets, windowHours, nowMs) {
+    const since = (Number(nowMs) || Date.now()) - (Number(windowHours) || 0) * 3600 * 1000;
+    const active = [];
+    const aged = [];
+    for (const t of Array.isArray(tickets) ? tickets : []) {
+        if (!t) continue;
+        const opened = Date.parse(t.preBillAt || t.createdAt || '');
+        if (!Number.isFinite(opened) || opened >= since) active.push(t); else aged.push(t);
+    }
+    return { active, aged };
+}
+
+module.exports = { DELIVERY_TICKET_PREFIX, openDeliveryInvoices, shiftCloseRefusal, parseTicketRow, splitByAge };

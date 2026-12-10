@@ -3,7 +3,7 @@
 (function () {
   const POLL_MS = 15000;
   const STUCK_MINUTES = 45;
-  const state = { tickets: [], timer: null, pollTimer: null, serverOffsetMs: 0, lastFetch: null };
+  const state = { tickets: [], aged: [], windowHours: 12, timer: null, pollTimer: null, serverOffsetMs: 0, lastFetch: null };
 
   const lang = () => (localStorage.getItem('pos_language') || 'en');
   const L = (en, ar) => (lang() === 'ar' ? ar : en);
@@ -58,9 +58,48 @@
     return `<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${cls}">${label}</span>`;
   }
 
+  /* A pre-bill older than the board window is still open and still blocks closing the
+   * shift, so it is listed here with the same cancel action instead of being invisible. */
+  function renderAged() {
+    const root = document.getElementById('delivery-aged');
+    if (!root) return;
+    const list = state.aged || [];
+    if (!list.length) { root.innerHTML = ''; root.classList.add('hidden'); return; }
+    root.classList.remove('hidden');
+    const hours = state.windowHours || 12;
+    root.innerHTML = `
+      <div class="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-amber-400">history</span>
+          <h3 class="text-sm font-bold text-amber-200">${L(
+            `Abandoned pre-bills, older than ${hours}h — they block closing the shift`,
+            `تذاكر مبدئية قديمة، أقدم من ${hours} ساعة — بتمنع إقفال الشفت`
+          )}</h3>
+        </div>
+        <p class="mt-1 text-xs text-slate-400">${L(
+          'Cancel the one you do not need, then close the shift.',
+          'الغِ اللي مش محتاجه، وبعدها اقفل الشفت.'
+        )}</p>
+        <ul class="mt-3 divide-y divide-slate-700/50">
+          ${list.map(t => `
+            <li class="flex items-center justify-between gap-3 py-2">
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-slate-100">${escapeHtml((t.customer && t.customer.name) || L('No name', 'بدون اسم'))}</p>
+                <p class="truncate text-xs text-slate-400">${escapeHtml((t.driverName || '').trim() || UNASSIGNED())} · ${money(t.total)} ${CUR()} · ${escapeHtml(fmtElapsed(elapsedMs(t)))}</p>
+              </div>
+              <button onclick="DeliveryBoard.cancelTicket('${t.id}')"
+                class="shrink-0 rounded-lg border border-rose-500/40 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/10">
+                ${L('Cancel', 'إلغاء')}
+              </button>
+            </li>`).join('')}
+        </ul>
+      </div>`;
+  }
+
   function render() {
     const root = document.getElementById('delivery-groups');
     if (!root) return;
+    renderAged();
     const groups = groupByDriver(state.tickets);
     const emptyEl = document.getElementById('delivery-empty');
     const summaryEl = document.getElementById('delivery-summary');
@@ -73,7 +112,7 @@
     }
     if (!groups.length) {
       root.innerHTML = '';
-      if (emptyEl) emptyEl.classList.remove('hidden');
+      if (emptyEl) emptyEl.classList.toggle('hidden', (state.aged || []).length > 0);
       return;
     }
     if (emptyEl) emptyEl.classList.add('hidden');
@@ -154,6 +193,8 @@
     try {
       const res = await window.apiFetch('/delivery');
       state.tickets = Array.isArray(res && res.tickets) ? res.tickets : [];
+      state.aged = Array.isArray(res && res.aged) ? res.aged : [];
+      if (res && res.windowHours) state.windowHours = res.windowHours;
       if (res && res.serverTime) state.serverOffsetMs = Date.parse(res.serverTime) - Date.now();
       state.lastFetch = new Date();
       const stamp = document.getElementById('delivery-updated');

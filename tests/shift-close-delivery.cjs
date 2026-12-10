@@ -1,6 +1,6 @@
 const fs = require('fs');
 const assert = require('node:assert/strict');
-const { DELIVERY_TICKET_PREFIX, openDeliveryInvoices, shiftCloseRefusal } = require('../server/utils/shift-close-guard');
+const { DELIVERY_TICKET_PREFIX, openDeliveryInvoices, shiftCloseRefusal, splitByAge } = require('../server/utils/shift-close-guard');
 
 // Rows as prisma returns them: data.value is the JSON string written by routes/delivery-tickets.js.
 const row = (ticket) => ({ key: DELIVERY_TICKET_PREFIX + ticket.id, value: JSON.stringify(ticket) });
@@ -78,4 +78,33 @@ const adapter = fs.readFileSync('js/web-adapter.js', 'utf8');
 const adapterClose = adapter.slice(adapter.indexOf('closeShift: async'), adapter.indexOf('// Aliases'));
 assert.match(adapterClose, /JSON\.parse\(err\.message\)/);
 
+// 6. A pre-bill older than the board window used to be invisible on the board and still
+//    blocked the close: a dead end. It is still counted (the guard is untouched) and it
+//    now comes back on its own list, with the same cancel action.
+{
+    const nowMs = Date.parse('2026-12-10T02:00:00.000Z');
+    const fresh = { ...openUnassigned, id: 'a1a1a1a1-0000-0000-0000-000000000001', preBillAt: '2026-12-10T01:00:00.000Z' };
+    const old = { ...openUnassigned, id: 'b2b2b2b2-0000-0000-0000-000000000002', preBillAt: '2026-12-09T01:57:00.000Z' };
+    const { active, aged } = splitByAge([fresh, old], 12, nowMs);
+    assert.equal(active.length, 1, 'a ticket inside the window stays on the board');
+    assert.equal(active[0].id, fresh.id);
+    assert.equal(aged.length, 1, 'a ticket older than the window is listed as aged');
+    assert.equal(aged[0].id, old.id);
+    assert.equal(openDeliveryInvoices([row(fresh), row(old)], 'B1').length, 2, 'an aged ticket still blocks the close');
+    const noDate = { ...openUnassigned, id: 'c3c3c3c3-0000-0000-0000-000000000003', preBillAt: null, createdAt: null };
+    assert.equal(splitByAge([noDate], 12, nowMs).active.length, 1, 'a ticket with no date stays visible rather than vanishing');
+}
+{
+    const route = fs.readFileSync('server/routes/delivery-tickets.js', 'utf8');
+    assert.match(route, /splitByAge\(open, OPEN_WINDOW_HOURS\)/);
+    assert.match(route, /aged: aged\.sort\(byAge\)/);
+    const client = fs.readFileSync('js/delivery-app.js', 'utf8');
+    assert.match(client, /state\.aged = Array\.isArray\(res && res\.aged\)/);
+    assert.match(client, /getElementById\('delivery-aged'\)/);
+    assert.match(client, /DeliveryBoard\.cancelTicket/);
+    const html = fs.readFileSync('delivery.html', 'utf8');
+    assert.match(html, /id="delivery-aged"/);
+}
+
 console.log('PASS shift close refuses while delivery invoices are open, names each ticket, driver and amount, and clears through the POS or the delivery screen');
+console.log('PASS a pre-bill older than the board window is still counted at close and is now listed and cancellable on the delivery screen');
