@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v78-no-hidden-tabs';
+const CACHE_NAME = 'tashgheel-cache-v79-session-menu';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

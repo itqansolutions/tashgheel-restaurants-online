@@ -12,7 +12,7 @@ function check(name, cond, detail) {
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 function loadNav(user, opts) {
-  const store = new Map([['pos_language', 'en']]);
+  const store = new Map([['pos_language', 'en'], ...((opts && opts.store) || [])]);
   const sandbox = {
     console,
     localStorage: {
@@ -129,6 +129,36 @@ function loadNav(user, opts) {
   check('the sidebar renders without window.currentPage', /function activePageKey\(\)/.test(nav));
   check('the sweep runs on load', /window\.enforceNavPermissions\(\);\n\n    \/\/ Inject Custom Scrollbar/.test(nav));
   check('the sweep runs on every re-render', /window\.enforceNavPermissions\(\);\n    return window\.applyNavFeatureFlags\(\);/.test(nav));
+}
+
+{
+  // The till had been signed in as an admin earlier. The next person signs in and the
+  // menu is drawn before the session is verified: it must not borrow the old role.
+  const sandbox = loadNav({ role: 'cashier', allowedPages: ['pos.html', 'customers.html'] }, { store: [['role', 'admin']] });
+  const allowed = sandbox.window.navAllowedPages();
+  check('a stored admin role does not leak to the next user', allowed !== null && allowed.size === 2, allowed && [...allowed].join(','));
+  const html = sandbox.renderNavigation('pos');
+  check('the next user does not see reports', !/href="reports\.html"/.test(html));
+  check('the next user does not see the admin panel', !/href="admin\.html"/.test(html));
+}
+{
+  // No session at all yet: offer nothing rather than everything.
+  const sandbox = loadNav(null, { store: [['role', 'admin']] });
+  const allowed = sandbox.window.navAllowedPages();
+  check('no session means no pages, not all of them', !!allowed && typeof allowed.has === 'function' && allowed.size === 0);
+  const html = sandbox.renderNavigation('pos');
+  check('no session renders no admin links', !/href="admin\.html"/.test(html) && !/href="reports\.html"/.test(html));
+}
+{
+  // The header says Admin before anyone has told it otherwise, and the menu is drawn
+  // before the session lands - both are repainted when the session arrives.
+  const nav = read('js/shared-nav.js');
+  const auth = read('js/auth.js');
+  const pos = read('pos.html');
+  check('the header has no hardcoded Admin', !/<span id="currentUserName">Admin<\/span>/.test(pos));
+  check('the session announces itself after /auth/me', /instinct-session-ready[\s\S]{0,200}meUser/.test(auth));
+  check('the session announces itself after login', /instinct-session-ready[\s\S]{0,200}sessionUser/.test(auth));
+  check('the menu and name repaint on the session', /instinct-session-ready/.test(nav) && /currentUserName/.test(nav));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

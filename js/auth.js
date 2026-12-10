@@ -182,6 +182,7 @@ async function initializeDataSystem() {
                 console.log('✅ Session Verified:', meUser.username);
                 // Update local session cache
                 await EnhancedSecurity.storeSecureData('session', meUser);
+                try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: meUser } })); } catch (e) {}
 
                 // 🚀 If on index.html but already logged in, handle navigation
                 if (window.location.pathname.endsWith('index.html') || window.location.pathname === '/') {
@@ -1029,6 +1030,7 @@ async function login(username, password) {
 
         // Persist session to file/storage
         await EnhancedSecurity.storeSecureData('session', sessionUser);
+        try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: sessionUser } })); } catch (e) {}
 
         // 🚀 Multi-Branch Logic
         const branches = user.branches || [];

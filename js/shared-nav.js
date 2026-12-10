@@ -91,7 +91,12 @@ window.navAllowedPages = function () {
         if (typeof window.getCurrentUser === 'function') user = window.getCurrentUser();
         if (!user) user = JSON.parse(localStorage.getItem('currentUser') || localStorage.getItem('session_user') || 'null');
     } catch (e) { user = null; }
-    const role = String((user && user.role) || localStorage.getItem('role') || '').toLowerCase();
+    /* No session yet, or a session without a role: show nothing. The menu is
+     * re-rendered the moment the session arrives, so this is a blank moment, not a
+     * lockout. Reading a role out of localStorage instead meant a till that had been
+     * an admin once kept offering the whole menu to whoever signed in next. */
+    if (!user || !user.role) return new Set();
+    const role = String(user.role).toLowerCase();
     if (role === 'admin' || role === 'owner') return null;
     let pages = Array.isArray(user && user.allowedPages) ? user.allowedPages.slice() : [];
     if (!pages.length) pages = NAV_ROLE_DEFAULTS[role] || [];
@@ -444,6 +449,17 @@ window.refreshNavigation = function () {
     return window.applyNavFeatureFlags();
 };
 window.addEventListener('SystemDataReady', () => { window.refreshNavigation(); });
+/* The session is verified after the page has already painted, so the menu and the
+ * name in the header are drawn once more when it lands. Without this the till showed
+ * whatever the markup started with - a full menu and the word Admin. */
+window.addEventListener('instinct-session-ready', function (event) {
+    try { window.refreshNavigation(); } catch (e) {}
+    try {
+        const user = (event && event.detail && event.detail.user) || (window.getCurrentUser ? window.getCurrentUser() : null);
+        const nameEl = document.getElementById('currentUserName');
+        if (nameEl && user && (user.fullName || user.username)) nameEl.textContent = user.fullName || user.username;
+    } catch (e) {}
+});
 [600, 1800, 4000].forEach(function (ms) {
     setTimeout(function () { try { window.refreshNavigation(); } catch (e) {} }, ms);
 });
