@@ -72,6 +72,15 @@ if (Test-Path -LiteralPath (Join-Path $installDir 'UNINSTALL.bat')) {
 Start-Sleep -Seconds 1
 Check 'uninstall leaves nothing behind' (-not (Test-Path -LiteralPath $homeDir)) $homeDir
 
+if ($script:Failures -gt 0) {
+  Write-Host ''
+  foreach ($name in @('agent.log', 'tray.log')) {
+    $p = Join-Path $homeDir $name
+    Write-Host ('--- ' + $name + ' ---')
+    if (Test-Path -LiteralPath $p) { Get-Content -LiteralPath $p | Select-Object -Last 40 | ForEach-Object { Write-Host $_ } } else { Write-Host '(missing)' }
+  }
+}
+
 Write-Host ''
 Write-Host ('=== {0} checks, {1} failed ===' -f $script:Total, $script:Failures)
 if ($script:Failures -gt 0) { exit 1 }

@@ -855,17 +855,44 @@ async function installSelf() {
     60000
   );
 
-  try {
-    spawn(wscript, [`"${trayVbs}"`], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir }).unref();
-  } catch (err) {
-    log(`installer: could not start the tray: ${err.message}`);
-  }
+  const startTray = () => {
+    try {
+      spawn(wscript, [`"${trayVbs}"`], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir }).unref();
+      return true;
+    } catch (err) {
+      log(`installer: could not start the tray: ${err.message}`);
+      return false;
+    }
+  };
+  const waitHealth = async (seconds) => {
+    for (let i = 0; i < seconds; i++) {
+      const h = await probeRunningCopy(PORT, 1500);
+      if (h) return h;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return null;
+  };
 
-  let health = null;
-  for (let i = 0; i < 40; i++) {
-    health = await probeRunningCopy(PORT, 1500);
-    if (health) break;
-    await new Promise((r) => setTimeout(r, 1000));
+  startTray();
+  let health = await waitHealth(25);
+  if (!health) {
+    /* The tray can lose the race with a copy that is still shutting down, which
+     * is what the installer script learned the hard way. One more try, then the
+     * agent on its own without the tray, so printing works even if the icon does
+     * not appear. */
+    log('installer: no answer yet, starting the tray once more');
+    await new Promise((r) => setTimeout(r, 3000));
+    startTray();
+    health = await waitHealth(25);
+  }
+  if (!health) {
+    log('installer: still nothing, starting the agent without the tray');
+    try {
+      spawn(wscript, [`"${path.join(dir, 'launch-agent.vbs')}"`], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir }).unref();
+    } catch (err) {
+      log(`installer: could not start the agent: ${err.message}`);
+    }
+    health = await waitHealth(20);
   }
 
   const autostartOk = reg || String(shortcut.out).includes('shortcut ok');
