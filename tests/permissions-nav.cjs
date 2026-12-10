@@ -67,12 +67,22 @@ function loadNav(user, opts) {
   check('an admin is not filtered', sandbox.window.navAllowedPages() === null);
 }
 
-// ---------- a user with no stored pages falls back to the role defaults ----------
+// ---------- nothing granted means the till and nothing else ----------
 {
   const sandbox = loadNav({ role: 'cashier', allowedPages: [] });
   const set = sandbox.window.navAllowedPages();
-  check('a cashier default keeps the till', set && set.has('pos.html'), set && [...set].join(','));
-  check('a cashier default has no admin panel', set && !set.has('admin.html'));
+  check('nothing granted still keeps the till', set && set.has('pos.html'), set && [...set].join(','));
+  check('nothing granted hides the admin panel', set && !set.has('admin.html'));
+  check('nothing granted hides reports', set && !set.has('reports.html'));
+  check('nothing granted hides customers', set && !set.has('customers.html'), set && [...set].join(','));
+}
+{
+  // A brand new account whose role usually means more must not be given more.
+  const sandbox = loadNav({ role: 'manager', allowedPages: [] });
+  const set = sandbox.window.navAllowedPages();
+  check('a manager with nothing granted gets the till only', set && set.size === 1 && set.has('pos.html'), set && [...set].join(','));
+  const html = sandbox.renderNavigation('pos');
+  check('a manager with nothing granted sees no reports', !/href="reports\.html"/.test(html));
 }
 
 // ---------- the POS family rides on the POS permission ----------
@@ -159,6 +169,19 @@ function loadNav(user, opts) {
   check('the session announces itself after /auth/me', /instinct-session-ready[\s\S]{0,200}meUser/.test(auth));
   check('the session announces itself after login', /instinct-session-ready[\s\S]{0,200}sessionUser/.test(auth));
   check('the menu and name repaint on the session', /instinct-session-ready/.test(nav) && /currentUserName/.test(nav));
+}
+
+{
+  // The granted list has to survive a reload, and the browser has to ask the server
+  // who it is instead of trusting whatever role is cached.
+  const me = read('server/routes/auth.js');
+  const auth = read('js/auth.js');
+  check('/auth/me returns the granted pages', /allowedPages: Array\.isArray\(user\.allowedPages\)/.test(me));
+  check('login returns the granted pages', (me.match(/allowedPages: Array\.isArray\(user\.allowedPages\)/g) || []).length === 2);
+  check('the browser verifies its session in web mode', /if \(!window\.electronAPI\) \{ await verifyWebSession\(\); return; \}/.test(auth));
+  check('an empty list is not filled from the role', !/ROLE_DEFAULTS\[roleKey\]/.test(auth));
+  const users = read('server/routes/users.js');
+  check('only an admin can create an admin', /Only an admin can create an admin account/.test(users));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -39,10 +39,18 @@ router.post('/', async (req, res) => {
         return res.status(403).json({ msg: 'Not authorized' });
     }
 
-    const { username, password, fullName, role, branchIds, defaultBranchId, allowedPages } = req.body;
+    const { username, password, fullName, branchIds, defaultBranchId, allowedPages } = req.body;
+    const role = typeof req.body.role === 'string' ? req.body.role.trim() : req.body.role;
 
     if (!username || !password || !fullName || !role) {
         return res.status(400).json({ msg: 'Please enter all fields' });
+    }
+
+    /* The role box has an "Other..." free-text field, so a manager could type a role
+     * that the permission check reads as admin and hand out full access. Only an admin
+     * may create another admin. */
+    if (/^(admin|owner)$/i.test(String(role)) && String(req.user.role).toLowerCase() !== 'admin') {
+        return res.status(403).json({ msg: 'Only an admin can create an admin account' });
     }
 
     try {
@@ -112,7 +120,12 @@ router.put('/:id', async (req, res) => {
         return res.status(403).json({ msg: 'Not authorized' });
     }
 
-    const { username, password, fullName, role, branchIds, defaultBranchId, allowedPages } = req.body;
+    const { username, password, fullName, branchIds, defaultBranchId, allowedPages } = req.body;
+    const role = typeof req.body.role === 'string' ? req.body.role.trim() : req.body.role;
+
+    if (role && /^(admin|owner)$/i.test(String(role)) && String(req.user.role).toLowerCase() !== 'admin') {
+        return res.status(403).json({ msg: 'Only an admin can make an account an admin' });
+    }
 
     try {
         const user = await prisma.user.findUnique({

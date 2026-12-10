@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v79-session-menu';
+const CACHE_NAME = 'tashgheel-cache-v80-granted-pages';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

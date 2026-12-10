@@ -98,8 +98,10 @@ window.navAllowedPages = function () {
     if (!user || !user.role) return new Set();
     const role = String(user.role).toLowerCase();
     if (role === 'admin' || role === 'owner') return null;
+    /* Only the granted list counts. Nothing granted shows the till and nothing else;
+     * a role never invents permissions, because a new account with no boxes ticked
+     * then looked like a manager. */
     let pages = Array.isArray(user && user.allowedPages) ? user.allowedPages.slice() : [];
-    if (!pages.length) pages = NAV_ROLE_DEFAULTS[role] || [];
     if (!pages.length) pages = ['pos.html'];
     return new Set(pages.map(p => String(p).toLowerCase()));
 };

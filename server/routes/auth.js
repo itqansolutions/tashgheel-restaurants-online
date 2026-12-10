@@ -220,7 +220,8 @@ router.post('/login', authLimiter, async (req, res) => {
                 role: user.role,
                 fullName: user.fullName,
                 branches: branches,
-                defaultBranchId: user.defaultBranchId
+                defaultBranchId: user.defaultBranchId,
+                allowedPages: Array.isArray(user.allowedPages) ? user.allowedPages : []
             }
         });
 
@@ -279,7 +280,10 @@ router.get('/me', auth, async (req, res) => {
             role: user.role,
             fullName: user.fullName,
             branches: branches,
-            defaultBranchId: user.defaultBranchId
+            defaultBranchId: user.defaultBranchId,
+            // Without this the browser lost the granted page list on every reload and
+            // guessed it back from the role, which quietly widened narrow accounts.
+            allowedPages: Array.isArray(user.allowedPages) ? user.allowedPages : []
         });
     } catch (err) {
         console.error(err);

@@ -10,6 +10,29 @@
 window.DataCache = window.DataCache || {};
 
 // Migration & Initialization
+/* In the browser the cached session was never checked against the server: whatever
+ * role happened to sit in localStorage decided the menu, and it stayed there. A till
+ * that had been signed in as the admin once kept showing the admin's menu to whoever
+ * used it next. Ask the server who this cookie belongs to and write that answer back,
+ * so the session on screen is always the session the server recognises. */
+async function verifyWebSession() {
+    try {
+        const res = await fetch('/api/auth/me', {
+            credentials: 'include',
+            headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (!res.ok) return null;
+        const me = await res.json();
+        if (!me || !me.username) return null;
+        await EnhancedSecurity.storeSecureData('session', me);
+        try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: me } })); } catch (e) {}
+        return me;
+    } catch (e) {
+        console.warn('Session check skipped:', e && e.message);
+        return null;
+    }
+}
+
 async function initializeDataSystem() {
     // 🟢 1️⃣ CRITICAL FIX: Prevent Overlay Creation on Login Page
     const isLoginPage = !!document.getElementById('loginForm');
@@ -104,7 +127,7 @@ async function initializeDataSystem() {
         if (loader) loader.classList.remove('active');
     };
 
-    if (!window.electronAPI) return; // Web mode
+    if (!window.electronAPI) { await verifyWebSession(); return; } // Web mode
 
     // PERFORMANCE OPTIMIZATION: Skip heavy sync on Login Page
     // (Logic moved to top of function - Block removed)
@@ -1576,23 +1599,12 @@ function enforcePagePermissions() {
     // 2. Check current page access
     const path = window.location.pathname.split('/').pop().toLowerCase(); // Normalize
 
-    // 🚀 FIX: if allowedPages is empty (not SENT from backend), derive from Role
-    if (!sessionUser.allowedPages || sessionUser.allowedPages.length === 0) {
-        const ROLE_DEFAULTS = {
-            'manager': ['pos.html', 'products.html', 'inventory.html', 'vendors.html', 'reports.html', 'expenses.html', 'customers.html', 'visits.html', 'salesmen.html', 'backup.html'],
-            'inventory_manager': ['products.html', 'inventory.html', 'vendors.html', 'expenses.html'],
-            'cashier': ['pos.html', 'customers.html'],
-            'technician': ['visits.html', 'upcoming-visits.html', 'customers.html'],
-            'salesman': ['pos.html', 'customers.html']
-        };
-        const roleKey = (sessionUser.role || '').toLowerCase();
-        sessionUser.allowedPages = ROLE_DEFAULTS[roleKey] || [];
-        // If still empty and role exists, maybe give basic access?
-        if (sessionUser.allowedPages.length === 0) {
-            // Fallback: if role is unknown but not admin, they might be stuck. 
-            // Assume they can access POS at least.
-            sessionUser.allowedPages = ['pos.html'];
-        }
+    /* A page is granted by the permission list and by nothing else. An empty or
+     * missing list means the till and no other screen - it used to mean "give them
+     * whatever this role usually gets", which handed a freshly created account the
+     * manager menu without anyone choosing it. */
+    if (!Array.isArray(sessionUser.allowedPages) || sessionUser.allowedPages.length === 0) {
+        sessionUser.allowedPages = ['pos.html'];
     }
 
     // Default to empty array if undefined
