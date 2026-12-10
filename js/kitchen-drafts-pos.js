@@ -144,6 +144,11 @@ async function recoverLastKitchenDraft(){if(!window.kitchenEnabled())return;if(w
    try{localStorage.removeItem(draftIntentKey());localStorage.removeItem(activeDraftKey());}catch(_){}
    currentKitchenDraft=null;draftStatusPanel();
    posAlert('طلب المطبخ القديم مش موجود خلاص (اتقفل أو اتحذف من جهاز تاني)، فاتمسح مرجعه. تقدر تقفل البيع عادي.', 'The kitchen order this till remembered no longer exists, so its reference was cleared. You can close the sale normally.');
+  } else if(!window.kitchenEnabled()){
+   // Nothing to recover on a screen this shop never opens, and a stale reference is
+   // never a reason to stop selling.
+   try{localStorage.removeItem(draftIntentKey());localStorage.removeItem(activeDraftKey());}catch(_){}
+   currentKitchenDraft=null;draftStatusPanel();
   } else posAlert('تعذر استرجاع الطلب، البيع العادي متوقف حتى التحقق: '+e.message);
  }finally{window.draftRecovering=false;}}
 async function draftPaymentGate(){
@@ -269,6 +274,22 @@ async function openKitchenDrafts(){
   }catch(e){posAlert('The open kitchen orders could not be loaded: '+(e.message||''),'مقدرناش نحمّل طلبات المطبخ المفتوحة: '+(e.message||''));}
 }
 function newLineId(){try{return crypto.randomUUID();}catch(e){return 'L-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}}
+/* A shop that runs without the kitchen display has no screen to close a kitchen order
+ * on, so this till never creates one: the printed ticket is the delivery, and the order
+ * is parked as an ordinary held order. These two helpers remember which cart already
+ * had its ticket so the close press does not print a second one. */
+function ticketPrintedKey(){return 'pos_printed_tickets:'+localStorage.getItem('tenant_id')+':'+localStorage.getItem('activeBranchId');}
+function ticketAlreadyPrinted(fp){try{const a=JSON.parse(localStorage.getItem(ticketPrintedKey())||'[]');return Array.isArray(a)&&a.includes(fp);}catch(_){return false;}}
+function rememberTicketPrinted(fp){try{const a=JSON.parse(localStorage.getItem(ticketPrintedKey())||'[]');const n=(Array.isArray(a)?a:[]).filter(x=>x!==fp);n.push(fp);localStorage.setItem(ticketPrintedKey(),JSON.stringify(n.slice(-40)));}catch(_){}}
+/* Print the kitchen ticket straight from the cart, with no kitchen order behind it. */
+async function printCartTicketNoDisplay(){
+ const user=(typeof getCurrentUser==='function')?getCurrentUser():null;
+ const type=document.querySelector('input[name="orderType"]:checked')?.value||'take_away';
+ const ticket={orderNo:'',kotId:'',date:new Date().toISOString(),orderType:type,tableName:(typeof currentDineInOrder!=='undefined'&&currentDineInOrder&&currentDineInOrder.tableName)||'',cashier:(user&&(user.fullName||user.username))||'',note:document.getElementById('orderNoteInput')?.value||'',items:cart.map(i=>({id:String(i.product_id),name:i.name,qty:Number(i.qty)||0,price:Number(i.price)||0,sizeName:i.sizeName||'',addons:i.addons||[],options:i.options||[],note:i.note||''}))};
+ if(!ticket.items.length)return;
+ if(!window.printKitchenTickets)return;
+ try{await window.printKitchenTickets(ticket,{});}catch(e){console.error('Kitchen ticket print failed',e);}
+}
 // A line the menu no longer holds blocks both the send and the close, and the server
 // only says "not found". Name the lines here so the cashier knows what to take out.
 function missingCartLines(){
@@ -339,7 +360,12 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
   else {try{localStorage.removeItem(activeDraftKey());localStorage.removeItem(draftIntentKey());}catch(_){}}
  }
  if(!cart.length){posAlert('The cart is empty.', 'السلة فاضية.');return false;}
- if(foreignDraftReference()){posAlert('Settle the open kitchen order in the other branch first.', 'راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');return false;}
+ if(foreignDraftReference()){
+  // No kitchen display: a reference left in another branch points at an order no
+  // screen here will ever close, so it must not stand between the cashier and a sale.
+  if(window.kitchenEnabled()){posAlert('Settle the open kitchen order in the other branch first.', 'راجع طلب المطبخ غير المحسوم في الفرع السابق أولًا.');return false;}
+  try{localStorage.removeItem(draftIntentKey());localStorage.removeItem(activeDraftKey());}catch(_){}
+ }
  if(window.kitchenDraftSending)return false;window.kitchenDraftSending=true;
  const sendKey=draftIntentKey(),sendBranch=localStorage.getItem('activeBranchId');
  try{
@@ -347,6 +373,19 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
   if(type==='dine_in')throw Error('استخدم طلب الطاولة الحالي من إدارة الصالة.');
   if(type==='delivery'&&(!currentCustomer||!selectedAddress))throw Error('حدد عميل وعنوان التوصيل أولًا.');
   const intent=currentDraftIntent();
+
+  /* No kitchen display on this shop: no kitchen order is created at all, because
+   * nothing here could ever close one. The ticket prints from the cart and the order
+   * is parked as a held order, so Hold, the table picker and a new sale are never
+   * walled off by a record that no screen can finish. */
+  if(!window.kitchenEnabled()){
+   const fp=JSON.stringify(intent);
+   // A legacy kitchen order already printed its ticket when it was sent; this only
+   // prints for a cart that has not been sent anywhere yet.
+   if(!currentKitchenDraft&&!ticketAlreadyPrinted(fp)){await printCartTicketNoDisplay();rememberTicketPrinted(fp);}
+   if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend({id:'local-'+newLineId(),orderNo:'',localOnly:true});return true;}
+   return true;
+  }
 
   // This order already went to the kitchen once: send only what was added since,
   // and print an additions ticket with only those lines.

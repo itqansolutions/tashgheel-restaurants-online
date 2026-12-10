@@ -279,12 +279,11 @@ const fbText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
         const btnPay = document.getElementById('btn-pay-close');
 
         if (btnSend) {
-            if (!kitchenEnabled) {
-                btnSend.style.display = 'none';
-            } else {
-                btnSend.style.display = '';
-                btnSend.disabled = pendingCount === 0 || isLocked;
-            }
+            // A shop without the kitchen display still sends and still prints: the
+            // screen is what is gone, not the ticket. Hiding this button left the
+            // floor with no way to get a ticket to the kitchen at all.
+            btnSend.style.display = '';
+            btnSend.disabled = pendingCount === 0 || isLocked;
         }
         if (btnBill) btnBill.disabled = isLocked;
         if (btnPay) btnPay.disabled = validItems.length === 0;

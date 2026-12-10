@@ -1004,7 +1004,9 @@ async function loadTables() {
 }
 
 window.handleTableChange = async function() {
-  if(currentKitchenDraft)return posAlert('Finish or close the kitchen order that is open before choosing a table.', 'اقفل طلب المطبخ المفتوح الأول قبل ما تختار طاولة.');
+  // A kitchen order only blocks this while a kitchen screen exists to close it on.
+  // With the display off the till never opens one, so it cannot wall off the table.
+  if(currentKitchenDraft&&window.kitchenEnabled&&window.kitchenEnabled())return posAlert('Finish or close the kitchen order that is open before choosing a table.', 'اقفل طلب المطبخ المفتوح الأول قبل ما تختار طاولة.');
   const tableSelect = document.getElementById('tableSelect');
   const tableId = tableSelect?.value;
   
@@ -1577,7 +1579,7 @@ function nextHeldOrderNo() {
 
 function holdTransaction() {
   if (!hasOpenShift()) { window.requireOpenShift(); return; }
-  if (currentKitchenDraft) {
+  if (currentKitchenDraft && window.kitchenEnabled && window.kitchenEnabled()) {
     return posAlert(
       'This order is already open on the kitchen screen, so it cannot be held again. Close its invoice from "View open orders", or keep working on it here.',
       'الطلب ده مفتوح على المطبخ بالفعل، فمش ينفع يتعلّق تاني. اقفله من زر "عرض الطلبات المفتوحة" اللي فوق، أو كمّل عليه هنا.',
@@ -1668,7 +1670,7 @@ function updatePendingCount() {
   if (headerBadge) headerBadge.textContent = count;
 }
 
-function openPendingOrders() {
+async function openPendingOrders() {
   const pending = readHeldOrders();
   let visible = pending
     .map((order, index) => ({ order, index }))
@@ -1681,11 +1683,19 @@ function openPendingOrders() {
   }
 
   if (visible.length === 0) {
-    return posAlert(
-      'No held orders. Press Hold to park an order and come back to it later.',
-      'مفيش طلبات معلقة. اضغط "تعليق" عشان تحفظ طلب وترجعله بعدين.',
-      { titleAr: 'الطلبات المعلقة', titleEn: 'Held orders' }
-    );
+    // Open kitchen orders used to be unreachable here: the empty message returned
+    // before the drafts were appended, so an order nobody closed was invisible on the
+    // till as well as on a kitchen screen that may not exist. Show the list whenever
+    // there is anything at all to show.
+    let openDrafts = [];
+    try { openDrafts = (await window.apiFetch('/kitchen-drafts')) || []; } catch (e) { openDrafts = []; }
+    if (!Array.isArray(openDrafts) || !openDrafts.length) {
+      return posAlert(
+        'No held orders. Press Hold to park an order and come back to it later.',
+        'مفيش طلبات معلقة. اضغط "تعليق" عشان تحفظ طلب وترجعله بعدين.',
+        { titleAr: 'الطلبات المعلقة', titleEn: 'Held orders' }
+      );
+    }
   }
 
   const title = document.getElementById('pendingOrdersTitle');
@@ -2019,7 +2029,7 @@ window.parkOrderAfterSend = function (draft) {
     // The number the order took when it went to the kitchen, and the draft itself,
     // so resuming it closes the same kitchen order instead of sending a second one.
     orderNo: draft.orderNo || '',
-    kitchenDraftId: draft.id,
+    kitchenDraftId: draft.localOnly ? '' : draft.id,
     ...(function () {
       const intent = currentDraftIntent();
       const subtotal = (intent.items || []).reduce((s, i) => s + Number(i.qty || 0) * Number(i.price || 0), 0);
@@ -4191,7 +4201,7 @@ function openOnlineOrders() {
 }
 
 async function resumeOnlineOrder(orderId) {
-    if(currentKitchenDraft)return posAlert('Finish or close the open kitchen order before resuming another order.', 'اقفل طلب المطبخ المفتوح الأول قبل ما ترجع طلب تاني.');
+    if(currentKitchenDraft&&window.kitchenEnabled&&window.kitchenEnabled())return posAlert('Finish or close the open kitchen order before resuming another order.', 'اقفل طلب المطبخ المفتوح الأول قبل ما ترجع طلب تاني.');
     const order = window.latestOnlineOrders.find(o => o.id === orderId);
     if (!order) return;
 
