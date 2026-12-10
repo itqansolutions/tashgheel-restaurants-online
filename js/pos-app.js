@@ -1690,7 +1690,20 @@ function refreshOpenDraftCount(attempt) {
   openDraftCountRequest = (async () => {
     try {
       if (typeof apiFetch !== 'function') throw new Error('api not ready');
-      const drafts = await apiFetch('/kitchen-drafts');
+      let drafts = null;
+      try {
+        drafts = await apiFetch('/kitchen-drafts');
+      } catch (e) {
+        /* apiFetch carries the branch this till last chose. When that branch is not
+         * one the signed-in account may open (a till that switched branch, or another
+         * person's account signed in on the same device), the read is refused with
+         * BRANCH_NOT_FOUND and the badge quietly loses the kitchen orders the panel
+         * still lists. Ask once without the branch and let the server use the
+         * account's own branch, which is the same list the panel shows. */
+        drafts = await fetch('/api/kitchen-drafts', { credentials: 'include', cache: 'no-store' })
+          .then(r => (r.ok ? r.json() : null));
+        if (!Array.isArray(drafts)) throw e;
+      }
       if (!Array.isArray(drafts)) throw new Error('unexpected kitchen draft list');
       openKitchenDraftIds = drafts.map(d => String(d.id));
       paintPendingCount();
