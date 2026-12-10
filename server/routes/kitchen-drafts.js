@@ -176,7 +176,12 @@ router.post('/:id/void',async(req,res)=>{try{
   return d;});
  res.json({success:true,draft:out});
 }catch(e){res.status(e.status||500).json({error:e.message});}});
-router.post('/:id/status',async(req,res)=>{try{const draft=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);if(d.status!=='open'&&d.status!=='closed')fail('Draft is not open');const status=req.body.status;if(!['preparing','ready'].includes(status))fail('Invalid kitchen status',400);if(d.kitchenStatus==='ready'&&status!=='ready')fail('Cannot move kitchen state backwards');if(d.kitchenStatus!==status){d.kitchenStatus=status;d.version++;await save(tx,req,d);}return d;});res.json({success:true,draft});}catch(e){res.status(e.status||500).json({error:e.message});}});
+// Moving a kitchen order to preparing or ready is the kitchen screen's own action.
+// Void is deliberately left open: the till voids an open kitchen order from its held
+// list, and that must never be walled off by a screen this shop does not open.
+const requireKitchen = require('../middleware/pagePermission')('kitchen.html');
+
+router.post('/:id/status',requireKitchen,async(req,res)=>{try{const draft=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);if(d.status!=='open'&&d.status!=='closed')fail('Draft is not open');const status=req.body.status;if(!['preparing','ready'].includes(status))fail('Invalid kitchen status',400);if(d.kitchenStatus==='ready'&&status!=='ready')fail('Cannot move kitchen state backwards');if(d.kitchenStatus!==status){d.kitchenStatus=status;d.version++;await save(tx,req,d);}return d;});res.json({success:true,draft});}catch(e){res.status(e.status||500).json({error:e.message});}});
 router.post('/:id/close',async(req,res)=>{const stockWarnings=[];try{const result=await prisma.$transaction(async tx=>{await lock(tx,req);const d=await get(tx,req);
  const tender={method:req.body.method,splitCash:req.body.splitCash??0,splitCard:req.body.splitCard??0};if(!['cash','card','split','mobile','talabat_cash','talabat_visa'].includes(tender.method))fail('Invalid tender',400);money(tender.splitCash,'split cash');money(tender.splitCard,'split card');const closeHash=crypto.createHash('sha256').update(stable(tender)).digest('hex');
  if(d.status==='closed'){if(d.closeHash!==closeHash)fail('Draft already closed with different tender');const sale=await tx.sale.findUnique({where:{id:d.saleId},include:{items:true}});if(!sale||sale.tenantId!==req.tenantId||sale.branchId!==req.branchId)fail('Closed draft receipt needs review');return {success:true,alreadyClosed:true,sale:receipt(sale,d)};}
