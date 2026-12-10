@@ -1662,12 +1662,41 @@ function holdTransaction() {
   );
 }
 
-function updatePendingCount() {
-  const count = readHeldOrders().filter(heldOrderIsVisible).length;
+/* The badge counts everything the held panel lists: the carts parked on this till
+ * plus the kitchen orders still open on the server. Counting only the local carts
+ * showed 0 on a till where seven kitchen orders were waiting, which reads as
+ * "nothing to do". */
+let openKitchenDraftCount = 0;
+let openDraftCountRequest = null;
+
+function paintPendingCount() {
+  const count = readHeldOrders().filter(heldOrderIsVisible).length + openKitchenDraftCount;
   const btn = document.getElementById('pendingOrdersBtn');
   if (btn) btn.textContent = count;
   const headerBadge = document.getElementById('heldOrdersBadge');
   if (headerBadge) headerBadge.textContent = count;
+}
+
+function refreshOpenDraftCount() {
+  if (openDraftCountRequest) return openDraftCountRequest;
+  openDraftCountRequest = (async () => {
+    try {
+      if (typeof apiFetch !== 'function') return;
+      const drafts = await apiFetch('/kitchen-drafts');
+      openKitchenDraftCount = Array.isArray(drafts) ? drafts.length : 0;
+      paintPendingCount();
+    } catch (e) {
+      /* the held half still shows; the kitchen half keeps its last known value */
+    } finally {
+      openDraftCountRequest = null;
+    }
+  })();
+  return openDraftCountRequest;
+}
+
+function updatePendingCount() {
+  paintPendingCount();
+  refreshOpenDraftCount();
 }
 
 async function openPendingOrders() {
@@ -1786,6 +1815,8 @@ async function openPendingOrders() {
 async function appendKitchenDraftsToHeldList(list) {
   let drafts = [];
   try { drafts = await apiFetch('/kitchen-drafts') || []; } catch (e) { return; }
+  openKitchenDraftCount = Array.isArray(drafts) ? drafts.length : 0;
+  paintPendingCount();
   if (!drafts.length || !list) return;
 
   const head = document.createElement('div');
