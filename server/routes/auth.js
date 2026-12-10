@@ -8,7 +8,8 @@ const auth = require('../middleware/auth');
 
 // No fallback: a missing JWT_SECRET stops the server instead of using a published default.
 const JWT_SECRET = require('../utils/envSecret')('JWT_SECRET');
-const REFRESH_SECRET = process.env.REFRESH_SECRET || 'refreshSecret123';
+// No fallback either: a refresh token signed with a published default is a free session.
+const REFRESH_SECRET = require('../utils/envSecret')('REFRESH_SECRET');
 
 // Helper: Get Branch Details
 async function getBranchDetails(user) {
