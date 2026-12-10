@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.16';
+const VERSION = '0.3.17';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -494,6 +494,7 @@ async function handle(req, res) {
         status: 'ok',
         version: VERSION,
         features: ['drawer', 'drawer-tcp', 'save-pdf', 'auto-pair'],
+        warm: warmState,
         paired: !!currentTokenHash(),
         user: runningAsUser(),
         elevated: isElevated(),
@@ -1096,6 +1097,10 @@ function probeRunningCopy(port, timeoutMs) {
   });
 }
 
+/* What the renderer warm-up last did, so /health can answer whether the browser
+ * is already open. Kept at module scope because /health is served from handle(). */
+let warmState = { status: 'pending', ms: 0, error: '', attempts: 0 };
+
 async function start() {
   ensureHome();
   writeConfig(readConfig());
@@ -1178,8 +1183,10 @@ async function start() {
       }
       warmJob.then((r) => {
         try { fs.unlinkSync(r.pdfPath); } catch { /* keep going */ }
+        warmState = { status: 'ok', ms: r.renderMs || 0, error: '', attempts: warmTries };
         log(`renderer warmed in ${r.renderMs || 0}ms (attempt ${warmTries})`);
       }).catch((err) => {
+        warmState = { status: 'failed', ms: 0, error: err.message, attempts: warmTries };
         log(`renderer warm-up failed (attempt ${warmTries}): ${err.message}`);
         setTimeout(attempt, 15000);
       });

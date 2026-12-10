@@ -253,11 +253,14 @@ $autoLog = ''
 if (Test-Path -LiteralPath (Join-Path $homeDir 'agent.log')) { $autoLog = Get-Content -LiteralPath (Join-Path $homeDir 'agent.log') -Raw }
 Check 'every auto-pair is written to the log' ($autoLog -like '*auto-pair from*') ''
 
-$warmLine = ''
-foreach ($oneLine in ($autoLog -split "`n")) {
-  if ($oneLine -like '*renderer warmed*' -or $oneLine -like '*renderer warm-up failed*') { $warmLine = $oneLine.Trim() }
+$warmHealth = Get-Health
+$warmState = ''
+$warmOk = $false
+if ($warmHealth -and $warmHealth.warm) {
+  $warmState = 'status ' + $warmHealth.warm.status + ', ' + $warmHealth.warm.ms + 'ms, attempts ' + $warmHealth.warm.attempts + ' ' + $warmHealth.warm.error
+  $warmOk = ($warmHealth.warm.status -eq 'ok')
 }
-Check 'the agent warmed its renderer at start' ($warmLine -like '*renderer warmed*') $warmLine
+$warmLine = $warmState
 
 # --- 6. how long a receipt takes, from the request to the spooler ----------
 $timingPrinter = 'Tashgheel Timing'
@@ -295,7 +298,8 @@ if ($timingReady) {
     }
     Start-Sleep -Milliseconds 500
   }
-  Check 'a receipt reaches the spooler three times' ($okCount -eq 3) (($timingLines -join ' | ') + ' || warm: ' + $warmLine)
+  Check 'the agent warmed its renderer at start' $warmOk $warmLine
+  Check 'a receipt reaches the spooler three times' ($okCount -eq 3) ($timingLines -join ' | ')
   try { Remove-Printer -Name $timingPrinter -ErrorAction SilentlyContinue } catch { }
 }
 
