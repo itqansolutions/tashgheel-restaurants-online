@@ -3681,7 +3681,82 @@ function printReceipt(receipt) {
 
 
 
+/* ─── Paper only where paper is possible ────────────────────────────────
+ * A silent print needs the local print agent paired AND a cashier printer mapped
+ * for it. Without both, the close path used to open the browser's print window,
+ * which froze the till behind it until somebody dismissed it: on a machine with
+ * no agent, every single sale did that. The sale itself is saved before any of
+ * this runs, so nothing here decides whether the bill exists, only whether paper
+ * comes out of it now or on the cashier's next click. */
+const UNPRINTED_KEY = 'pos_unprinted_receipts';
+
+function receiptPrinterReady() {
+  try {
+    if (!window.PrintAgent || !window.PrintAgent.isPaired()) return false;
+    const settings = window.getPrintSettings ? window.getPrintSettings() : {};
+    return !!window.PrintAgent.printerFor('receipt', settings.station);
+  } catch (e) { return false; }
+}
+
+function readUnprintedReceipts() {
+  try {
+    const list = JSON.parse(localStorage.getItem(UNPRINTED_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(Boolean) : [];
+  } catch (e) { return []; }
+}
+
+function writeUnprintedReceipts(list) {
+  try { localStorage.setItem(UNPRINTED_KEY, JSON.stringify((list || []).filter(Boolean))); } catch (e) { /* storage full: the receipts screen still has the bill */ }
+}
+
+function queueUnprintedReceipt(receiptId) {
+  if (!receiptId) return;
+  const list = readUnprintedReceipts();
+  if (list.indexOf(receiptId) === -1) list.push(receiptId);
+  writeUnprintedReceipts(list);
+}
+
+/* One button, and only while a receipt is waiting for paper. It is fixed to the
+ * corner so the till layout is exactly the same as it was before this existed. */
+function paintReceiptPrintPill() {
+  const waiting = readUnprintedReceipts();
+  let pill = document.getElementById('receiptPrintPill');
+  if (!waiting.length) {
+    if (pill) pill.remove();
+    return;
+  }
+  if (!pill) {
+    pill = document.createElement('button');
+    pill.id = 'receiptPrintPill';
+    pill.type = 'button';
+    pill.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99998;background:#0f766e;color:#fff;border:0;' +
+      'border-radius:999px;padding:10px 18px;font:700 13px system-ui,-apple-system,Segoe UI,sans-serif;' +
+      'box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
+    document.body.appendChild(pill);
+    pill.addEventListener('click', function () {
+      const queue = readUnprintedReceipts();
+      if (!queue.length) { paintReceiptPrintPill(); return; }
+      const next = queue[0];
+      writeUnprintedReceipts(queue.slice(1));
+      paintReceiptPrintPill();
+      /* A real click is behind this, so the browser's print window is allowed here. */
+      if (typeof window.printStoredReceipt === 'function') {
+        window.printStoredReceipt(next, { drawer: false, forceDialog: true });
+      }
+    });
+  }
+  const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+  pill.textContent = (ar ? 'طباعة الإيصال' : 'Print receipt') + (waiting.length > 1 ? ' (' + waiting.length + ')' : '');
+}
+
 window.printStoredReceipt = function (receiptId, printOpts) {
+  const opts = printOpts || {};
+  /* No agent: open nothing, print nothing, and leave the receipt one click away. */
+  if (!opts.forceDialog && !receiptPrinterReady()) {
+    queueUnprintedReceipt(receiptId);
+    paintReceiptPrintPill();
+    return;
+  }
   const R = window.ReceiptText || ((key, fallback) => (fallback && fallback.ar) || key);
   const raw = localStorage.getItem(receiptId);
   if (!raw) {
@@ -3984,8 +4059,14 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     </html>
   `;
 
-  window.printHtml(html, printOpts || {});
+  window.printHtml(html, opts);
 };
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', paintReceiptPrintPill);
+} else {
+  paintReceiptPrintPill();
+}
 
 async function confirmLogout() {
   if (await posConfirm(t('logout_confirm') || 'Log out now?', 'تسجل خروج دلوقتي؟', { titleAr: 'تسجيل الخروج', titleEn: 'Log out', okAr: 'خروج', okEn: 'Log out' })) {
@@ -4392,7 +4473,9 @@ async function printReceiptPreview() {
     
     if (typeof window.printStoredReceipt === 'function') {
         // A pre-bill is not a sale: it prints, but it must not open the cash drawer.
-        window.printStoredReceipt(tempId, { drawer: false });
+        // The cashier asked for it, so it goes straight to the print window even
+        // when there is no agent, and it never joins the waiting-receipts button.
+        window.printStoredReceipt(tempId, { drawer: false, forceDialog: true });
     } else {
         posAlert('The print engine is not loaded on this device.', 'برنامج الطباعة مش محمّل على الجهاز ده.');
     }
