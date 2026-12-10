@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.13';
+const VERSION = '0.3.14';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -296,7 +296,23 @@ function findSumatra() {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
-async function renderPdf(html, title, outPath) {
+/* The render profile is shared between receipts, so only one browser may use it
+ * at a time: a second Chromium started on a profile that is already in use hands
+ * the request to the running instance and never writes the PDF, which is exactly
+ * the "nothing came out" failure this agent exists to avoid. Prints queue here
+ * instead, and a kitchen ticket waits for the receipt in front of it. */
+let renderChain = Promise.resolve();
+function withRenderLock(fn) {
+  const run = renderChain.then(fn, fn);
+  renderChain = run.then(() => {}, () => {});
+  return run;
+}
+
+function renderPdf(html, title, outPath) {
+  return withRenderLock(() => renderPdfNow(html, title, outPath));
+}
+
+async function renderPdfNow(html, title, outPath) {
   if (DRY_RUN) {
     const stamp = crypto.randomBytes(6).toString('hex');
     const pdfPath = outPath || path.join(OUT_DIR, `ticket-${stamp}.pdf`);
@@ -1135,7 +1151,28 @@ async function start() {
     log(`Tashgheel print agent ${VERSION} listening on http://${HOST}:${PORT} (dryRun=${DRY_RUN})`);
     log(`allowed origins: ${ALLOWED_ORIGINS.join(', ')}`);
     log(`pairing code: ${code}`);
+    warmRenderer();
   });
+
+  /* The very first receipt after a reboot paid the browser's cold start, about
+   * six seconds on a runner, because nothing had opened the render profile yet.
+   * Render one throwaway page in the background once the agent is up and paired,
+   * so the first real receipt finds the browser already initialised. */
+  let warmed = false;
+  function warmRenderer() {
+    if (warmed || DRY_RUN || !readConfig().tokenHash) return;
+    warmed = true;
+    setTimeout(() => {
+      ensureHome();
+      const warmPath = path.join(OUT_DIR, 'warm-up.pdf');
+      withRenderLock(() => renderPdfNow('<html><body style="font-family:Arial">warm-up</body></html>', 'warm-up', warmPath))
+        .then((r) => {
+          try { fs.unlinkSync(r.pdfPath); } catch { /* keep going */ }
+          log(`renderer warmed in ${r.renderMs || 0}ms`);
+        })
+        .catch((err) => log(`renderer warm-up failed: ${err.message}`));
+    }, 4000);
+  }
 
   /* Self-healing: if the listener stops answering while the process is still
    * alive, rebuild it rather than sit there looking healthy while the till
