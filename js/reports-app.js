@@ -241,11 +241,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         const cashierUser = users.find(u => u.username === r.cashier);
         const statusMap = { finished: t('finished', 'منتهي'), returned: t('returned', 'مسترد'), pending: t('pending', 'معلق'), cancelled: t('cancelled', 'ملغي'), open: t('open', 'مفتوح') };
         const cells = [
-          '#' + (r.receiptNo || r.invoiceNumber || String(r.id || '').slice(-6)),
+          window.formatOrderNo(r.receiptNo || r.invoiceNumber) || '—',
           r.branchName || branchNameById[String(r.branchId)] || r.branchId || t('Main', 'الرئيسي'),
           Number(r.total || 0).toFixed(2), r.method || '-', (linkedEmp && linkedEmp.name) || (cashierUser && (cashierUser.fullName || cashierUser.name)) || r.cashier || '-',
           statusMap[String(r.status || 'finished').toLowerCase()] || r.status || statusMap.finished,
-          new Date(r.date || r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          window.formatClockTime(r.date || r.createdAt)
         ];
         cells.forEach(value => { const td = document.createElement('td'); td.className = 'px-6 py-3'; td.textContent = value; tr.appendChild(td); });
         tbody.appendChild(tr);

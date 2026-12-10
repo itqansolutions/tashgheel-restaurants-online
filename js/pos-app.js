@@ -283,7 +283,8 @@ const shiftTimeLocale = () => ((localStorage.getItem('pos_language') || 'en') ==
 const formatShiftTime = (value) => {
   const d = new Date(value);
   if (isNaN(d.getTime())) return '--:--';
-  return d.toLocaleTimeString(shiftTimeLocale(), { hour: '2-digit', minute: '2-digit' });
+  // 24-hour Latin digits, the same clock the receipts print, in both languages.
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
 };
 
 // ===================== INIT =====================// pos-app.js
@@ -1729,8 +1730,8 @@ function openPendingOrders() {
     // The order number is assigned when the order is opened. Orders parked
     // before that existed only have the old hold number, so fall back to it
     // rather than print "undefined" or a bare "#".
-    const rowNo = order.orderNo || order.holdNo || '';
-    let info = `${rowNo ? '#' + rowNo + ' • ' : ''}${new Date(order.date).toLocaleTimeString(shiftTimeLocale())} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
+    const rowNo = window.formatOrderNo(order.orderNo || order.holdNo || '');
+    let info = `${rowNo ? rowNo + ' • ' : ''}${formatShiftTime(order.date)} • ${heldOrderLabel(order.orderType)} • ${(order.cart || []).length} ${posText('items', 'صنف')} • ${orderTotal.toFixed(2)} ${posText('EGP', 'ج.م')}`;
     if (order.customer && order.customer.name) info += ` • ${order.customer.name}`;
     if (order.note) info += ` • ${order.note}`;
 
@@ -1780,7 +1781,7 @@ async function appendKitchenDraftsToHeldList(list) {
     const row = document.createElement('div');
     row.style.cssText = 'border-bottom:1px solid #eee;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:8px';
 
-    const when = draft.sentAt ? new Date(draft.sentAt).toLocaleTimeString(shiftTimeLocale()) : '';
+    const when = draft.sentAt ? formatShiftTime(draft.sentAt) : '';
     let text = `${when} • ${heldOrderLabel(draft.orderType)} • ${(draft.items || []).length} ${posText('items', 'صنف')} • ${Number(draft.total || 0).toFixed(2)} ${posText('EGP', 'ج.م')}`;
     if (draft.customer && draft.customer.name) text += ` • ${draft.customer.name}`;
 
@@ -1861,7 +1862,7 @@ async function clearAllHeldOrders() {
       try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
     } catch (e) {
       const info = window.posErrorInfo ? window.posErrorInfo(e) : { en: e.message, ar: e.message };
-      failed.push((draft.orderNo ? '#' + draft.orderNo : draft.id) + ': ' + info.en);
+      failed.push((window.formatOrderNo(draft.orderNo) || draft.id) + ': ' + info.en);
     }
   }
   localStorage.setItem('pendingOrders', JSON.stringify(pending.filter(order => !heldOrderMatchesBranch(order))));
@@ -1892,7 +1893,7 @@ async function restorePendingOrder(index) {
     } catch (e) {}
   }
   if (currentKitchenDraft && !sameOpenOrder) {
-    const no = currentKitchenDraft.orderNo ? (' No. ' + currentKitchenDraft.orderNo) : '';
+    const no = currentKitchenDraft.orderNo ? (' ' + window.formatOrderNo(currentKitchenDraft.orderNo)) : '';
     const drop = await posConfirm(
       'A kitchen order is still open on this till' + no + '.\nCancel it and open the held order instead? The cart on screen belongs to it and will be cleared.',
       'في طلب مطبخ لسه مفتوح على الكاشير' + no + '.\nألغيه وأفتح الطلب المعلق بدله؟ السلة اللي على الشاشة بتاعته وهتتفضى.',
@@ -3887,7 +3888,7 @@ window.printStoredReceipt = function (receiptId, printOpts) {
     <h2 class="center">${shopName}</h2>
     <p class="center">${shopAddress}</p>
     <hr/>
-    <p><bdi>${orderNoLabel}:</bdi> <span dir="ltr">#${receipt.receiptNo || receipt.id}</span>${receipt.isPreview ? ` <span class="pv">${lang === 'ar' ? 'معاينة' : 'PREVIEW'}</span>` : ''}</p>
+    <p><bdi>${orderNoLabel}:</bdi> <span dir="ltr">${window.formatOrderNo(receipt.receiptNo) || '—'}</span>${receipt.isPreview ? ` <span class="pv">${lang === 'ar' ? 'معاينة' : 'PREVIEW'}</span>` : ''}</p>
     ${receipt.cashier ? `<p><bdi>${t('cashier') || 'Cashier'}:</bdi> <bdi>${receipt.cashier}</bdi></p>` : ''}
     ${window.OrderDetailsBlock ? window.OrderDetailsBlock(receipt) : ''}
     
@@ -4078,7 +4079,7 @@ async function fetchOnlineOrders() {
             if (window.showToast) {
                 const latest = unacknowledged[0];
                 const custName = latest.customer?.name ? ` from ${latest.customer.name}` : '';
-                window.showToast(`🔔 New Online Order #${latest.receiptNo}${custName} (${orderCount} pending)`, 'info');
+                window.showToast(`🔔 New Online Order ${window.formatOrderNo(latest.receiptNo)}${custName} (${orderCount} pending)`, 'info');
             }
             startTitleBlink(orderCount);
 
@@ -4110,7 +4111,7 @@ function renderOnlineOrdersList() {
     list.innerHTML = window.latestOnlineOrders.map(order => `
         <div class="p-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 flex justify-between items-center group">
             <div>
-                <div class="font-bold text-sm">#${order.receiptNo} — ${order.customer?.name || 'Guest'}</div>
+                <div class="font-bold text-sm">${window.formatOrderNo(order.receiptNo) || '—'} — ${order.customer?.name || 'Guest'}</div>
                 <div class="text-[10px] text-slate-500">${order.orderType.toUpperCase()} | ${new Date(order.date).toLocaleTimeString()}</div>
                 <div class="text-[11px] font-bold text-success mt-1">${parseFloat(order.total || 0).toFixed(2)} EGP</div>
             </div>
@@ -4135,14 +4136,14 @@ async function rejectOnlineOrder(orderId) {
     if (!order) return;
     const isArReject = localStorage.getItem('pos_language') === 'ar';
     if (!(await window.confirmAsync(isArReject
-        ? `رفض طلب الأونلاين #${order.receiptNo}؟ لن يتحول إلى فاتورة.`
-        : `Reject online order #${order.receiptNo}? It will not become an invoice.`))) return;
+        ? `رفض طلب الأونلاين ${window.formatOrderNo(order.receiptNo)}؟ لن يتحول إلى فاتورة.`
+        : `Reject online order ${window.formatOrderNo(order.receiptNo)}? It will not become an invoice.`))) return;
     try {
         const result = await window.apiFetch(`/kitchen/reject/${encodeURIComponent(orderId)}`, { method: 'POST' });
         if (result && result.success) {
             window.latestOnlineOrders = (window.latestOnlineOrders || []).filter(o => String(o.id) !== String(orderId));
             renderOnlineOrdersList();
-            if (window.showToast) window.showToast(`تم رفض الطلب #${order.receiptNo}`, 'success');
+            if (window.showToast) window.showToast(`تم رفض الطلب ${window.formatOrderNo(order.receiptNo)}`, 'success');
             fetchOnlineOrders();
         } else {
             posAlert('The order could not be rejected: ' + ((result && result.error) || 'unknown error'), 'تعذر رفض الطلب: ' + ((result && result.error) || 'خطأ غير معروف'));

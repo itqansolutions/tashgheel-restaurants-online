@@ -913,6 +913,31 @@ window.orderNumberLabel = function (lang) {
     return def.replace(/[:\uFF1A]\s*$/, '').trim();
 };
 
+/* One order number, one format, everywhere it is shown.
+ * The server issues four digits (0001). Older records and fallbacks drifted
+ * into #1, #011 and even a slice of a uuid (#73332), which reads like a real
+ * number and is not one. Every display site goes through here: digits are
+ * padded to four, a KOT- kitchen ticket keeps its own prefix, and anything
+ * else (an internal id) renders as the caller's placeholder instead of
+ * pretending to be a number. */
+window.formatOrderNo = function (value) {
+    var raw = (value === null || value === undefined) ? '' : String(value).trim();
+    if (!raw) return '';
+    raw = raw.replace(/^#+/, '').trim();
+    if (!raw) return '';
+    if (/^\d+$/.test(raw)) return '#' + raw.padStart(4, '0');
+    if (/^kot-/i.test(raw)) return '#' + raw;
+    return '';
+};
+
+/* Clock times the way the receipts already print them: 24-hour, Latin digits,
+ * in both languages, so an Arabic screen does not mix "9س 22د" with "06:40 PM". */
+window.formatClockTime = function (value) {
+    var d = (value instanceof Date) ? value : new Date(value);
+    if (!d || isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+};
+
 /* Arabic has to render on the paper of a PC that may have no Arabic font
  * installed, and the print program renders from a local file with headless
  * Chrome, so the font is embedded in the HTML itself (js/print-font-ar.js). */

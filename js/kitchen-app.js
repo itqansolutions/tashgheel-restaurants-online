@@ -34,7 +34,7 @@ async function loadKitchenOrders() {
 
         kitchenOrders.forEach(sale => {
             const date = new Date(sale.date);
-            const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const time = window.formatClockTime(date);
 
             // Calculate Elapsed Time
             const minutesAgo = Math.max(0, Math.floor((new Date() - date) / 60000));
@@ -66,7 +66,7 @@ async function loadKitchenOrders() {
             card.innerHTML = `
             <div class="bg-slate-750 px-4 py-3 border-b border-slate-700">
                 <div class="flex items-center gap-2 mb-1">
-                    <span class="font-bold text-amber-500 text-lg">#${sale.receiptNo || (sale._id || sale.id).slice(-4)}</span>
+                    <span class="font-bold text-amber-500 text-lg">${window.formatOrderNo(sale.receiptNo) || '—'}</span>
                     ${typeBadge}
                 ${sale.isKitchenDraft ? `<strong style="display:block;color:#fbbf24">${sale.status === 'closed' ? 'مدفوع • لسه في المطبخ' : 'طلب غير مغلق • لا يحجز المخزون'}</strong>` : ''}
                 </div>
