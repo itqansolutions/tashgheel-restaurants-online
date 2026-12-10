@@ -57,7 +57,36 @@
         return next;
     }
 
-    function request(path, opts) {
+    /* The agent repairs a lost pairing by itself when the page comes from one of
+     * our own hosts: it answers POST /auto-pair with a fresh token, but only if it
+     * was already paired once. A machine that has never been paired still needs
+     * the six-digit code. No token, no prompt, nothing for the operator to do. */
+    function autoPair() {
+        return fetch(BASE + '/auto-pair', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            targetAddressSpace: 'loopback'
+        }).then(function (res) {
+            if (!res.ok) return false;
+            return res.json().then(function (data) {
+                if (data && data.token) { setToken(data.token); return true; }
+                return false;
+            });
+        }).catch(function () { return false; });
+    }
+
+    /* Anything that needs the token: pair again silently first if this browser has
+     * none, so a cleared site or a second address never shows a pairing screen. */
+    function ensureToken() {
+        if (getToken()) return Promise.resolve(true);
+        return autoPair();
+    }
+
+    function request(path, opts, retried) {
         opts = opts || {};
         var ctrl = new AbortController();
         var timer = setTimeout(function () { ctrl.abort(); }, opts.timeout || 2000);
@@ -82,9 +111,20 @@
             return res.json().catch(function () { return {}; }).then(function (data) {
                 if (!res.ok) {
                     /* A 401 means the token this browser holds is not the one the
-                     * agent has. Drop it, so the next pairing attempt is allowed
-                     * instead of being told "already paired" forever. */
-                    if (res.status === 401 && opts.auth !== false) clearToken();
+                     * agent has. Drop it, ask the agent to pair us again silently,
+                     * and repeat the call once. */
+                    if (res.status === 401 && opts.auth !== false) {
+                        clearToken();
+                        if (!retried) {
+                            return autoPair().then(function (ok) {
+                                if (ok) return request(path, opts, true);
+                                var e = new Error((data && data.error) || ('print agent returned ' + res.status));
+                                e.status = res.status;
+                                e.data = data;
+                                throw e;
+                            });
+                        }
+                    }
                     var err = new Error((data && data.error) || ('print agent returned ' + res.status));
                     err.status = res.status;
                     err.data = data;
@@ -181,7 +221,12 @@
             if (!printer && !m.drawerHost) {
                 return Promise.resolve({ ok: false, reason: 'no-printer' });
             }
-            if (!getToken()) return Promise.resolve({ ok: false, reason: 'not-paired' });
+            if (!getToken()) {
+                return autoPair().then(function (ok) {
+                    if (!ok) return { ok: false, reason: 'not-paired' };
+                    return PrintAgent.testDrawer(opts);
+                });
+            }
             return request('/drawer', {
                 method: 'POST',
                 body: {
@@ -268,7 +313,12 @@
            that and prints through the dialog. Never throws. */
         savePdf: function (html, opts) {
             opts = opts || {};
-            if (!getToken()) return Promise.resolve({ saved: false, reason: 'not-paired' });
+            if (!getToken()) {
+                return autoPair().then(function (ok) {
+                    if (!ok) return { saved: false, reason: 'not-paired' };
+                    return PrintAgent.savePdf(html, opts);
+                });
+            }
             return request('/save-pdf', {
                 method: 'POST',
                 body: { html: String(html || ''), title: opts.title || '' },
@@ -289,7 +339,12 @@
             var printer = opts.printer || printerFor(kind, opts.station);
             // only a receipt kicks the drawer, never a kitchen ticket or a pre-bill
             var wantsDrawer = opts.drawer === false ? false : (kind === 'receipt' && map.drawerOnPrint !== false);
-            if (!getToken()) return Promise.resolve({ printed: false, reason: 'not-paired' });
+            if (!getToken()) {
+                return autoPair().then(function (ok) {
+                    if (!ok) return { printed: false, reason: 'not-paired' };
+                    return PrintAgent.print(html, opts);
+                });
+            }
             if (!printer) return Promise.resolve({ printed: false, reason: 'no-printer', kind: kind, station: opts.station || '' });
             /* The print is the health check. A separate /health probe with a 1.2s budget
              * came back empty on a till that was busy closing a bill, and the close path

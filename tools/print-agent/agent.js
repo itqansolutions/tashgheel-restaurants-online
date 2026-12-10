@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.11';
+const VERSION = '0.3.12';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -451,7 +451,7 @@ async function handle(req, res) {
       {
         status: 'ok',
         version: VERSION,
-        features: ['drawer', 'drawer-tcp', 'save-pdf'],
+        features: ['drawer', 'drawer-tcp', 'save-pdf', 'auto-pair'],
         paired: !!currentTokenHash(),
         user: runningAsUser(),
         elevated: isElevated(),
@@ -506,6 +506,29 @@ async function handle(req, res) {
     try { fs.unlinkSync(CODE_FILE); } catch { /* fine */ }
     log(`paired with ${cfg.label || 'unnamed computer'}`);
     return json(res, 200, { token, label: cfg.label }, origin);
+  }
+
+  /* Repair a pairing this browser lost, without a code for the user to type.
+   * The gate is the Origin header, which the browser sets and page script cannot
+   * forge, and it must match one of our own hosts exactly: the same allowlist
+   * check that every other route already passes. A machine that has never been
+   * paired still needs the six-digit code, so a stolen laptop or a fresh install
+   * cannot be paired by a page alone. */
+  if (req.method === 'POST' && url.pathname === '/auto-pair') {
+    const ctype = String(req.headers['content-type'] || '');
+    if (!ctype.includes('application/json')) return json(res, 415, { error: 'application/json required' }, origin);
+    if (!pairAllowed()) return json(res, 429, { error: 'too many pairing attempts, wait a minute' }, origin);
+    const cfgAuto = readConfig();
+    if (!cfgAuto.tokenHash) {
+      return json(res, 409, { error: 'this computer was never paired, use the pairing code' }, origin);
+    }
+    const token = crypto.randomBytes(32).toString('base64url');
+    cfgAuto.tokenHash = sha256(token);
+    cfgAuto.tokenCreatedAt = new Date().toISOString();
+    cfgAuto.label = 'auto-pair ' + origin;
+    writeConfig(cfgAuto);
+    log(`auto-pair from ${origin} at ${new Date().toISOString()} (the previous token was retired)`);
+    return json(res, 200, { token, auto: true, origin }, origin);
   }
 
   // Everything below needs the paired token.
