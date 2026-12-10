@@ -176,7 +176,7 @@ async function openKitchenDrafts(){
   const kdAr=()=>(localStorage.getItem('pos_language')||'en')==='ar';
   const L=(en,ar)=>kdAr()?ar:en;
   const esc=draftText;
-  const timeOf=v=>{try{return v?new Date(v).toLocaleTimeString(kdAr()?'ar-EG':undefined,{hour:'2-digit',minute:'2-digit'}):'';}catch(e){return '';}};
+  const timeOf=v=>{try{return v?(window.formatClockTime?window.formatClockTime(v):new Date(v).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false})):'';}catch(e){return '';}};
   try{
     const drafts=await apiFetch('/kitchen-drafts');
     let modal=document.getElementById('kitchenDraftList');

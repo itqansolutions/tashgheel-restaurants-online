@@ -4112,7 +4112,7 @@ function renderOnlineOrdersList() {
         <div class="p-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 flex justify-between items-center group">
             <div>
                 <div class="font-bold text-sm">${window.formatOrderNo(order.receiptNo) || '—'} — ${order.customer?.name || 'Guest'}</div>
-                <div class="text-[10px] text-slate-500">${order.orderType.toUpperCase()} | ${new Date(order.date).toLocaleTimeString()}</div>
+                <div class="text-[10px] text-slate-500">${order.orderType.toUpperCase()} | ${window.formatClockTime ? window.formatClockTime(order.date) : formatShiftTime(order.date)}</div>
                 <div class="text-[11px] font-bold text-success mt-1">${parseFloat(order.total || 0).toFixed(2)} EGP</div>
             </div>
             <div class="flex items-center gap-2">
