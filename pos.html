@@ -1439,8 +1439,10 @@
   </button>
 
   <style>
-    /* ===== Phone cart (<= 767px only). Desktop rules are untouched. ===== */
-    @media (max-width: 767px) {
+    /* ===== Phone cart. Narrow screens, and short landscape phones, get the sheet.
+       A real desktop window (1366x768, 1440x900) is outside both queries, so its
+       rules are untouched. ===== */
+    @media (max-width: 767px), (max-width: 1024px) and (max-height: 500px) {
       #mobileCartFab {
         position: fixed;
         inset-inline-end: 14px;
@@ -1486,6 +1488,9 @@
       #cartSidebar.pos-cart-sheet > div.flex-1 {
         overflow-y: auto !important;
         -webkit-overflow-scrolling: touch;
+        /* the menu, the order type and the items all shrink here so the footer
+           below them stays on the bottom edge whatever the screen height */
+        flex: 1 1 0% !important;
         min-height: 0 !important;
         scroll-padding-bottom: 12px;
       }
@@ -1497,7 +1502,10 @@
       #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 .grid { gap: 4px !important; }
       #cartSidebar.pos-cart-sheet #cartTotal { font-size: 1.1rem !important; }
       #cartSidebar.pos-cart-sheet #closeShiftBtn { min-height: 40px !important; padding: 4px !important; font-size: 11px !important; }
-      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 120px !important; }
+      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 0 !important; flex: 1 1 0% !important; }
+      /* md:hidden would hide these on a short landscape phone, where the sheet is active */
+      #mobileCartFab { display: inline-flex !important; }
+      #cartSidebar.pos-cart-sheet #cartMoreBtn { display: flex !important; }
       #cartOverlayBackdrop.active { display: block; }
 
       /* ===== Footer: the total and one payment row never leave the phone screen ===== */
@@ -1532,7 +1540,7 @@
       #cartSidebar.pos-cart-sheet:not(.pos-cart-more) #closeShiftBtn { display: none !important; }
       #cartSidebar.pos-cart-sheet.pos-cart-more #cartMoreBtn .material-symbols-outlined { transform: rotate(180deg); }
     }
-    @media (max-width: 767px) and (orientation: landscape) {
+    @media (max-width: 1024px) and (max-height: 500px), (max-width: 767px) and (orientation: landscape) {
       #cartSidebar.pos-cart-sheet {
         left: auto !important; right: 0 !important; top: 0 !important; bottom: 0 !important;
         width: 64% !important; max-width: 430px !important;
@@ -1541,7 +1549,7 @@
         border-radius: 18px 0 0 18px !important;
       }
       /* landscape has half the height, so the menu strip and the extra actions give way first */
-      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 48px !important; }
+      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 0 !important; flex: 1 1 0% !important; }
       #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #cartMoreActions { max-height: 30vh; }
     }
   </style>

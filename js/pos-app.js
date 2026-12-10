@@ -6,13 +6,19 @@ var isAddonCategory = window.isAddonCategory || function (name) {
 };
 // POS JS with salesman support and fixed receipt printing (final version)
 // ===================== MOBILE UI LOGIC =====================
+/* The phone sheet shows on narrow screens and on short landscape phones: the
+ * same two cases the stylesheet uses. A desktop window matches neither. */
+window.isPhoneCartViewport = function () {
+  return window.matchMedia('(max-width: 767px), (max-width: 1024px) and (max-height: 500px)').matches;
+};
+
 window.toggleCart = function () {
   const cart = document.getElementById('cartSidebar');
   if (!cart) return;
 
   // The phone sheet is the only place the cart is toggled: on a desktop the
   // sidebar is always on screen and clicking the header icon must not hide it.
-  if (!window.matchMedia('(max-width: 767px)').matches) return;
+  if (!window.isPhoneCartViewport()) return;
 
   const backdrop = document.getElementById('cartOverlayBackdrop');
   const open = !cart.classList.contains('pos-cart-sheet');
@@ -54,7 +60,7 @@ window.toggleCartMore = function () {
 
 // Backdrop: closes the phone sheet, and keeps the desktop floating cart working.
 window.handleCartBackdrop = function () {
-  if (window.matchMedia('(max-width: 767px)').matches) { window.toggleCart(); return; }
+  if (window.isPhoneCartViewport()) { window.toggleCart(); return; }
   if (typeof window.toggleCartFloat === 'function') window.toggleCartFloat();
 };
 
