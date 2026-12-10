@@ -75,7 +75,8 @@ const NAV_PERMISSION_OF = {
     'salesmen.html': 'salesmen.html',
     'visits.html': 'visits.html',
     'upcoming-visits.html': 'visits.html',
-    'backup.html': 'backup.html'
+    'backup.html': 'backup.html',
+    'test-settings.html': 'admin.html'
 };
 const NAV_ROLE_DEFAULTS = {
     manager: ['pos.html', 'products.html', 'inventory.html', 'vendors.html', 'reports.html', 'expenses.html', 'customers.html', 'salesmen.html', 'backup.html'],
@@ -103,6 +104,45 @@ function navMayOpen(item, allowed) {
     const perm = NAV_PERMISSION_OF[String(item.href || '').toLowerCase()];
     if (!perm) return true; // a page no permission covers stays as it is
     return allowed.has(perm);
+}
+
+/* Every page a staff user can reach must be a page they were given. The shared
+ * sidebar was filtered, but four pages (receipts, admin, kitchen, customers) carry
+ * their own hardcoded sidebar markup, so a cashier saw the whole menu there. This
+ * removes any link to a gated page the user may not open, wherever it sits, and it
+ * runs again after every re-render. */
+window.enforceNavPermissions = function () {
+    const allowed = window.navAllowedPages();
+    if (allowed === null) return 0; // an admin keeps the whole menu
+    let removed = 0;
+    const pageOf = function (value) {
+        const file = String(value || '').split(/[?#]/)[0].split('/').pop().toLowerCase();
+        return /\.html$/.test(file) ? file : '';
+    };
+    document.querySelectorAll('a[href]').forEach(function (a) {
+        const file = pageOf(a.getAttribute('href'));
+        if (!file) return;
+        const perm = NAV_PERMISSION_OF[file];
+        if (!perm || allowed.has(perm) || allowed.has(file)) return;
+        a.remove();
+        removed++;
+    });
+    document.querySelectorAll('[onclick]').forEach(function (el) {
+        const match = String(el.getAttribute('onclick') || '').match(/['"]([a-z0-9_-]+\.html)['"]/i);
+        if (!match) return;
+        const perm = NAV_PERMISSION_OF[match[1].toLowerCase()];
+        if (!perm || allowed.has(perm) || allowed.has(match[1].toLowerCase())) return;
+        el.remove();
+        removed++;
+    });
+    return removed;
+};
+
+/* The page key for the sidebar: the app sets window.currentPage on most pages, but
+ * receipts and admin never did, so their own hardcoded sidebar stayed as it was. */
+function activePageKey() {
+    if (typeof window.currentPage !== 'undefined') return window.currentPage;
+    return String((window.location.pathname || '').split('/').pop() || '').replace(/\.html$/, '');
 }
 
 function renderNavigation(activePage) {
@@ -239,9 +279,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Priority: .sidebar nav (if specific structure), else aside nav, else aside .nav-container
     const navContainer = document.querySelector('.sidebar nav') || document.querySelector('aside nav') || document.querySelector('#dynamic-nav');
 
-    if (navContainer && typeof window.currentPage !== 'undefined') {
-        navContainer.innerHTML = renderNavigation(window.currentPage);
+    if (navContainer) {
+        navContainer.innerHTML = renderNavigation(activePageKey());
     }
+    window.enforceNavPermissions();
 
     // Inject Custom Scrollbar Styles Globally
     if (!document.getElementById('scrollbar-styles')) {
@@ -395,10 +436,11 @@ window.applyNavFeatureFlags = function () {
 // Repaint the generated navigation too, then re-apply the flags.
 window.refreshNavigation = function () {
     const containers = [document.querySelector('.sidebar nav'), document.querySelector('aside nav'), document.querySelector('#dynamic-nav')].filter(Boolean);
-    if (containers.length && typeof window.currentPage !== 'undefined') {
-        const html = renderNavigation(window.currentPage);
+    if (containers.length) {
+        const html = renderNavigation(activePageKey());
         containers.forEach(function (c) { c.innerHTML = html; });
     }
+    window.enforceNavPermissions();
     return window.applyNavFeatureFlags();
 };
 window.addEventListener('SystemDataReady', () => { window.refreshNavigation(); });
@@ -410,9 +452,10 @@ window.addEventListener('SystemDataReady', () => { window.refreshNavigation(); }
 window.addEventListener('languageChanged', (e) => {
     // Re-render navigation
     const navContainer = document.querySelector('.sidebar nav') || document.querySelector('aside nav') || document.querySelector('#dynamic-nav');
-    if (navContainer && typeof window.currentPage !== 'undefined') {
-        navContainer.innerHTML = renderNavigation(window.currentPage);
+    if (navContainer) {
+        navContainer.innerHTML = renderNavigation(activePageKey());
     }
+    window.enforceNavPermissions();
     // Re-render footer if exists (not implemented yet but good practice)
 });
 

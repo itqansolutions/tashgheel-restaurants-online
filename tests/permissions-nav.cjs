@@ -21,7 +21,8 @@ function loadNav(user, opts) {
       removeItem: (k) => store.delete(k)
     },
     document: {
-      querySelectorAll: () => [], querySelector: () => null, getElementById: () => null,
+      querySelectorAll: (sel) => (sel === 'a[href]' ? (opts && opts.links) || [] : []),
+      querySelector: () => null, getElementById: () => null,
       addEventListener() {}, readyState: 'complete',
       documentElement: { dir: 'ltr', lang: 'en' }, body: { dir: 'ltr', classList: { contains: () => false } }
     },
@@ -93,6 +94,41 @@ function loadNav(user, opts) {
   check('the POS screens map to the POS permission',
     /else if \(\['dine-in\.html', 'delivery\.html', 'tables\.html'\]\.includes\(path\)\) permPath = 'pos\.html';/.test(auth));
   check('the admin bypass is still there', /Bypassing Enforcement/.test(auth));
+}
+
+// ---------- a hardcoded sidebar on a page the shared nav does not own ----------
+{
+  const made = (href) => {
+    const node = { href, removed: false, getAttribute: () => href, remove() { this.removed = true; } };
+    return node;
+  };
+  const links = [made('pos.html'), made('reports.html'), made('admin.html'), made('receipts.html'),
+                 made('customers.html'), made('products.html'), made('index.html')];
+  const sandbox = loadNav({ role: 'cashier', allowedPages: ['pos.html', 'customers.html'] }, { links });
+  const removed = sandbox.window.enforceNavPermissions();
+  const state = Object.fromEntries(links.map((l) => [l.href, l.removed]));
+  check('the sweep runs and reports what it removed', removed === 4, JSON.stringify(state));
+  check('the till link survives', state['pos.html'] === false);
+  check('the customers link survives', state['customers.html'] === false);
+  check('the reports link is gone', state['reports.html'] === true);
+  check('the admin link is gone', state['admin.html'] === true);
+  check('the receipts link is gone', state['receipts.html'] === true);
+  check('the products link is gone', state['products.html'] === true);
+  check('a page no permission covers is left alone', state['index.html'] === false);
+}
+{
+  const links = [{ href: 'admin.html', removed: false, getAttribute: () => 'admin.html', remove() { this.removed = true; } }];
+  const sandbox = loadNav({ role: 'admin', allowedPages: [] }, { links });
+  const removed = sandbox.window.enforceNavPermissions();
+  check('an admin loses nothing', removed === 0 && links[0].removed === false);
+}
+{
+  // receipts.html and admin.html never set window.currentPage, so the shared sidebar
+  // was never rendered there and their own hardcoded markup stayed.
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared-nav.js'), 'utf8');
+  check('the sidebar renders without window.currentPage', /function activePageKey\(\)/.test(nav));
+  check('the sweep runs on load', /window\.enforceNavPermissions\(\);\n\n    \/\/ Inject Custom Scrollbar/.test(nav));
+  check('the sweep runs on every re-render', /window\.enforceNavPermissions\(\);\n    return window\.applyNavFeatureFlags\(\);/.test(nav));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v77-print-not-probe';
+const CACHE_NAME = 'tashgheel-cache-v78-no-hidden-tabs';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
