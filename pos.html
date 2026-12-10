@@ -1555,8 +1555,11 @@
       #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 { flex: 0 0 auto !important; overflow: visible !important; }
       #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #cartMoreActions { flex: 0 1 auto !important; min-height: 0 !important; max-height: 18vh !important; overflow-y: auto !important; }
       /* short landscape: the customer picker and the note give the list their height back */
+      #cartSidebar.pos-cart-sheet #posCustomerRow,
       #cartSidebar.pos-cart-sheet #salesmanSection,
       #cartSidebar.pos-cart-sheet #orderNoteInput { display: none !important; }
+      /* keep the subtotal and the total, drop the discount and tax detail lines */
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > div.space-y-2 > *:not(:first-child):not(:last-child) { display: none !important; }
       #cartSidebar.pos-cart-sheet > div.flex-1 > div.flex.gap-2.shrink-0 > label > div { padding: 2px 0 !important; }
       #cartSidebar.pos-cart-sheet > div.flex-1 > div.flex.gap-2.shrink-0 .material-symbols-outlined { font-size: 14px !important; }
     }
