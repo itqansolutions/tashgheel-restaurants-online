@@ -184,5 +184,21 @@ function loadNav(user, opts) {
   check('only an admin can create an admin', /Only an admin can create an admin account/.test(users));
 }
 
+{
+  // The role admin is never narrowed by the list: the bypass is checked before the
+  // list is even looked at, and an admin with an empty list still gets everything.
+  const auth = read('js/auth.js');
+  const bypass = auth.indexOf("sessionUser.role.toLowerCase() === 'admin'");
+  const listRule = auth.indexOf("sessionUser.allowedPages = ['pos.html']");
+  check('the admin bypass comes before the list rule', bypass > 0 && listRule > 0 && bypass < listRule);
+  const admin = loadNav({ role: 'admin', allowedPages: [] });
+  check('an admin with an empty list is not narrowed', admin.window.navAllowedPages() === null);
+  const owner = loadNav({ role: 'owner', allowedPages: [] });
+  check('an owner with an empty list is not narrowed', owner.window.navAllowedPages() === null);
+  const nameless = loadNav({ username: 'x', allowedPages: [] });
+  const set = nameless.window.navAllowedPages();
+  check('a session with no role can still open the till', set && set.has('pos.html') && !set.has('admin.html'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

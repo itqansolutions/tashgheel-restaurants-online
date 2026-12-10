@@ -91,11 +91,13 @@ window.navAllowedPages = function () {
         if (typeof window.getCurrentUser === 'function') user = window.getCurrentUser();
         if (!user) user = JSON.parse(localStorage.getItem('currentUser') || localStorage.getItem('session_user') || 'null');
     } catch (e) { user = null; }
-    /* No session yet, or a session without a role: show nothing. The menu is
-     * re-rendered the moment the session arrives, so this is a blank moment, not a
-     * lockout. Reading a role out of localStorage instead meant a till that had been
-     * an admin once kept offering the whole menu to whoever signed in next. */
-    if (!user || !user.role) return new Set();
+    /* No session yet: show nothing. The menu is drawn again the moment the session
+     * arrives, so this is a blank moment, not a lockout. Reading a role out of
+     * localStorage instead meant a till that had been an admin once kept offering the
+     * whole menu to whoever signed in next. A session that somehow carries no role
+     * still gets the till: a till that cannot open the till is a shop that cannot sell. */
+    if (!user) return new Set();
+    if (!user.role) return new Set(['pos.html']);
     const role = String(user.role).toLowerCase();
     if (role === 'admin' || role === 'owner') return null;
     /* Only the granted list counts. Nothing granted shows the till and nothing else;
