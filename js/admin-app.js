@@ -1323,7 +1323,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // The print program is installed per PC, so a new till needs the file itself.
   // One stable address, refreshed by every print-agent release.
-  var PRINT_AGENT_DOWNLOAD_URL = 'https://github.com/itqansolutions/tashgheel-restaurants-online/releases/latest/download/Tashgheel-Print-Agent.zip';
+  /* One file: the setup exe installs itself, starts the tray and starts with
+   * Windows. The zip is still on the release page for anyone who wants the
+   * manual route, but nobody should have to find a .bat inside a folder. */
+  var PRINT_AGENT_DOWNLOAD_URL = 'https://github.com/itqansolutions/tashgheel-restaurants-online/releases/latest/download/Tashgheel-Print-Setup.exe';
 
   window.renderPrintingCard = function () {
     const simple = document.getElementById('printingSimple');
@@ -1368,7 +1371,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const hint = document.createElement('p');
       hint.className = 'text-xs text-slate-500';
       hint.textContent = agentT('Unzip it, double-click INSTALL.bat, then press "Set up printing".',
-        'فك الضغط، دبل كليك على INSTALL.bat، وبعدين اضغط "ظبط الطباعة".');
+        'دبل كليك على الملف اللي نزّلته ووافق على رسالة ويندوز (More info ثم Run anyway)، وبعدين اضغط "ظبط الطباعة".');
       dl.appendChild(hint);
       simple.appendChild(dl);
     }
