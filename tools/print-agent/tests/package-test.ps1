@@ -222,6 +222,36 @@ if ($token) {
   } catch { $printerCount = -1 }
 }
 Check 'the paired token lists printers' ($printerCount -ge 0) ('printers ' + $printerCount)
+# --- 5b. auto-pair repairs a lost browser token, and only from our own hosts --
+$autoToken = $null
+try {
+  $ar = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/auto-pair' -f $port) -Headers @{ Origin = $Origin } -ContentType 'application/json' -Body '{}' -UseBasicParsing -TimeoutSec 10
+  $autoToken = ($ar.Content | ConvertFrom-Json).token
+} catch { $autoToken = $null }
+Check 'auto-pair hands a token to our own origin' ([bool]$autoToken) ''
+
+$oldStillWorks = $true
+try { $null = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/printers' -f $port) -Headers @{ Origin = $Origin; Authorization = ('Bearer ' + $token) } -UseBasicParsing -TimeoutSec 10 } catch { $oldStillWorks = $false }
+Check 'auto-pair retires the token it replaced' (-not $oldStillWorks) ''
+
+$newWorks = $false
+if ($autoToken) {
+  try { $null = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/printers' -f $port) -Headers @{ Origin = $Origin; Authorization = ('Bearer ' + $autoToken) } -UseBasicParsing -TimeoutSec 10; $newWorks = $true } catch { $newWorks = $false }
+}
+Check 'the auto-paired token works' $newWorks ''
+if ($autoToken) { $token = $autoToken }
+
+$badOrigin = 0
+try { $null = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/auto-pair' -f $port) -Headers @{ Origin = 'https://evil.example' } -ContentType 'application/json' -Body '{}' -UseBasicParsing -TimeoutSec 10 } catch { $badOrigin = [int]$_.Exception.Response.StatusCode }
+Check 'auto-pair refuses an unknown origin' ($badOrigin -eq 403) ('status ' + $badOrigin)
+
+$noOrigin = 0
+try { $null = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/auto-pair' -f $port) -ContentType 'application/json' -Body '{}' -UseBasicParsing -TimeoutSec 10 } catch { $noOrigin = [int]$_.Exception.Response.StatusCode }
+Check 'auto-pair refuses a request with no Origin' ($noOrigin -eq 403) ('status ' + $noOrigin)
+
+$autoLog = ''
+if (Test-Path -LiteralPath (Join-Path $homeDir 'agent.log')) { $autoLog = Get-Content -LiteralPath (Join-Path $homeDir 'agent.log') -Raw }
+Check 'every auto-pair is written to the log' ($autoLog -like '*auto-pair from*') ''
 
 # --- 6. reboot equivalent -----------------------------------------------
 Stop-Everything

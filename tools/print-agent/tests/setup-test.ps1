@@ -57,6 +57,10 @@ Check 'the installer exits cleanly' ($p.ExitCode -eq 0) ('exit ' + [string]$p.Ex
 $h = $null
 for ($i = 0; $i -lt 80; $i++) { $h = Get-Health; if ($h -and $h.status -eq 'ok') { break }; Start-Sleep -Milliseconds 500 }
 Check 'the agent answers after the one-file install' ([bool]$h) ''
+# A machine that was never paired must still need the code.
+$freshAuto = 0
+try { $null = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/auto-pair' -f $port) -Headers @{ Origin = $Origin } -ContentType 'application/json' -Body '{}' -UseBasicParsing -TimeoutSec 10 } catch { $freshAuto = [int]$_.Exception.Response.StatusCode }
+Check 'a never-paired machine is refused auto-pair' ($freshAuto -eq 409) ('status ' + $freshAuto)
 Check 'the agent was copied into AppData' (Test-Path -LiteralPath (Join-Path $installDir 'TashgheelPrintAgent.exe')) ''
 Check 'SumatraPDF came with it' (Test-Path -LiteralPath (Join-Path $installDir 'SumatraPDF.exe')) ''
 Check 'it registered start-with-Windows' (Test-Path -LiteralPath $startupLnk) $startupLnk
