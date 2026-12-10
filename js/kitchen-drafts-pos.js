@@ -56,23 +56,21 @@ function orderChangedSinceSend(d){
  return false;
 }
 // What the cart holds now versus what the kitchen was sent: used to offer the
-// cashier a real way out instead of a dead end.
+// cashier a real way out instead of a dead end. Lines are matched by kitchen
+// identity and by quantity, so a rebuilt line is not new, a smaller quantity is a
+// removal, and only a real difference shows up in the prompt.
 function draftLineDiff(d){
- const known=new Map((((d&&d.items)||[])).map(i=>[String(i.lineId||''),i]));
- const removed=[],changed=[],added=[];const seen=new Set();
- for(const i of (cart||[])){
-  const key=String(i.lineId||'');
-  if(!key){added.push(i);continue;}
-  seen.add(key);
-  const prev=known.get(key);
-  if(!prev){added.push(i);continue;}
-  const same=Number(prev.qty)===Number(i.qty)&&Number(prev.price)===Number(i.price)
-   &&JSON.stringify(prev.discount||{})===JSON.stringify(i.discount||{})
-   &&String(prev.note||'')===String(i.note||'')
-   &&JSON.stringify((prev.addons||[]).map(a=>String(a.id)))===JSON.stringify((i.addons||[]).map(a=>String(a.id)));
-  if(!same)changed.push(i);
+ const sent=kitchenQtyMap((d&&d.items)||[]);
+ const now=kitchenQtyMap(cart);
+ const removed=[],changed=[],added=[];
+ for(const [k,v] of now){
+  const s=sent.get(k);
+  if(!s){added.push(v.line);continue;}
+  if(v.qty>s.qty)added.push({...v.line,qty:v.qty-s.qty});
+  else if(v.qty<s.qty)removed.push({...s.line,qty:s.qty-v.qty});
+  else if(Number(v.line.price)!==Number(s.line.price)||String(v.line.note||'')!==String(s.line.note||''))changed.push(v.line);
  }
- for(const [key,prev] of known)if(!seen.has(key))removed.push(prev);
+ for(const [k,v] of sent)if(!now.has(k))removed.push({...v.line,qty:v.qty});
  return {removed,changed,added};
 }
 function restoreDraft(d){
@@ -240,16 +238,23 @@ function ensureCartLineIds(){cart.forEach(line=>{if(!line.lineId)line.lineId=new
 // How much of each cart line already went to the kitchen, keyed by the line id
 // the server keeps on the draft. Survives a reload because it comes from the draft.
 function kitchenLineSignature(i){return [String(i.id||i.product_id||''),String(i.sizeId||''),(i.addons||[]).map(a=>String(a.id)).sort().join('+'),(i.options||[]).map(o=>String(o.groupId)+':'+String(o.productId)).sort().join('+'),String(i.note||'')].join('|');}
-// Drafts created before line ids existed still count: match those lines by
-// their content instead of pretending nothing was ever sent.
-function draftSentQty(){const sent={};(currentKitchenDraft?.items||[]).forEach(i=>{const k=i.lineId?('L:'+i.lineId):('S:'+kitchenLineSignature(i));sent[k]=(sent[k]||0)+(Number(i.qty)||0);});return sent;}
+// The kitchen identity of a line: the dish, its size, its addons and its options.
+// The server rebuilds a line from the catalog when it comes back, so the note, the
+// field order and the line id can all differ for the same food. Matching on this key
+// is what stops a line the kitchen already has from looking like a new line, and it
+// is what makes a removed line read as a removal instead of an addition.
+function kitchenLineKey(i){return [String(i.product_id||i.productId||i.id||''),String(i.sizeId||''),(i.addons||[]).map(a=>String(a.id)).sort().join('+'),(i.options||[]).map(o=>String(o.groupId)+':'+String(o.productId)).sort().join('+')].join('|');}
+function kitchenQtyMap(list){const m=new Map();(list||[]).forEach(i=>{const k=kitchenLineKey(i);const cur=m.get(k)||{qty:0,line:i};cur.qty+=(Number(i.qty)||0);m.set(k,cur);});return m;}
+// How much of each line already went to the kitchen: by line id when the server kept
+// one, and by kitchen identity for everything else.
+function draftSentQty(){const sent={};(currentKitchenDraft?.items||[]).forEach(i=>{if(i.lineId)sent['L:'+i.lineId]=(sent['L:'+i.lineId]||0)+(Number(i.qty)||0);const k='K:'+kitchenLineKey(i);sent[k]=(sent[k]||0)+(Number(i.qty)||0);});return sent;}
 // The lines added since the last kitchen send: new lines, plus the extra
 // quantity of a line that was already sent.
 function pendingKitchenLines(){
  ensureCartLineIds();
  const sent=draftSentQty(),out=[];
  cart.forEach(line=>{
-  const already=sent['L:'+line.lineId]??sent['S:'+kitchenLineSignature(line)]??0;const delta=(Number(line.qty)||0)-already;
+  const already=sent['L:'+line.lineId]??sent['K:'+kitchenLineKey(line)]??0;const delta=(Number(line.qty)||0)-already;
   if(!(delta>0))return;
   out.push({lineId:newLineId(),id:String(line.product_id),name:line.name,code:line.code||'',qty:delta,price:line.price,sizeId:line.sizeId||null,sizeName:line.sizeName||'',addons:line.addons||[],options:line.options||[],note:line.note||'',discount:line.discount||{type:'none',value:0}});
  });
@@ -371,8 +376,13 @@ async function closeOrdinaryKitchenDraft(method){
   try{localStorage.setItem(closeKey,d.id);}catch(_){}
  }
  if(d.branchId&&d.branchId!==localStorage.getItem('activeBranchId'))return posAlert("Pick this order's branch and recover it before closing.", 'أعد اختيار فرع الطلب واسترجعه قبل الإغلاق.');
- if(orderChangedSinceSend(d)){const pending=pendingKitchenLines();
-  if(pending.length){
+ if(orderChangedSinceSend(d)){
+  const pending=pendingKitchenLines();
+  const before=draftLineDiff(d);
+  // Pure additions: the additions route is the right one and its wording is right.
+  // A removal is never "added", so this prompt is only offered when nothing came off
+  // the order and nothing was edited.
+  if(pending.length&&!before.removed.length&&!before.changed.length){
    // New lines never reached the kitchen. Send them now, print the additions ticket,
    // and carry on closing: the cashier should not have to hunt for a button.
    const go=await posConfirm(pending.length+' new item(s) were added after the order went to the kitchen.\nSend them now (an additions ticket prints) and close the bill?',
@@ -388,15 +398,22 @@ async function closeOrdinaryKitchenDraft(method){
   // The cashier gets the way out here instead of being told to walk to the kitchen
   // screen, which was a dead end: the additions route only adds, and clear and hold
   // both refuse an open kitchen order.
-  const diff=draftLineDiff(d);
+  const diff=draftLineDiff(currentKitchenDraft||d);
+  if(diff.removed.length||diff.changed.length){
   const ar=(localStorage.getItem('pos_language')||'en')==='ar';
   const show=i=>i.qty+'× '+i.name;
   const lines=[];
   if(diff.removed.length)lines.push((ar?'هتشيل: ':'Remove: ')+diff.removed.map(show).join(ar?'، ':', '));
   if(diff.changed.length)lines.push((ar?'هتعدّل: ':'Change: ')+diff.changed.map(show).join(ar?'، ':', '));
   if(diff.added.length)lines.push((ar?'هتضيف: ':'Add: ')+diff.added.map(show).join(ar?'، ':', '));
-  const go=await posConfirm('This order changed after it went to the kitchen.\n'+lines.join('\n')+'\nSend the change to the kitchen and print a MODIFIED ticket, then close the bill on what the cart holds?',
-   'الطلب اتغير بعد ما اتبعت للمطبخ.\n'+lines.join('\n')+'\nأبعت التعديل للمطبخ وأطبع تيكيت تعديل، وبعدها نقفل الفاتورة على اللي في السلة؟',
+  // A removal is named as a removal. The kitchen already cooked that line, so the
+  // prompt and the ticket have to say what came off the order, never that something
+  // was added. Sending the change through the revise route is the way out: it prints
+  // a MODIFIED ticket that carries the removed line.
+  const headEn=diff.removed.length?(diff.removed.length+' item(s) were removed after the order went to the kitchen.'):'This order changed after it went to the kitchen.';
+  const headAr=diff.removed.length?(diff.removed.length+' صنف اتشال بعد ما الطلب اتبعت للمطبخ.'):'الطلب اتغير بعد ما اتبعت للمطبخ.';
+  const go=await posConfirm(headEn+'\n'+lines.join('\n')+'\nSend the change to the kitchen and print a MODIFIED ticket, then close the bill on what the cart holds?',
+   headAr+'\n'+lines.join('\n')+'\nأبعت التعديل للمطبخ وأطبع تيكيت تعديل، وبعدها نقفل الفاتورة على اللي في السلة؟',
    {titleAr:'تعديل طلب في المطبخ', titleEn:'Change the kitchen order', okAr:'تعديل وإرسال', okEn:'Send change', cancelAr:'رجوع', cancelEn:'Back'});
   if(!go)return;
   let rev;try{rev=await apiFetch('/kitchen-drafts/'+d.id+'/revise',{method:'POST',body:JSON.stringify({intent:currentDraftIntent()})});}
@@ -405,10 +422,14 @@ async function closeOrdinaryKitchenDraft(method){
   currentKitchenDraft=rev.draft;draftStatusPanel();
   const ticketItems=[].concat((rev.changed||[]).map(i=>({...i})),(rev.added||[]),((rev.removed||[]).map(i=>({...i,_removed:true}))));
   if(ticketItems.length&&window.printKitchenTickets){try{await window.printKitchenTickets(Object.assign(draftAsTicket(rev.draft),{items:ticketItems}),{modification:true,batchNo:rev.batchNo});}catch(e){console.error('Modification ticket failed',e);}}
+  }
  }
  const closeNo=(window.formatOrderNo?window.formatOrderNo(d.orderNo||d.receiptNo||d.orderNumber||d.number):'')||'';
- if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+d.total.toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+d.total.toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
- try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-d.total)>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('The invoice is saved and closed. Only printing failed: do not sell it again.', 'الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
+ // After a revise the draft the server returned carries the money that is actually
+ // owed; the copy taken at the top of this function is stale by then.
+ const closeDraft=(currentKitchenDraft&&currentKitchenDraft.id===d.id)?currentKitchenDraft:d;
+ if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+Number(closeDraft.total||0).toFixed(2)+' EGP?\nStock is checked and deducted now, and the bill closes with what was already sent to the kitchen.', 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+Number(closeDraft.total||0).toFixed(2)+' ج.م؟\nالمخزون هيتحسب ويتخصم دلوقتي، والفاتورة هتتقفل على اللي اتبعت للمطبخ.', {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
+ try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-Number(closeDraft.total||0))>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('The invoice is saved and closed. Only printing failed: do not sell it again.', 'الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
  catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{kind:'generic',en:e.message,ar:e.message});
   if(info.kind==='no_shift'){
    // Nothing was closed and nothing was lost: the till just has no shift to book

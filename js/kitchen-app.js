@@ -57,23 +57,32 @@ async function loadKitchenOrders() {
             card.id = `card-${sale._id || sale.id}`; // Use server _id if available
 
             // Timer Badge
-            const timerHtml = `<div class="absolute top-2 right-2 text-xs font-mono font-bold ${timeColor} bg-slate-900/80 px-2 py-1 rounded backdrop-blur-sm border border-slate-700">${humanAge(minutesAgo)}</div>`;
+            const timerHtml = `<div class="text-xs font-mono font-bold ${timeColor} bg-slate-900/80 px-2 py-1 rounded backdrop-blur-sm border border-slate-700 whitespace-nowrap">${humanAge(minutesAgo)}</div>`;
 
             // Preparing Status Badge
             const isPreparing = sale.kitchenStatus === 'preparing';
-            const statusBadge = isPreparing ? `<div class="absolute top-10 right-2 text-[10px] font-bold bg-blue-500 text-white px-2 py-0.5 rounded shadow-sm animate-pulse">PREPARING</div>` : '';
+            const statusBadge = isPreparing ? `<div class="text-[10px] font-bold bg-blue-500 text-white px-2 py-0.5 rounded shadow-sm animate-pulse whitespace-nowrap">PREPARING</div>` : '';
 
             card.innerHTML = `
             <div class="bg-slate-750 px-4 py-3 border-b border-slate-700">
-                <div class="flex items-center gap-2 mb-1">
-                    <span class="font-bold text-amber-500 text-lg">${window.formatOrderNo(sale.receiptNo) || '—'}</span>
-                    ${typeBadge}
-                ${sale.isKitchenDraft ? `<strong style="display:block;color:#fbbf24">${sale.status === 'closed' ? 'مدفوع • لسه في المطبخ' : 'طلب غير مغلق • لا يحجز المخزون'}</strong>` : ''}
+                <!-- The number and the age badge used to be pinned to the same corner and
+                     covered each other. They share the line now: the number and its type
+                     take the start side, the age and the status take the end side. -->
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0 flex flex-col">
+                        <div class="flex items-center gap-2 mb-1 flex-wrap">
+                            <span class="font-bold text-amber-500 text-lg whitespace-nowrap">${window.formatOrderNo(sale.receiptNo) || '—'}</span>
+                            ${typeBadge}
+                        </div>
+                        ${sale.isKitchenDraft ? `<strong style="display:block;color:#fbbf24">${sale.status === 'closed' ? 'مدفوع • لسه في المطبخ' : 'طلب غير مغلق • لا يحجز المخزون'}</strong>` : ''}
+                        ${tableInfo}
+                    </div>
+                    <div class="shrink-0 flex flex-col items-end gap-1">
+                        ${timerHtml}
+                        ${statusBadge}
+                    </div>
                 </div>
-                ${tableInfo}
                 ${sale.note ? `<div class="mt-2 p-2 bg-red-900/30 border border-red-800 rounded text-xs text-red-200 font-bold italic">Note: ${fbText(sale.note)}</div>` : ''}
-                ${timerHtml}
-                ${statusBadge}
                 <div class="text-[10px] text-slate-500 mt-1">${time}</div>
             </div>
             
