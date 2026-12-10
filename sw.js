@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v87-tables-permission';
+const CACHE_NAME = 'tashgheel-cache-v88-refusal-words';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

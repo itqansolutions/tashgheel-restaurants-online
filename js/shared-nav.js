@@ -945,6 +945,43 @@ window.printPaperLang = function () {
     try { return (localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar' : 'en'; } catch (e) { return 'en'; }
 };
 
+/* One sentence for "this screen is not on your account". A refused page, a refused
+ * write and a refused kitchen board all say the same thing: which screen, and who can
+ * give it. It names the screen because "this page is not available" leaves the cashier
+ * guessing what he is missing, and it never shows the server's own English body. */
+window.pageRefusalInfo = function (page) {
+    const key = String(page || '').toLowerCase();
+    const ar = window.printPaperLang() === 'ar';
+    const names = {
+        'tables.html': { ar: 'شاشة الترابيزات', en: 'The Tables screen' },
+        'dine-in.html': { ar: 'شاشة الترابيزات', en: 'The Tables screen' },
+        'kitchen.html': { ar: 'شاشة المطبخ', en: 'The Kitchen screen' },
+        'pos.html': { ar: 'شاشة الكاشير', en: 'The till' },
+        'delivery.html': { ar: 'شاشة التوصيل', en: 'The Delivery screen' },
+        'products.html': { ar: 'قائمة الطعام', en: 'The menu' },
+        'inventory.html': { ar: 'المخزون', en: 'Inventory' },
+        'customers.html': { ar: 'العملاء', en: 'Customers' },
+        'receipts.html': { ar: 'الفواتير', en: 'Receipts' },
+        'reports.html': { ar: 'التقارير', en: 'Reports' },
+        'expenses.html': { ar: 'المصروفات', en: 'Expenses' },
+        'vendors.html': { ar: 'الموردين', en: 'Vendors' },
+        'salesmen.html': { ar: 'المندوبين', en: 'Salesmen' },
+        'backup.html': { ar: 'النسخ الاحتياطي', en: 'Backup' },
+        'admin.html': { ar: 'لوحة التحكم', en: 'The admin panel' }
+    };
+    const name = names[key] || { ar: 'الصفحة دي', en: 'This page' };
+    const arText = name.ar + ' مش متاحة لحسابك. كلّم المدير لو محتاجها.';
+    const enText = name.en + ' is not on your account. Ask the manager if you need it.';
+    return {
+        lang: ar ? 'ar' : 'en',
+        page: key,
+        title: ar ? 'الصفحة دي مش متاحة' : 'This page is not available',
+        ar: arText,
+        en: enText,
+        text: ar ? arText : enText
+    };
+};
+
 /* The tenant's own label for the order number (Admin > Shop Settings), stored
  * per tenant in shop_settings. Empty means the app's default label in the
  * current language. */

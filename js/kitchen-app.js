@@ -151,6 +151,11 @@ window.completeOrder = async function (saleId) {
         }
     } catch (err) {
         console.error("Error completing order:", err);
+        if (err && err.status === 403) {
+            const info = window.pageRefusalInfo ? window.pageRefusalInfo('kitchen.html') : null;
+            alert(info ? info.text : 'The Kitchen screen is not on your account. Ask the manager if you need it.');
+            return;
+        }
         alert('Error completing order: ' + err.message);
     }
 };

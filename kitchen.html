@@ -247,7 +247,26 @@
                     badge.classList.add('hidden');
                     badge.classList.remove('flex');
                 }
-            } catch (e) { console.error('dine-in kitchen load error:', e); }
+            } catch (e) {
+                /* A refused board that just stays empty reads as a dead system, so the
+                 * screen says which permission is missing. Stop polling: asking again
+                 * every three seconds cannot change the answer. */
+                if (e && e.status === 403) {
+                    if (dineInPollTimer) { clearInterval(dineInPollTimer); dineInPollTimer = null; }
+                    showDineInKitchenRefusal();
+                    return;
+                }
+                console.error('dine-in kitchen load error:', e);
+            }
+        }
+
+        function showDineInKitchenRefusal() {
+            const grid = document.getElementById('dinein-grid');
+            if (!grid) return;
+            const info = window.pageRefusalInfo ? window.pageRefusalInfo('kitchen.html') : { text: 'The Kitchen screen is not on your account. Ask the manager if you need it.', lang: 'en' };
+            grid.innerHTML = `<div class="col-span-full flex flex-col items-center justify-center p-20 text-slate-500" dir="${info.lang === 'ar' ? 'rtl' : 'ltr'}">
+                <span class="material-symbols-outlined text-5xl mb-3">lock</span>
+                <p class="text-lg text-center">${info.text}</p></div>`;
         }
 
         function renderDineInKitchen(orders) {
@@ -320,6 +339,11 @@
                 });
                 loadDineInKitchen(); // Immediate refresh
             } catch (e) {
+                if (e && e.status === 403) {
+                    const info = window.pageRefusalInfo ? window.pageRefusalInfo('kitchen.html') : null;
+                    alert(info ? info.text : 'The Kitchen screen is not on your account. Ask the manager if you need it.');
+                    return;
+                }
                 alert('Could not update: ' + e.message);
             }
         }

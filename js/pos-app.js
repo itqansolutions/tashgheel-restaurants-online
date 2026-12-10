@@ -255,11 +255,21 @@ const t = (key) => {
 // both languages and names the ones the cashier can act on.
 window.posErrorInfo = function (e) {
   const raw = (e && e.message) || String(e || '');
-  let text = raw, code = '';
+  let text = raw, code = '', pageKey = '';
   const json = raw.match(/\{[\s\S]*\}/);
   if (json) {
-    try { const o = JSON.parse(json[0]); text = o.error || o.message || o.msg || ''; code = o.code || ''; }
+    try { const o = JSON.parse(json[0]); text = o.error || o.message || o.msg || ''; code = o.code || ''; pageKey = o.page || ''; }
     catch (_) { text = raw.replace(/^[^{]*\{/, '').replace(/\}.*$/, '').replace(/^"error"\s*:\s*/, '').replace(/^"|"$/g, ''); }
+  }
+  /* A page the account was not granted answers in one sentence, naming the screen,
+   * the same one the screen itself says when it refuses to open. */
+  if (code === 'FORBIDDEN_PAGE') {
+    const info = window.pageRefusalInfo ? window.pageRefusalInfo(pageKey) : null;
+    return {
+      kind: 'forbidden_page',
+      en: info ? info.en : 'This page is not on your account. Ask the manager if you need it.',
+      ar: info ? info.ar : 'الصفحة دي مش متاحة لحسابك. كلّم المدير لو محتاجها.'
+    };
   }
   if (/no open shift/i.test(text) || code === 'no_open_shift') {
     return { kind: 'no_shift', en: 'No shift is open on this till.', ar: 'مفيش وردية مفتوحة على الكاشير.' };

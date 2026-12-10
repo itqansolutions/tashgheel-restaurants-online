@@ -15,6 +15,42 @@ window.DataCache = window.DataCache || {};
  * that had been signed in as the admin once kept showing the admin's menu to whoever
  * used it next. Ask the server who this cookie belongs to and write that answer back,
  * so the session on screen is always the session the server recognises. */
+/* A refused screen used to open a browser alert in English, with the site address
+ * printed above it, and then jump. The cashier now reads the sentence in the app's own
+ * words, naming the screen and who can grant it, and the redirect follows on its own. */
+function showPageRefusal(page, target) {
+    const info = window.pageRefusalInfo ? window.pageRefusalInfo(page) : null;
+    const ar = !!info && info.lang === 'ar';
+    const text = info ? info.text : 'This page is not on your account. Ask the manager if you need it.';
+    const go = function () { try { window.location.href = target; } catch (e) { } };
+    try {
+        const wrap = document.createElement('div');
+        wrap.setAttribute('dir', ar ? 'rtl' : 'ltr');
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:24px;';
+        const card = document.createElement('div');
+        card.style.cssText = 'background:#fff;border-radius:16px;max-width:460px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-family:Inter,system-ui,sans-serif;';
+        const head = document.createElement('div');
+        head.style.cssText = 'font-size:15px;font-weight:700;color:#0f172a;margin-bottom:8px;';
+        head.textContent = info ? info.title : 'This page is not available';
+        const body = document.createElement('p');
+        body.style.cssText = 'font-size:14px;color:#475569;margin:0 0 18px;line-height:1.7;';
+        body.textContent = text;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = ar ? 'رجوع' : 'Back';
+        btn.style.cssText = 'padding:10px 18px;border:0;border-radius:9999px;background:#eff6ff;color:#1d4ed8;font-size:14px;font-weight:700;cursor:pointer;';
+        btn.onclick = go;
+        card.appendChild(head);
+        card.appendChild(body);
+        card.appendChild(btn);
+        wrap.appendChild(card);
+        (document.body || document.documentElement).appendChild(wrap);
+        setTimeout(go, 6000);
+    } catch (e) {
+        go();
+    }
+}
+
 async function askServerSession() {
     try {
         const ask = () => fetch('/api/auth/me', {
@@ -1714,13 +1750,11 @@ async function enforcePagePermissions() {
         // A page listed by its own name counts too, so a permission list written before
         // the POS family shared one permission keeps working.
         if (!allowed.includes(permPath) && !allowed.includes(path)) {
-            console.warn('⛔ Access Denied');
-            alert('Access Denied: You do not have permission for this page. \nContact Admin.');
-
+            console.warn('Access Denied');
             // Redirect logic: Find first allowed secured page, or go to index/pos
             const firstAllowed = (sessionUser.allowedPages || []).filter(p => String(p).toLowerCase().endsWith('.html'))[0] || 'index.html';
 
-            window.location.href = firstAllowed;
+            showPageRefusal(permPath, firstAllowed);
             return;
         }
     }
