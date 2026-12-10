@@ -15,7 +15,7 @@ window.DataCache = window.DataCache || {};
  * that had been signed in as the admin once kept showing the admin's menu to whoever
  * used it next. Ask the server who this cookie belongs to and write that answer back,
  * so the session on screen is always the session the server recognises. */
-async function verifyWebSession() {
+async function askServerSession() {
     try {
         const ask = () => fetch('/api/auth/me', {
             credentials: 'include',
@@ -33,13 +33,30 @@ async function verifyWebSession() {
         if (!res.ok) return null;
         const me = await res.json();
         if (!me || !me.username) return null;
-        await EnhancedSecurity.storeSecureData('session', me);
-        try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: me } })); } catch (e) {}
         return me;
     } catch (e) {
         console.warn('Session check skipped:', e && e.message);
         return null;
     }
+}
+
+/* Same account, same role, same pages: no need to write the session again. A
+ * cashier's save is refused, and a refusal in the console reads like a fault. */
+function sessionMatches(a, b) {
+    if (!a || !b) return false;
+    if (String(a.username || '') !== String(b.username || '')) return false;
+    if (String(a.role || '').toLowerCase() !== String(b.role || '').toLowerCase()) return false;
+    return JSON.stringify(a.allowedPages || []) === JSON.stringify(b.allowedPages || []);
+}
+
+async function verifyWebSession() {
+    const me = await askServerSession();
+    if (!me) return null;
+    if (!sessionMatches(EnhancedSecurity.getSecureData('session'), me)) {
+        await EnhancedSecurity.storeSecureData('session', me);
+    }
+    try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: me } })); } catch (e) {}
+    return me;
 }
 
 async function initializeDataSystem() {
@@ -629,7 +646,14 @@ var EnhancedSecurity = {
     storeSecureData: async function (key, data) {
         const previous = window.DataCache?.[key];
         const previousBackup = localStorage.getItem(this._getBackupKey(key));
+        /* Who is signed in is the server's answer - the login response or /auth/me -
+         * not something the tenant's data store owns. A cashier is not allowed to
+         * write tenant data, so saving his session is refused by the server; rolling
+         * that refusal back handed the previous session, the admin's, back to the
+         * till, which then read "Welcome Admin" and drew the whole menu for a cashier.
+         * A refused session write keeps the session the server just gave us. */
         const rollback = () => {
+            if (key === 'session') return;
             if (previous === undefined) delete window.DataCache[key]; else window.DataCache[key] = previous;
             if (previousBackup === null) localStorage.removeItem(this._getBackupKey(key)); else localStorage.setItem(this._getBackupKey(key), previousBackup);
         };
@@ -1568,7 +1592,7 @@ function ensureDefaultAdmin() {
 ensureDefaultAdmin();
 
 // Page Permissions Enforcement
-function enforcePagePermissions() {
+async function enforcePagePermissions() {
     let sessionUser = getCurrentUser();
     if (!sessionUser) return; // Login page handles this
 
@@ -1615,14 +1639,32 @@ function enforcePagePermissions() {
 
 
 
+    /* The bypass below is the whole menu, so it may only be taken on the role the
+     * server reports for this cookie - never on a copy sitting in this device's
+     * storage. A till an admin signed into keeps an admin session cached, and
+     * trusting that copy handed the full admin menu to whoever used the till next.
+     * Offline the server cannot answer, and the session this device holds is used,
+     * which is what keeps a shop selling without a network. */
+    const verifiedSession = await askServerSession();
+    if (verifiedSession) {
+        sessionUser = verifiedSession;
+        if (!sessionMatches(EnhancedSecurity.getSecureData('session'), verifiedSession)) {
+            await EnhancedSecurity.storeSecureData('session', verifiedSession);
+            try { window.dispatchEvent(new CustomEvent('instinct-session-ready', { detail: { user: verifiedSession } })); } catch (e) {}
+        }
+    }
+
     console.warn('🔒 Permission Check:', {
         username: sessionUser.username,
         role: sessionUser.role,
-        isAdmin: sessionUser.role === 'admin'
+        source: verifiedSession ? 'server' : 'device cache (server unreachable)',
+        isAdmin: String(sessionUser.role || '').toLowerCase() === 'admin'
     });
 
-    // Check Case-Insensitive for robustness
-    if (sessionUser.role && sessionUser.role.toLowerCase() === 'admin') {
+    // Check Case-Insensitive for robustness. Admin and owner are the tenant's own
+    // accounts, and the role has to be the server's answer above.
+    const confirmedRole = String(sessionUser.role || '').toLowerCase();
+    if (confirmedRole === 'admin' || confirmedRole === 'owner') {
         console.warn('✅ User is Admin -> Bypassing Enforcement');
         return;
     }

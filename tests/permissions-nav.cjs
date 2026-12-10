@@ -104,6 +104,13 @@ function loadNav(user, opts) {
   check('the POS screens map to the POS permission',
     /else if \(\['dine-in\.html', 'delivery\.html', 'tables\.html'\]\.includes\(path\)\) permPath = 'pos\.html';/.test(auth));
   check('the admin bypass is still there', /Bypassing Enforcement/.test(auth));
+  check('a refused session save does not restore the previous session',
+    /const rollback = \(\) => \{\s*if \(key === 'session'\) return;/.test(auth));
+  check('the gate asks the server who is signed in', /async function askServerSession\(\)/.test(auth));
+  check('the admin bypass takes its role from the server answer',
+    /const verifiedSession = await askServerSession\(\);/.test(auth) && /if \(verifiedSession\) \{/.test(auth));
+  check('the gate compares the cached session with the server answer',
+    /sessionMatches\(EnhancedSecurity.getSecureData\('session'\), verifiedSession\)/.test(auth));
 }
 
 // ---------- a hardcoded sidebar on a page the shared nav does not own ----------
@@ -188,7 +195,7 @@ function loadNav(user, opts) {
   // The role admin is never narrowed by the list: the bypass is checked before the
   // list is even looked at, and an admin with an empty list still gets everything.
   const auth = read('js/auth.js');
-  const bypass = auth.indexOf("sessionUser.role.toLowerCase() === 'admin'");
+  const bypass = auth.indexOf("if (confirmedRole === 'admin' || confirmedRole === 'owner')");
   const listRule = auth.indexOf("sessionUser.allowedPages = ['pos.html']");
   check('the admin bypass comes before the list rule', bypass > 0 && listRule > 0 && bypass < listRule);
   const admin = loadNav({ role: 'admin', allowedPages: [] });
@@ -208,7 +215,7 @@ function loadNav(user, opts) {
   check('login refuses a session it could not confirm', /could not confirm the session/.test(auth));
   check('login takes its branch list from the confirmed session', /const branches = verified\.branches \|\| user\.branches/.test(auth));
   check('a session that cannot be written does not leave the old one', /if \(key === 'session'\) \{ try \{ localStorage\.removeItem\(backupKey\); \} catch \(e2\) \{\} \}/.test(auth));
-  check('an expired check is refreshed before it is believed', /auth\/refresh/.test(auth.slice(auth.indexOf('async function verifyWebSession'), auth.indexOf('async function initializeDataSystem'))));
+  check('an expired check is refreshed before it is believed', /auth\/refresh/.test(auth.slice(auth.indexOf('async function askServerSession'), auth.indexOf('async function initializeDataSystem'))));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
