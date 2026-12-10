@@ -1666,11 +1666,17 @@ function holdTransaction() {
  * plus the kitchen orders still open on the server. Counting only the local carts
  * showed 0 on a till where seven kitchen orders were waiting, which reads as
  * "nothing to do". */
-let openKitchenDraftCount = 0;
+let openKitchenDraftIds = [];
 let openDraftCountRequest = null;
 
 function paintPendingCount() {
-  const count = readHeldOrders().filter(heldOrderIsVisible).length + openKitchenDraftCount;
+  /* A cart parked after it went to the kitchen carries that kitchen order's id, and
+   * the kitchen order is still open, so it is the same order twice. Count the open
+   * kitchen orders once each and only the parked carts that are not one of them. */
+  const openIds = new Set(openKitchenDraftIds);
+  const parked = readHeldOrders().filter(heldOrderIsVisible)
+    .filter(order => !order.kitchenDraftId || !openIds.has(String(order.kitchenDraftId)));
+  const count = parked.length + openKitchenDraftIds.length;
   const btn = document.getElementById('pendingOrdersBtn');
   if (btn) btn.textContent = count;
   const headerBadge = document.getElementById('heldOrdersBadge');
@@ -1683,7 +1689,7 @@ function refreshOpenDraftCount() {
     try {
       if (typeof apiFetch !== 'function') return;
       const drafts = await apiFetch('/kitchen-drafts');
-      openKitchenDraftCount = Array.isArray(drafts) ? drafts.length : 0;
+      openKitchenDraftIds = Array.isArray(drafts) ? drafts.map(d => String(d.id)) : [];
       paintPendingCount();
     } catch (e) {
       /* the held half still shows; the kitchen half keeps its last known value */
@@ -1815,7 +1821,7 @@ async function openPendingOrders() {
 async function appendKitchenDraftsToHeldList(list) {
   let drafts = [];
   try { drafts = await apiFetch('/kitchen-drafts') || []; } catch (e) { return; }
-  openKitchenDraftCount = Array.isArray(drafts) ? drafts.length : 0;
+  openKitchenDraftIds = Array.isArray(drafts) ? drafts.map(d => String(d.id)) : [];
   paintPendingCount();
   if (!drafts.length || !list) return;
 
