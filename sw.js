@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v84-aged-prebills-are-reachable';
+const CACHE_NAME = 'tashgheel-cache-v85-pairing-repairs-itself';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

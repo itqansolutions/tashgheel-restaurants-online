@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.12';
+const VERSION = '0.3.13';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -190,7 +190,18 @@ function runningAsUser() {
   try { return os.userInfo().username; } catch { return process.env.USERNAME || ''; }
 }
 
-async function listPrinters() {
+/* Get-Printer through PowerShell costs a few hundred milliseconds on a till, and
+ * it ran on every single receipt. The printer set changes when someone installs a
+ * printer, not between two bills, so keep the answer for two minutes and force a
+ * fresh read only when a print asks for a printer the cache does not have. */
+let printersCache = { at: 0, value: null };
+const PRINTERS_TTL_MS = 120000;
+
+async function listPrinters(opts) {
+  const fresh = !!(opts && opts.fresh);
+  if (!fresh && printersCache.value && Date.now() - printersCache.at < PRINTERS_TTL_MS) {
+    return printersCache.value;
+  }
   if (process.platform !== 'win32') {
     if (DRY_RUN) return MOCK_PRINTERS;
     throw Object.assign(new Error('printer listing is only implemented on Windows'), { status: 501 });
@@ -214,7 +225,7 @@ async function listPrinters() {
     // Only a real IP/hostname. A USB or local port reports nothing here.
     if (addr && /^[A-Za-z0-9.\-:]+$/.test(addr)) hostFor[String(p.Name)] = addr;
   }
-  return raw.map((p) => ({
+  const mapped = raw.map((p) => ({
     name: p.Name,
     driver: p.DriverName,
     port: p.PortName,
@@ -222,6 +233,8 @@ async function listPrinters() {
     status: p.PrinterStatus,
     default: parsed.default ? p.Name === parsed.default : false,
   }));
+  printersCache = { at: Date.now(), value: mapped };
+  return mapped;
 }
 
 function browserCandidates() {
@@ -305,10 +318,13 @@ async function renderPdf(html, title, outPath) {
   const problems = [];
 
   for (const browser of browsers) {
-    // One profile per attempt, inside our own writable folder. A profile left
-    // in the system temp dir can be locked or cleaned up, and Edge then hands
-    // the request to an already running instance that never writes the PDF.
-    const profileDir = path.join(OUT_DIR, `profile-${stamp}-${problems.length}`);
+    /* One profile, kept warm between receipts. Creating and tearing down a
+     * browser profile per ticket was most of the wait: the browser spends that
+     * time initialising a fresh user-data directory before it renders anything.
+     * It lives in our own writable folder, never in the system temp dir, because
+     * a profile there can be locked or cleaned up mid-print. If a print fails we
+     * wipe it and the next attempt starts from a clean one. */
+    const profileDir = path.join(OUT_DIR, 'render-profile');
     try { fs.mkdirSync(profileDir, { recursive: true }); } catch { /* keep going */ }
     const base = [
       '--headless=new',
@@ -322,8 +338,10 @@ async function renderPdf(html, title, outPath) {
       `--print-to-pdf=${pdfPath}`,
     ];
     const variants = [
-      { name: 'default', flags: base.concat(['--virtual-time-budget=4000', pageUrl]) },
-      { name: 'slow', flags: base.concat(['--run-all-compositor-stages-before-draw', '--virtual-time-budget=10000', pageUrl]) },
+      // The receipt is static HTML: it paints as soon as it parses. A four second
+      // virtual-time budget made every ticket wait for content that never changes.
+      { name: 'default', flags: base.concat(['--virtual-time-budget=1200', pageUrl]) },
+      { name: 'slow', flags: base.concat(['--run-all-compositor-stages-before-draw', '--virtual-time-budget=4000', pageUrl]) },
     ];
     for (const variant of variants) {
       log(`render: browser=${browser} variant=${variant.name} profile=${profileDir} out=${pdfPath}`);
@@ -331,19 +349,22 @@ async function renderPdf(html, title, outPath) {
       const res = await execFileCapture(browser, variant.flags, 45000);
       const launchMs = Date.now() - launchStart;
       const waitStart = Date.now();
-      for (let i = 0; i < 30 && !fs.existsSync(pdfPath); i++) await sleepMs(200);
+      // The browser exits after writing the file, so this is a safety net; a
+      // 200ms tick still added up to 200ms of pure waiting to every receipt.
+      for (let i = 0; i < 240 && !fs.existsSync(pdfPath); i++) await sleepMs(25);
       const waitMs = Date.now() - waitStart;
       const size = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).size : 0;
       log(`render result: browser=${path.basename(browser)} variant=${variant.name} exit=${res.code} killed=${res.killed} pdf=${size} bytes` +
         (res.stderr ? ` stderr=${res.stderr.replace(/\s+/g, ' ').slice(0, 300)}` : ''));
       if (size > 200) {
-        try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* keep going */ }
         try { fs.unlinkSync(htmlPath); } catch { /* keep going */ }
         return { pdfPath, title, launchMs, waitMs, renderMs: Date.now() - renderStart };
       }
       problems.push(`${path.basename(browser)}/${variant.name} exit=${res.code}${res.killed ? ' (timed out)' : ''} pdf=${size} bytes`);
+      // A profile that just failed may be what failed; start the next try clean.
+      try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* keep going */ }
+      try { fs.mkdirSync(profileDir, { recursive: true }); } catch { /* keep going */ }
     }
-    try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* keep going */ }
   }
 
   // Keep the html so the next attempt can be diagnosed, and say so.
@@ -613,9 +634,15 @@ async function handle(req, res) {
 
     const tReq = Date.now();
     const printersStart = Date.now();
-    const printers = await listPrinters();
-    const listMs = Date.now() - printersStart;
-    const match = printers.find((p) => p.name.toLowerCase() === printerName.toLowerCase());
+    let printers = await listPrinters();
+    let listMs = Date.now() - printersStart;
+    let match = printers.find((p) => p.name.toLowerCase() === printerName.toLowerCase());
+    if (!match) {
+      const reStart = Date.now();
+      printers = await listPrinters({ fresh: true });
+      listMs += Date.now() - reStart;
+      match = printers.find((p) => p.name.toLowerCase() === printerName.toLowerCase());
+    }
     if (!match) return json(res, 404, { error: `printer not found on this computer: ${printerName}`, code: 'printer-not-found', printer: printerName, printers: printers.map((p) => p.name) }, origin);
     const started = Date.now();
     let pdfPath = null;
