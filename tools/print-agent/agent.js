@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.14';
+const VERSION = '0.3.15';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -1156,11 +1156,13 @@ async function start() {
 
   /* The very first receipt after a reboot paid the browser's cold start, about
    * six seconds on a runner, because nothing had opened the render profile yet.
-   * Render one throwaway page in the background once the agent is up and paired,
-   * so the first real receipt finds the browser already initialised. */
+   * Render one throwaway page in the background as soon as the agent is up, so the
+   * first real receipt finds the browser already initialised. It warms even before
+   * the machine is paired: pairing happens seconds later, and the receipt after it
+   * is exactly the one that used to wait for the browser. */
   let warmed = false;
   function warmRenderer() {
-    if (warmed || DRY_RUN || !readConfig().tokenHash) return;
+    if (warmed || DRY_RUN) return;
     warmed = true;
     setTimeout(() => {
       ensureHome();
