@@ -291,9 +291,12 @@
             var wantsDrawer = opts.drawer === false ? false : (kind === 'receipt' && map.drawerOnPrint !== false);
             if (!getToken()) return Promise.resolve({ printed: false, reason: 'not-paired' });
             if (!printer) return Promise.resolve({ printed: false, reason: 'no-printer', kind: kind, station: opts.station || '' });
-            return PrintAgent.health().then(function (h) {
-                if (!h || h.status !== 'ok') return { printed: false, reason: 'offline' };
-                if (!h.paired) { clearToken(); return { printed: false, reason: 'not-paired' }; }
+            /* The print is the health check. A separate /health probe with a 1.2s budget
+             * came back empty on a till that was busy closing a bill, and the close path
+             * then said "the print agent is not running" while the same agent was printing
+             * for another page a second later. Sending the job answers the same question,
+             * and when it cannot reach the agent the failure is a real one. */
+            return Promise.resolve().then(function () {
                 return request('/print', {
                     method: 'POST',
                     body: {
@@ -305,7 +308,9 @@
                         drawerHost: map.drawerHost || '',
                         drawerPort: map.drawerPort || 9100
                     },
-                    timeout: 30000
+                    /* A cold headless render plus Sumatra can outlast 30s; a client that
+                     * gives up early reports a failure for a ticket that is still coming. */
+                    timeout: 90000
                 }).then(function (res) {
                     hideBanner();
                     var out = { printed: true, printer: printer, result: res };
