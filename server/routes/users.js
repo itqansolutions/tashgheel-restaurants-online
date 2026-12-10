@@ -3,6 +3,16 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const prisma = require('../prisma');
 const auth = require('../middleware/auth'); // Ensure user is authenticated
+/* The page list and the two save rules live in js/user-permissions.js, which the
+ * Users screen loads as well: the sentence the admin reads before saving is the rule
+ * this route enforces. The server still decides - the screen only describes it. */
+const UserPermissions = require('../../js/user-permissions');
+
+function accessRefusal(input) {
+    const verdict = UserPermissions.validateSave(input);
+    if (verdict.ok) return null;
+    return verdict.errors[0];
+}
 
 // @route   GET /api/users
 router.get('/', async (req, res) => {
@@ -54,6 +64,17 @@ router.post('/', async (req, res) => {
     }
 
     try {
+        /* A staff account with no page to open, or an admin who demotes himself, is a
+         * locked-out user. Refuse it with the reason instead of saving it quietly. */
+        const refusal = accessRefusal({
+            actorId: req.user.id,
+            actorRole: req.user.role,
+            targetId: null,
+            role: role,
+            pages: allowedPages
+        });
+        if (refusal) return res.status(400).json({ msg: refusal.ar, code: refusal.code, error: refusal.code });
+
         const existing = await prisma.user.findFirst({
             where: { tenantId: req.tenantId, username }
         });
@@ -138,6 +159,17 @@ router.put('/:id', async (req, res) => {
         if (req.user.role !== 'admin' && String(user.role).toLowerCase() === 'admin') {
             return res.status(403).json({ msg: 'Only an admin can change an admin account' });
         }
+
+        /* Checked against what the row will hold after this save, not only what the
+         * request happened to send. */
+        const refusal = accessRefusal({
+            actorId: req.user.id,
+            actorRole: req.user.role,
+            targetId: req.params.id,
+            role: role || user.role,
+            pages: allowedPages !== undefined ? allowedPages : (user.allowedPages || [])
+        });
+        if (refusal) return res.status(400).json({ msg: refusal.ar, code: refusal.code, error: refusal.code });
 
         const updateData = {};
         if (username) updateData.username = username;

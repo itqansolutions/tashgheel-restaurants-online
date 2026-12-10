@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v85-pairing-repairs-itself';
+const CACHE_NAME = 'tashgheel-cache-v86-users-screen-says-what-it-grants';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -36,6 +36,7 @@ const ASSETS_TO_CACHE = [
   '/js/print-agent.js',
   '/js/order-type-details.js',
   '/js/print-font-ar.js',
+  '/js/user-permissions.js',
   '/js/shared-nav.js',
   '/js/translations.js',
   '/js/pos-dialog.js',

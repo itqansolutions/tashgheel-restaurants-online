@@ -201,50 +201,127 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // === User Management ===
+  /* The page list, the sentence under the boxes and the two rules that stop a save
+   * from locking anyone out all come from js/user-permissions.js, which the server
+   * loads too. The screen never decides a permission on its own: it reads the list
+   * back from /api/users after every save. */
+  const UP = window.UserPermissions || null;
   const userForm = document.getElementById('user-form');
   const usernameInput = document.getElementById('new-username');
   const passwordInput = document.getElementById('new-password');
-  const fullnameInput = document.getElementById('new-fullname'); // Added
-  const roleSelect = document.getElementById('user-role');
+  const fullnameInput = document.getElementById('new-fullname');
   const userTableBody = document.getElementById('user-table-body');
+  const formError = document.getElementById('user-form-error');
+  const previewHeadline = document.getElementById('user-access-headline');
+  const previewDetail = document.getElementById('user-access-detail');
+  let editingUserId = null;
+
+  function accessBoxes() {
+    return Array.from(document.querySelectorAll('#user-form input[name="access"]'));
+  }
+  function selectedPages() {
+    return accessBoxes().filter(cb => cb.checked).map(cb => cb.value);
+  }
+  function currentRole() {
+    const select = document.getElementById('user-role-select');
+    let role = select ? select.value : '';
+    if (role === 'Other') {
+      const other = document.getElementById('user-role-other');
+      role = other ? other.value.trim() : '';
+    }
+    return role;
+  }
+  function actorUser() {
+    try { return typeof window.getCurrentUser === 'function' ? window.getCurrentUser() : null; }
+    catch (e) { return null; }
+  }
+  function showFormError(text) {
+    if (!formError) return;
+    formError.textContent = text || '';
+    formError.classList.toggle('hidden', !text);
+  }
+
+  /* Select all / clear all for the permission boxes. */
+  window.setAllAccess = function (on) {
+    accessBoxes().forEach(cb => { cb.checked = !!on; });
+    window.updateAccessPreview();
+  };
+
+  /* The line that says what this account will see when it signs in, before saving. */
+  window.updateAccessPreview = function () {
+    if (!UP) return;
+    const role = currentRole();
+    const described = UP.describeAccess(role, selectedPages());
+    const self = actorUser();
+    const editingSelf = editingUserId && self && String(self.id) === String(editingUserId);
+    let detail = described.detail;
+    if (editingSelf && UP.hasFullAccess(self.role)) {
+      detail += ' ده حسابك انت: الدور لازم يفضل أدمن عشان متقفلش نفسك برّه لوحة التحكم.';
+    }
+    if (previewHeadline) {
+      previewHeadline.textContent = described.headline;
+      previewHeadline.className = 'text-sm font-bold ' + (described.blocked ? 'text-red-600' : 'text-slate-800');
+    }
+    if (previewDetail) previewDetail.textContent = detail;
+  };
+
+  function pagesCell(user) {
+    if (!UP) return '';
+    const described = UP.describeAccess(user.role, user.allowedPages);
+    if (described.full) {
+      return '<span class="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-bold" data-pages-full>كل الشاشات</span>';
+    }
+    if (!described.pages.length) {
+      return '<span class="inline-block px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold">مفيش صفحات مختارة — هيدخل على نقطة البيع بس</span>';
+    }
+    return described.pages.map(function (key) {
+      return '<span class="inline-block px-2 py-0.5 mr-1 mb-1 rounded bg-blue-50 text-blue-700 border border-blue-100 text-[11px] font-bold">' +
+        UP.pageLabel(key) + '</span>';
+    }).join('');
+  }
 
   async function loadUsers() {
     if (window.apiFetchUsers) {
       try { await window.apiFetchUsers(); } catch (e) { console.error(e); }
     }
 
-    // Fallback or use updated cache
     const users = typeof getActiveUsers === 'function' ? getActiveUsers() : [];
     userTableBody.innerHTML = '';
 
     if (users.length === 0) {
-      userTableBody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:#777;">No active users found.</td></tr>';
+      userTableBody.innerHTML = '<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">مفيش مستخدمين نشطين.</td></tr>';
       return;
     }
+
+    const self = actorUser();
 
     users.forEach((user) => {
       const row = document.createElement('tr');
       row.className = "hover:bg-slate-50 transition-colors group";
+      row.setAttribute('data-user-row', String(user.id));
 
-      // Badge logic
       let badgeClass = "bg-slate-100 text-slate-600";
       if (user.role === 'admin') badgeClass = "bg-red-100 text-red-700 border border-red-200";
       else if (user.role === 'manager') badgeClass = "bg-purple-100 text-purple-700 border border-purple-200";
       else if (user.role === 'cashier') badgeClass = "bg-green-100 text-green-700 border border-green-200";
 
+      const isSelf = self && String(self.id) === String(user.id);
+      const roleLabel = UP ? UP.roleLabel(user.role) : user.role;
+
       row.innerHTML = `
         <td class="px-4 py-3">
-            <div class="font-bold text-slate-800">${user.username}</div>
+            <div class="font-bold text-slate-800">${user.username}${isSelf ? ' <span class="text-[10px] font-bold text-blue-600">(حسابك)</span>' : ''}</div>
             <div class="text-xs text-slate-500">${user.fullName || user.username}</div>
         </td>
         <td class="px-4 py-3">
-            <span class="inline-block px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wide ${badgeClass}">${user.role}</span>
+            <span class="inline-block px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wide ${badgeClass}" title="${user.role}">${roleLabel}</span>
         </td>
-        <td class="px-4 py-3 text-right">
-             <button onclick="handleEditUser('${user.id}')" class="w-8 h-8 inline-flex items-center justify-center bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors border border-blue-100 mr-1" title="Edit"><span class="material-symbols-outlined text-[16px]">edit</span></button>
-             ${user.username !== 'admin' ?
-          `<button onclick="handleDeleteUser('${user.id}')" class="w-8 h-8 inline-flex items-center justify-center bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition-colors border border-red-100" title="Delete"><span class="material-symbols-outlined text-[16px]">delete</span></button>` :
-          `<span class="text-xs text-slate-300 italic">Protected</span>`
+        <td class="px-4 py-3 max-w-[18rem]">${pagesCell(user)}</td>
+        <td class="px-4 py-3 text-right whitespace-nowrap">
+             <button onclick="handleEditUser('${user.id}')" class="w-8 h-8 inline-flex items-center justify-center bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors border border-blue-100 mr-1" title="تعديل الدور والصفحات"><span class="material-symbols-outlined text-[16px]">edit</span></button>
+             ${(user.username !== 'admin' && !isSelf) ?
+          `<button onclick="handleDeleteUser('${user.id}')" class="w-8 h-8 inline-flex items-center justify-center bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition-colors border border-red-100" title="حذف المستخدم"><span class="material-symbols-outlined text-[16px]">delete</span></button>` :
+          `<span class="text-[11px] text-slate-400 font-bold">محمي</span>`
         }
         </td>
       `;
@@ -252,20 +329,25 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // === Edit user ===
-  let editingUserId = null;
+  function flashRow(id) {
+    const row = userTableBody && userTableBody.querySelector('[data-user-row="' + id + '"]');
+    if (!row) return;
+    row.classList.add('bg-green-50');
+    setTimeout(() => row.classList.remove('bg-green-50'), 2500);
+  }
 
+  // === Edit user ===
   window.handleEditUser = function (id) {
     const users = typeof getActiveUsers === 'function' ? getActiveUsers() : [];
     const u = users.find(x => String(x.id) === String(id));
-    if (!u) return alert('User not found');
+    if (!u) return alert('المستخدم مش موجود.');
 
     editingUserId = id;
     usernameInput.value = u.username || '';
     fullnameInput.value = u.fullName || '';
     passwordInput.value = '';
     passwordInput.removeAttribute('required');
-    passwordInput.placeholder = 'Leave blank to keep current password';
+    passwordInput.placeholder = 'سيبه فاضي لو مش هتغيّر كلمة المرور';
 
     const roleSelect = document.getElementById('user-role-select');
     const roleOther = document.getElementById('user-role-other');
@@ -280,7 +362,7 @@ document.addEventListener('DOMContentLoaded', () => {
       roleOther.value = u.role || '';
     }
 
-    document.querySelectorAll('input[name="access"]').forEach(cb => {
+    accessBoxes().forEach(cb => {
       cb.checked = Array.isArray(u.allowedPages) && u.allowedPages.includes(cb.value);
     });
 
@@ -288,18 +370,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (branchSelect) branchSelect.value = u.defaultBranchId || (Array.isArray(u.branchIds) && u.branchIds[0]) || '';
 
     const submitBtn = userForm.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">save</span> Save Changes';
+    if (submitBtn) submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">save</span> <span id="user-submit-label">حفظ التعديلات</span>';
     let cancelBtn = document.getElementById('cancel-edit-user-btn');
     if (!cancelBtn) {
       cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.id = 'cancel-edit-user-btn';
       cancelBtn.className = 'px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-lg transition-all flex items-center gap-2';
-      cancelBtn.textContent = 'Cancel Edit';
+      cancelBtn.textContent = 'إلغاء التعديل';
       cancelBtn.onclick = () => window.cancelEditUser();
       if (submitBtn && submitBtn.parentElement) submitBtn.parentElement.appendChild(cancelBtn);
     }
     cancelBtn.style.display = '';
+    showFormError('');
+    window.updateAccessPreview();
     userForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
@@ -308,23 +392,27 @@ document.addEventListener('DOMContentLoaded', () => {
     userForm.reset();
     passwordInput.setAttribute('required', '');
     passwordInput.placeholder = '';
-    document.querySelectorAll('input[name="access"]').forEach(cb => cb.checked = false);
+    accessBoxes().forEach(cb => cb.checked = false);
     const submitBtn = userForm.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">person_add</span> Create User';
+    if (submitBtn) submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">save</span> <span id="user-submit-label">حفظ المستخدم</span>';
     const cancelBtn = document.getElementById('cancel-edit-user-btn');
     if (cancelBtn) cancelBtn.style.display = 'none';
+    const roleOther = document.getElementById('user-role-other');
+    if (roleOther) { roleOther.style.display = 'none'; roleOther.value = ''; }
+    showFormError('');
+    window.updateAccessPreview();
   };
 
   window.handleDeleteUser = async function (id) {
     try {
-      const confirmed = await confirm("Are you sure you want to delete this user?");
+      const confirmed = await confirm('تحذف المستخدم ده؟ مش هيقدر يدخل تاني.');
       if (!confirmed) return;
 
       await deleteUser(id);
       await loadUsers();
-      showToast('User deleted.');
+      showToast('تم حذف المستخدم');
     } catch (e) {
-      alert(e.message);
+      showToast('مش عارف أحذف: ' + e.message);
     }
   };
 
@@ -339,6 +427,7 @@ document.addEventListener('DOMContentLoaded', () => {
       other.style.display = 'none';
       other.value = '';
     }
+    window.updateAccessPreview();
   };
 
   userForm.addEventListener('submit', async (e) => {
@@ -346,55 +435,79 @@ document.addEventListener('DOMContentLoaded', () => {
     const username = usernameInput.value.trim();
     const password = passwordInput.value.trim();
     const fullName = fullnameInput.value.trim();
+    const role = currentRole();
+    const allowedPages = selectedPages();
 
-    // Role Logic
-    let role = document.getElementById('user-role-select').value;
-    if (role === 'Other') {
-      role = document.getElementById('user-role-other').value.trim();
-    }
-
-    const allowedPages = Array.from(document.querySelectorAll('input[name="access"]:checked')).map(cb => cb.value);
-
-    // Get selected branch
     const branchSelect = document.getElementById('user-branch-select');
     const assignedBranchId = branchSelect ? branchSelect.value : '';
 
-    if (!username || !fullName || !role || (!editingUserId && !password)) return alert('Fill all fields');
+    if (!username || !fullName || !role || (!editingUserId && !password)) {
+      showFormError('كمّل الحقول: اسم المستخدم، الاسم بالكامل، الدور' + (editingUserId ? '.' : '، وكلمة المرور.'));
+      return;
+    }
+
+    const self = actorUser();
+    const check = UP ? UP.validateSave({
+      actorId: self && self.id,
+      actorRole: self && self.role,
+      targetId: editingUserId,
+      role: role,
+      pages: allowedPages
+    }) : { ok: true, errors: [] };
+    if (!check.ok) {
+      showFormError(check.errors.map(x => x.ar).join(' '));
+      return;
+    }
+    showFormError('');
+
+    const submitBtn = userForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
     try {
-      if (editingUserId) {
-        const updateData = { username, role, fullName, allowedPages };
+      const wasEditing = !!editingUserId;
+      const targetId = editingUserId;
+
+      if (wasEditing) {
+        const updateData = { username, fullName, role, allowedPages };
         if (password) updateData.password = password;
         updateData.branchIds = assignedBranchId ? [assignedBranchId] : [];
         updateData.defaultBranchId = assignedBranchId || null;
-        
-        await editUser(editingUserId, updateData);
-        showToast('✅ User updated successfully');
-        window.cancelEditUser();
-        await loadUsers();
-        return;
+        await editUser(targetId, updateData);
+      } else {
+        await addUser({
+          username,
+          password,
+          role,
+          fullName,
+          allowedPages,
+          branchIds: assignedBranchId ? [assignedBranchId] : [],
+          defaultBranchId: assignedBranchId || null
+        });
       }
-      await addUser({
-        username,
-        password,
-        role,
-        fullName: fullName,
-        allowedPages,
-        branchIds: assignedBranchId ? [assignedBranchId] : [],
-        defaultBranchId: assignedBranchId || null
-      });
 
-      showToast('✅ User created successfully');
-      userForm.reset();
-      // Reset checkboxes
-      document.querySelectorAll('input[name="access"]').forEach(cb => cb.checked = false);
-
+      window.cancelEditUser();
       await loadUsers();
-    } catch (e) {
-      alert(e.message);
+
+      /* Read back what the server now holds, and say it in the same words the row shows. */
+      const saved = (typeof getActiveUsers === 'function' ? getActiveUsers() : []).find(u =>
+        wasEditing ? String(u.id) === String(targetId) : u.username === username);
+      if (saved) {
+        flashRow(saved.id);
+        const back = UP ? UP.describeAccess(saved.role, saved.allowedPages) : null;
+        showToast((wasEditing ? 'تم حفظ التعديلات' : 'تم إنشاء المستخدم') +
+          ' — ' + (UP ? UP.roleLabel(saved.role) : saved.role) +
+          (back ? ' · ' + back.headline : ''));
+      } else {
+        showToast('اتحفظ على السيرفر، بس مش لاقي المستخدم في القايمة — اعمل تحديث للصفحة.');
+      }
+    } catch (err) {
+      showFormError((err && err.message) ? err.message : 'مش عارف أحفظ، جرّب تاني.');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
+  window.updateAccessPreview();
   loadUsers();
 
   function showToast(msg) {
@@ -512,13 +625,18 @@ document.addEventListener('DOMContentLoaded', () => {
       // Also populate user branch dropdown (if exists)
       const userBranchSelect = document.getElementById('user-branch-select');
       if (userBranchSelect) {
-        userBranchSelect.innerHTML = '<option value="">-- Select Branch --</option>';
+        const keep = userBranchSelect.value;
+        userBranchSelect.innerHTML = '<option value="">-- اختر الفرع --</option>';
         branches.filter(branch => branch.isActive !== false).forEach(branch => {
           const opt = document.createElement('option');
           opt.value = branch._id || branch.id;
           opt.textContent = branch.name + (branch.code ? ` (${branch.code})` : '');
           userBranchSelect.appendChild(opt);
         });
+        /* One branch: pick it instead of leaving the picker empty, because a staff
+         * account with no branch cannot open a shift ("Access Denied to this Branch"). */
+        if (keep) userBranchSelect.value = keep;
+        else if (userBranchSelect.options.length === 2) userBranchSelect.selectedIndex = 1;
       }
 
     } catch (e) {
