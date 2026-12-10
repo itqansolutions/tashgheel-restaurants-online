@@ -1650,6 +1650,17 @@ function openPendingOrders() {
   const list = document.getElementById('pendingOrdersList');
   list.innerHTML = '';
 
+  /* Clearing a long list one row at a time is not a thing a cashier should do at a
+   * handover. This deletes every held order on this till and cancels every kitchen
+   * order still open on it, after one confirmation. Closed bills are not in either
+   * set, so no sale is ever touched. */
+  const clearAll = document.createElement('button');
+  clearAll.className = 'btn btn-sm btn-secondary';
+  clearAll.style.cssText = 'margin:0 0 10px;width:100%';
+  clearAll.textContent = posText('Delete all held orders', 'حذف كل الطلبات المعلقة');
+  clearAll.onclick = () => clearAllHeldOrders();
+  list.appendChild(clearAll);
+
   visible.forEach(({ order, index }) => {
     const div = document.createElement('div');
     div.style.borderBottom = '1px solid #eee';
@@ -1779,6 +1790,46 @@ async function appendKitchenDraftsToHeldList(list) {
     row.appendChild(rowActions);
     list.appendChild(row);
   });
+}
+
+/* Deletes every held order on this till and cancels every kitchen order still open on
+ * it. Only parked drafts and open kitchen orders: a closed or paid bill lives in the
+ * sales record and is never in either list. */
+async function clearAllHeldOrders() {
+  const pending = readHeldOrders();
+  const mine = pending.filter(order => heldOrderMatchesBranch(order));
+  let drafts = [];
+  try { drafts = (await apiFetch('/kitchen-drafts')) || []; } catch (e) { drafts = []; }
+  const total = mine.length + drafts.length;
+  if (!total) return posAlert('There is nothing held to delete.', 'مفيش طلبات معلقة تتحذف.');
+  const ok = await posConfirm(
+    'Delete ' + total + ' held and open kitchen orders on this till?\nHeld orders are cleared and open kitchen orders are cancelled. No closed bill is touched and nothing is charged.',
+    'تحذف ' + total + ' طلب معلق ومفتوح على الكاشير؟\nالمعلقة هتتمسح وطلبات المطبخ المفتوحة هتتلغي. مفيش فاتورة مقفولة هتتلمس ومفيش أي حساب.',
+    { titleAr: 'حذف كل المعلقة', titleEn: 'Delete all held', okAr: 'احذف الكل', okEn: 'Delete all', cancelAr: 'رجوع', cancelEn: 'Back', danger: true }
+  );
+  if (!ok) return;
+  const failed = [];
+  for (const draft of drafts) {
+    try {
+      await apiFetch('/kitchen-drafts/' + draft.id + '/void', { method: 'POST' });
+      try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
+    } catch (e) {
+      const info = window.posErrorInfo ? window.posErrorInfo(e) : { en: e.message, ar: e.message };
+      failed.push((draft.orderNo ? '#' + draft.orderNo : draft.id) + ': ' + info.en);
+    }
+  }
+  localStorage.setItem('pendingOrders', JSON.stringify(pending.filter(order => !heldOrderMatchesBranch(order))));
+  if (currentKitchenDraft && drafts.some(draft => draft.id === currentKitchenDraft.id)) {
+    currentKitchenDraft = null;
+    try { draftStatusPanel(); } catch (e) {}
+  }
+  updatePendingCount();
+  if (failed.length) {
+    posAlert('These kitchen orders could not be cancelled: ' + failed.join(' | '), 'طلبات المطبخ دي ما اتلغتش: ' + failed.join(' | '), { titleAr: 'ما اتلغتش', titleEn: 'Not cancelled' });
+  } else if (window.showToast) {
+    window.showToast(posText('All held orders are deleted.', 'كل الطلبات المعلقة اتحذفت.'), 'success');
+  }
+  openPendingOrders();
 }
 
 async function restorePendingOrder(index) {

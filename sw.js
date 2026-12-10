@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v74-clear-held';
+const CACHE_NAME = 'tashgheel-cache-v75-delete-all';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
