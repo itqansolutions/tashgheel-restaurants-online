@@ -380,7 +380,7 @@
     <div class="flex-1 overflow-y-auto min-h-0 p-4 space-y-4 flex flex-col">
       <!-- Order Type -->
       <div class="flex gap-2 shrink-0">
-        <label class="flex-1 cursor-pointer">
+        <label class="flex-1 cursor-pointer" data-dine-in-only>
           <input checked="" class="hidden peer" name="orderType" value="dine_in" type="radio"
             onchange="toggleOrderType()" />
           <div
@@ -1152,7 +1152,7 @@
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <!-- Dine In -->
-        <button onclick="selectOrderMode('dine_in')"
+        <button onclick="selectOrderMode('dine_in')" data-dine-in-only
           class="group relative flex flex-col items-center justify-center p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border-2 border-slate-200 dark:border-slate-700 hover:border-amber-500 hover:bg-amber-500/10 transition-all duration-200 cursor-pointer shadow-sm hover:shadow-md transform hover:-translate-y-1 active:scale-95">
           <div class="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform shadow-inner">
             <span class="material-symbols-outlined text-3xl">table_restaurant</span>
@@ -1205,6 +1205,26 @@
     }
     function modeText(en, ar) { return posPageIsArabic() ? ar : en; }
 
+    /* Dine-in off means the type is not offered at all: no option in the cart, no card
+     * in the picker, and a till left in dine-in falls back to take away so the header
+     * cannot advertise a type the shop does not sell. */
+    let posDineInAvailable = true;
+    window.applyDineInOrderTypeAvailability = function (dineInOn) {
+      posDineInAvailable = dineInOn !== false;
+      document.querySelectorAll('[data-dine-in-only]').forEach(function (el) {
+        el.style.display = posDineInAvailable ? '' : 'none';
+      });
+      if (posDineInAvailable) return;
+      const checked = document.querySelector('input[name="orderType"]:checked');
+      if (!checked || checked.value !== 'dine_in') return;
+      const takeAway = document.querySelector('input[name="orderType"][value="take_away"]');
+      if (!takeAway) return;
+      takeAway.checked = true;
+      if (typeof toggleOrderType === 'function') toggleOrderType();
+      paintOrderModeBadge('take_away');
+      rememberOrderMode('take_away');
+    };
+
     function storedOrderMode() {
       try { return localStorage.getItem('pos_order_mode') || ''; } catch (e) { return ''; }
     }
@@ -1237,6 +1257,7 @@
         delivery: ['Customer address, delivery zones & rider assignment', 'عنوان العميل، مناطق التوصيل، وتعيين الطيار'],
         take_away: ['Direct counter sales & fast pickup orders', 'بيع من الكاشير وطلبات تيك أواي سريعة']
       };
+      if (typeof window.applyDineInOrderTypeAvailability === 'function') window.applyDineInOrderTypeAvailability(posDineInAvailable);
       document.querySelectorAll('[data-mode-desc]').forEach(el => {
         const d = descs[el.getAttribute('data-mode-desc')];
         if (d) el.textContent = modeText(d[0], d[1]);

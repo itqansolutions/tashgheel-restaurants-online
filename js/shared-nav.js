@@ -450,6 +450,10 @@ window.applyPosHeaderFeatureFlags = function () {
     const dineInOn = settings.enableDineIn !== false;
     const btn = document.getElementById('posTablesBtn');
     if (btn) btn.style.display = dineInOn ? '' : 'none';
+    /* The same flag decides whether dine-in is an order type at all. */
+    if (typeof window.applyDineInOrderTypeAvailability === 'function') {
+        window.applyDineInOrderTypeAvailability(dineInOn);
+    }
     return true;
 };
 
