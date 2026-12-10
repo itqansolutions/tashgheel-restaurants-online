@@ -129,6 +129,21 @@ router.get('/data/list', async (req, res) => {
     }
 });
 
+// Verify a license key. The signing secret stays on the server.
+router.post('/license/verify', async (req, res) => {
+    try {
+        const license = require('../utils/license');
+        if (!license.isConfigured()) {
+            return res.status(503).json({ valid: false, error: 'License signing is not configured' });
+        }
+        const { key, machineId } = req.body || {};
+        if (!key) return res.status(400).json({ valid: false, error: 'key is required' });
+        res.json(license.validateKey(key, machineId));
+    } catch (err) {
+        res.status(500).json({ valid: false, error: err.message });
+    }
+});
+
 // Read Data
 router.get('/data/read/:key', async (req, res) => {
     const { key } = req.params;

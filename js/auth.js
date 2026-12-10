@@ -538,65 +538,44 @@ if (document.addEventListener) {
     document.addEventListener('DOMContentLoaded', resolveBranchAndStart);
 }
 
-// === LICENSE CRYPTO MODULE ===
+// === LICENSE CRYPTO MODULE (server-side signing) ===
+// Minting or validating a key needs the signing secret, and the secret lives only on
+// the server (LICENSE_SECRET). Nothing in the browser can mint or verify a key now.
+// Nothing gates on a license in this app, so a missing secret cannot lock anyone out.
 window.LicenseCrypto = {
-    SECRET_KEY: "Tashgheel_Services_Secure_2025_#$#",
-
-    validateKey: function (licenseKey, machineId) {
+    generateKey: async function (payload) {
         try {
-            if (!licenseKey) return { valid: false, error: "Empty Key" };
-
-            // 1. Decode format (Signature.Payload)
-            const raw = atob(licenseKey);
-            const parts = raw.split('.');
-            if (parts.length !== 2) return { valid: false, error: "Invalid Key Format" };
-
-            const signature = parts[0];
-            const encrypted = parts[1];
-
-            // 2. Verify Signature
-            const docSig = this._hashString(encrypted + this.SECRET_KEY);
-            if (docSig !== signature) return { valid: false, error: "Key Integrity Check Failed" };
-
-            // 3. Decrypt
-            const jsonStr = this._decryptString(encrypted, this.SECRET_KEY);
-            if (!jsonStr) return { valid: false, error: "Decryption Failed" };
-
-            const payload = JSON.parse(jsonStr);
-
-            // 4. Validate Constraints
-            // Machine ID check (normalization for safety)
-            if (payload.mid.trim() !== machineId.trim()) {
-                return { valid: false, error: "Key belongs to another machine" };
-            }
-
-            return { valid: true, payload: payload };
-
+            var secret = localStorage.getItem('superAdminSecret');
+            if (!secret) return null;
+            var res = await fetch('/api/super-admin/license/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-super-admin-secret': secret },
+                body: JSON.stringify(payload || {})
+            });
+            var data = await res.json().catch(function () { return {}; });
+            return res.ok ? (data.key || null) : null;
         } catch (e) {
-            console.error(e);
-            return { valid: false, error: "Validation Error" };
+            console.error('Key Gen Failed:', e);
+            return null;
         }
     },
 
-    _decryptString: function (text, key) {
+    validateKey: async function (licenseKey, machineId) {
         try {
-            const decoded = atob(text);
-            let result = "";
-            for (let i = 0; i < decoded.length; i++) {
-                const charCode = decoded.charCodeAt(i) ^ key.charCodeAt(i % key.length);
-                result += String.fromCharCode(charCode);
-            }
-            // Reverse UTF-8 encoding
-            return decodeURIComponent(escape(result));
-        } catch (e) { return null; }
-    },
-
-    _hashString: function (str) {
-        let hash = 5381;
-        for (let i = 0; i < str.length; i++) {
-            hash = ((hash << 5) + hash) + str.charCodeAt(i);
+            if (!licenseKey) return { valid: false, error: 'Empty Key' };
+            var res = await fetch('/api/license/verify', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ key: licenseKey, machineId: machineId })
+            });
+            var data = await res.json().catch(function () { return {}; });
+            if (!res.ok) return { valid: false, error: data.error || data.msg || 'License check failed' };
+            return data;
+        } catch (e) {
+            console.error('Validation Error:', e);
+            return { valid: false, error: 'System Error' };
         }
-        return (hash >>> 0).toString(16);
     }
 };
 
@@ -763,8 +742,8 @@ var EnhancedSecurity = {
         return 'FP' + Math.abs(hash).toString(16).toUpperCase();
     },
 
-    // Get detailed license status
-    checkLicenseStatus: function () {
+    // Get detailed license status (the check runs on the server)
+    checkLicenseStatus: async function () {
         const licenseData = this.getLicenseData();
 
         // 1. Basic Existence Check
@@ -772,9 +751,9 @@ var EnhancedSecurity = {
             return { valid: false, error: "Not Activated" };
         }
 
-        // 2. Crypto Verification
+        // 2. Verification (server-side, the secret never ships)
         if (window.LicenseCrypto) {
-            return window.LicenseCrypto.validateKey(licenseData.licenseKey, licenseData.systemFingerprint);
+            return await window.LicenseCrypto.validateKey(licenseData.licenseKey, licenseData.systemFingerprint);
         }
 
         return { valid: true, warning: "Crypto Missing" };
@@ -791,8 +770,8 @@ var EnhancedSecurity = {
             return { success: false, error: "Security module missing (LicenseCrypto)." };
         }
 
-        // 1. Validate the Key using Crypto Module
-        const result = window.LicenseCrypto.validateKey(licenseKey, fingerprint);
+        // 1. Validate the Key on the server
+        const result = await window.LicenseCrypto.validateKey(licenseKey, fingerprint);
 
         if (!result.valid) {
             return { success: false, error: result.error || "Invalid License Key" };

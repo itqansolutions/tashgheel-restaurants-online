@@ -306,5 +306,28 @@ router.post('/import-itqan-demo', checkSuperAdmin, async (req, res) => {
     }
 });
 
+// @route   POST /api/super-admin/license/generate
+// @desc    Mint a license key. The signing secret is server-side only.
+router.post('/license/generate', checkSuperAdmin, async (req, res) => {
+    try {
+        const license = require('../utils/license');
+        if (!license.isConfigured()) {
+            return res.status(503).json({ msg: 'License signing is not configured (LICENSE_SECRET is not set)' });
+        }
+        const { mid, biz, type, days } = req.body || {};
+        if (!mid || !biz) return res.status(400).json({ msg: 'mid and biz are required' });
+        const licenseType = ['TRIAL', 'FULL_TIME', 'LIFETIME'].includes(type) ? type : 'LIFETIME';
+        const key = license.generateKey({
+            mid: String(mid).trim(),
+            biz: String(biz).trim(),
+            type: licenseType,
+            days: Number(days) || 0
+        });
+        res.json({ key, type: licenseType });
+    } catch (err) {
+        res.status(500).json({ msg: err.message });
+    }
+});
+
 module.exports = router;
 
