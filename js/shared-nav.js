@@ -1135,7 +1135,24 @@ window.buildKitchenTicketHtml = function (sale, ps) {
                         <div class="name">${esc(item.name)}</div>
                         ${item.sizeName ? `<div>(${esc(item.sizeName)})</div>` : ''}
                         ${itemNote ? `<span class="item-note">** ${esc(itemNote)} **</span>` : ''}
-                        ${(item.options || []).map(function (o) { return `<div class="addons">• ${esc(o.name)}</div>`; }).join('')}
+                        ${(function () {
+                            /* A box can hold the same choice twice; the kitchen reads one
+                             * line with a count instead of the same name twice. */
+                            var seen = {};
+                            var order = [];
+                            (item.options || []).forEach(function (o) {
+                                /* A choice may arrive without ids (an older ticket, a
+                                 * rebuilt line): fall back to the name so two different
+                                 * choices never collapse into one. */
+                                var key = (o.groupId || o.groupName || '') + ':' + (o.productId || o.name || '');
+                                if (!seen[key]) { seen[key] = { name: o.name, count: 0 }; order.push(key); }
+                                seen[key].count += 1;
+                            });
+                            return order.map(function (key) {
+                                var e = seen[key];
+                                return `<div class="addons">• ${e.count > 1 ? e.count + 'x ' : ''}${esc(e.name)}</div>`;
+                            }).join('');
+                        })()}
                         ${cancelled ? `<span class="item-note">** ${esc(ar ? 'ملغي' : 'CANCELLED')} **</span>` : ''}
                         ${(item.addons || []).map(function (a) { return `<div class="addons">+ ${esc(a.name)}</div>`; }).join('')}
                     </div>

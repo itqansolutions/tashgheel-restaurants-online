@@ -59,15 +59,14 @@ function applyOptionGroups(product, item, products) {
     }
     if (selected.length > 100) throw optionError('Too many chosen options');
     const byGroup = new Map();
-    const seen = new Set();
     for (const choice of selected) {
         const key = String((choice && (choice.groupId ?? choice.groupName)) ?? '');
         const group = groups.find(entry => String(entry.id ?? entry.name) === key || String(entry.name) === key);
         if (!group) throw optionError('Option group is not on this item: ' + key);
+        /* The same choice may be picked more than once: a box that holds four pieces
+         * can hold two of the same sandwich, and each instance pays its own addition.
+         * The group maximum is the only limit, and it is counted below. */
         const option = chosenOption(group, choice, products);
-        const dedupe = option.groupId + ':' + option.productId;
-        if (seen.has(dedupe)) throw optionError('Option chosen twice: ' + option.name);
-        seen.add(dedupe);
         const list = byGroup.get(option.groupId) || [];
         list.push(option);
         byGroup.set(option.groupId, list);

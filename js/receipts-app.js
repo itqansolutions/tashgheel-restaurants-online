@@ -515,8 +515,19 @@ window.printStoredReceipt = async function (receiptId) {
         if (item.addons && item.addons.length > 0) {
             addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
         }
-        const optionNames = (item.options || []).map(function (o) {
-            return o.name + (Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : '');
+        /* A saved sale can hold the same choice twice (a box with two of the same
+         * sandwich). The reprint has to read exactly like the receipt the customer
+         * got, so a repeat prints once with a count and the addition summed. */
+        const grouped = new Map();
+        (item.options || []).forEach(function (o) {
+            const key = String(o.groupId || o.groupName || '') + ':' + String(o.productId || o.name || '');
+            const cur = grouped.get(key) || { name: o.name, priceDelta: Number(o.priceDelta) || 0, count: 0 };
+            cur.count += 1;
+            grouped.set(key, cur);
+        });
+        const optionNames = Array.from(grouped.values()).map(function (g) {
+            const total = Math.round((g.priceDelta * g.count) * 100) / 100;
+            return (g.count > 1 ? g.count + 'x ' : '') + g.name + (total > 0 ? ' (+' + total.toFixed(2) + ')' : '');
         });
         if (optionNames.length) {
             addonsText += `<div style="font-size:10px; color:#555;">\u2022 ${optionNames.join(' \u2022 ')}</div>`;

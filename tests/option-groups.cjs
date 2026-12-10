@@ -60,7 +60,18 @@ check('an included choice costs nothing extra', snapshotItems([{ id: 'box6', qty
 check('too few choices are refused', throws(() => snapshotItems([{ id: 'box6', qty: 1, price: 450, options: [pick('zinger','G1')] }], menu), 'Choose exactly 4'));
 check('too many choices are refused', throws(() => snapshotItems([{ id: 'box6', qty: 1, price: 450, options: [pick('zinger','G1'), pick('crispy','G1'), pick('grill','G1'), pick('truffle','G1'), pick('cheese','G1')] }], menu), 'at most 4'));
 check('a choice that is not offered is refused', throws(() => snapshotItems([{ id: 'box4', qty: 1, price: 300, options: [pick('zinger','G2'), pick('cola','G2')] }], menu), 'not offered'));
-check('the same choice twice is refused', throws(() => snapshotItems([{ id: 'box4', qty: 1, price: 300, options: [pick('zinger','G2'), pick('zinger','G2')] }], menu), 'twice'));
+/* Ali, 3:47pm 10 Dec: a box can hold the same sandwich twice - "لا الساندوتش ممكن يتكرر
+ * عادي". Each instance pays its own addition, and the group maximum is the only limit. */
+{
+  const twice = snapshotItems([{ id: 'box6', qty: 1, price: 450, options: [pick('zinger','G1'), pick('zinger','G1'), pick('truffle','G1'), pick('truffle','G1')] }], menu)[0];
+  check('the same choice twice is kept on the line', twice.options.length === 4 && twice.options.filter(o => o.productId === 'zinger').length === 2, twice.options);
+  check('a repeated +20 choice is charged per instance', twice.price === 490, twice.price);
+  const included = snapshotItems([{ id: 'box6', qty: 1, price: 450, options: [pick('zinger','G1'), pick('zinger','G1'), pick('crispy','G1'), pick('grill','G1')] }], menu)[0];
+  check('a repeated included choice adds nothing', included.price === 450, included.price);
+  check('four different choices still price as before', snapshotItems([{ id: 'box6', qty: 1, price: 450, options: [pick('zinger','G1'), pick('crispy','G1'), pick('grill','G1'), pick('cheese','G1')] }], menu)[0].price === 460);
+}
+check('a repeat cannot push the group over its maximum',
+  throws(() => snapshotItems([{ id: 'box6', qty: 1, price: 450, options: [pick('zinger','G1'), pick('zinger','G1'), pick('zinger','G1'), pick('zinger','G1'), pick('zinger','G1')] }], menu), 'at most 4'));
 check('a missing required group is refused', throws(() => snapshotItems([{ id: 'box6', qty: 1, price: 450 }], menu), 'Choose 4'));
 check('an optional group may be left empty', snapshotItems([{ id: 'sauce', qty: 1, price: 10, options: [] }], menu)[0].price === 10);
 check('an optional group prices its choices', snapshotItems([{ id: 'sauce', qty: 1, price: 10, options: [pick('garlic','G3')] }], menu)[0].price === 15);
@@ -90,6 +101,33 @@ const ticket = win.buildKitchenTicketHtml({
     options: [{ groupName: 'اختار 4', name: 'زنجر', priceDelta: 0 }, { groupName: 'اختار 4', name: 'ساندوتش تروفين', priceDelta: 20 }] }]
 }, { paperWidth: 80, contentWidthMm: 72, station: '' });
 check('the ticket names each chosen item', ticket.indexOf('زنجر') !== -1 && ticket.indexOf('ساندوتش تروفين') !== -1);
+
+/* A box with two of the same sandwich: the kitchen reads one line with a count, and
+ * two different choices that arrive without ids must not collapse into one line. */
+const repeatTicket = win.buildKitchenTicketHtml({
+  orderNo: '0013', kotId: 'KOT-2', date: new Date().toISOString(), cashier: 'Ali',
+  items: [{ qty: 1, name: 'بوكس 6', sizeName: '', note: '', addons: [],
+    options: [
+      { groupId: 'G1', productId: 'z', name: 'زنجر', priceDelta: 0 },
+      { groupId: 'G1', productId: 'z', name: 'زنجر', priceDelta: 0 },
+      { groupId: 'G1', productId: 't', name: 'ساندوتش تروفين', priceDelta: 20 }
+    ] }]
+}, { paperWidth: 80, contentWidthMm: 72, station: '' });
+check('the ticket prints a repeat once with a count', repeatTicket.indexOf('2x زنجر') !== -1, repeatTicket.replace(/\s+/g, ' ').slice(0, 400));
+check('and does not print the same choice twice', (repeatTicket.match(/زنجر/g) || []).length === 1);
+check('the other choice still prints on its own line', repeatTicket.indexOf('ساندوتش تروفين') !== -1);
+const noIds = win.buildKitchenTicketHtml({
+  orderNo: '0014', kotId: 'KOT-3', date: new Date().toISOString(), cashier: 'Ali',
+  items: [{ qty: 1, name: 'بوكس 6', options: [{ groupName: 'g', name: 'زنجر', priceDelta: 0 }, { groupName: 'g', name: 'تشيز', priceDelta: 10 }] }]
+}, { paperWidth: 80, contentWidthMm: 72, station: '' });
+check('choices without ids do not collapse into one line', noIds.indexOf('زنجر') !== -1 && noIds.indexOf('تشيز') !== -1);
+
+console.log('the reprint of a saved sale groups repeats too');
+{
+  const rec = fs.readFileSync(path.join(REPO, 'js', 'receipts-app.js'), 'utf8');
+  check('the reprint counts a repeated choice', /g\.count > 1 \? g\.count \+ 'x ' : ''/.test(rec));
+  check('the reprint sums the addition per instance', /g\.priceDelta \* g\.count/.test(rec));
+}
 
 console.log('receipt shows the choices');
 const otSrc = fs.readFileSync(path.join(REPO, 'js', 'order-type-details.js'), 'utf8');

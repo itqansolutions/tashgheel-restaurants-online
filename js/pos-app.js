@@ -2433,6 +2433,32 @@ function optionGroupsOf(product) {
   const groups = product && Array.isArray(product.optionGroups) ? product.optionGroups : [];
   return groups.filter(g => g && String(g.name || '').trim() && Array.isArray(g.choices) && g.choices.length);
 }
+/* The same choice can be picked more than once (Ali, 10 Dec: a box can hold two of
+ * the same sandwich), so the cart, the receipt and the ticket print "2x شيش وقطن"
+ * with the addition counted per instance, not the same name twice. */
+function groupedOptions(options) {
+  const map = new Map();
+  (options || []).forEach(function (o) {
+    /* Choices normally carry ids; a rebuilt line may not, so fall back to the name
+     * rather than letting two different choices share one bucket. */
+    const key = String(o.groupId || o.groupName || '') + ':' + String(o.productId || o.name || '');
+    const cur = map.get(key) || { name: o.name, priceDelta: Number(o.priceDelta) || 0, count: 0 };
+    cur.count += 1;
+    map.set(key, cur);
+  });
+  return Array.from(map.values()).map(function (entry) {
+    const total = Math.round((entry.priceDelta * entry.count) * 100) / 100;
+    return {
+      name: entry.name,
+      count: entry.count,
+      priceDelta: entry.priceDelta,
+      total: total,
+      label: (entry.count > 1 ? entry.count + 'x ' : '') + entry.name,
+      priceText: total > 0 ? ' (+' + total.toFixed(2) + ')' : ''
+    };
+  });
+}
+
 function optionGroupLimits(group) {
   const max = Number(group.max);
   const min = Number(group.min);
@@ -2597,10 +2623,16 @@ function renderOptionGroups(product) {
     head.style.cssText = 'font-weight:800;font-size:13px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px;';
     const title = document.createElement('span');
     title.textContent = group.name;
+    const gid = String(group.id ?? group.name);
+    const picked = selectedOptions.filter(function (o) { return String(o.groupId) === gid; });
+    const pickedTotal = Math.round(picked.reduce(function (sum, o) { return sum + (Number(o.priceDelta) || 0); }, 0) * 100) / 100;
     const hint = document.createElement('span');
     const need = limits.min === limits.max ? String(limits.max) : (limits.min + '-' + limits.max);
-    hint.textContent = (ar ? 'اختار ' : 'choose ') + need;
-    hint.style.cssText = 'color:#b45309;font-weight:700;font-size:12px;';
+    /* The running count is what stops a cashier overshooting, and the running total
+     * shows the +40 before the box goes into the cart. */
+    hint.textContent = (ar ? 'اختار ' : 'choose ') + need + ' · ' + picked.length + (ar ? ' من ' : ' of ') + limits.max
+      + (pickedTotal > 0 ? ' · +' + pickedTotal.toFixed(2) : '');
+    hint.style.cssText = 'color:' + (picked.length >= limits.max ? '#15803d' : '#b45309') + ';font-weight:700;font-size:12px;';
     head.appendChild(title); head.appendChild(hint);
     box.appendChild(head);
     const choices = optionGroupChoices(group);
@@ -2611,27 +2643,76 @@ function renderOptionGroups(product) {
       box.appendChild(empty);
     }
     choices.forEach(function (choice) {
-      const label = document.createElement('label');
-      label.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:5px 2px;cursor:pointer;font-size:13px;';
+      const pid = String(choice.productId);
+      const count = selectedOptions.filter(function (o) {
+        return String(o.groupId) === gid && String(o.productId) === pid;
+      }).length;
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 2px;font-size:13px;';
       const left = document.createElement('span');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.value = choice.productId;
-      cb.dataset.groupId = String(group.id ?? group.name);
-      cb.dataset.groupName = String(group.name);
-      cb.dataset.name = choice.name;
-      cb.dataset.price = String(choice.priceDelta);
-      cb.onchange = function () { toggleOptionSelection(cb); };
-      left.appendChild(cb);
-      left.appendChild(document.createTextNode(' ' + choice.name));
+      left.textContent = choice.name + (count > 1 ? '  x' + count : '');
       const right = document.createElement('span');
-      right.style.cssText = 'color:' + (choice.priceDelta > 0 ? '#b45309' : '#64748b') + ';font-weight:700;';
-      right.textContent = choice.priceDelta > 0 ? '+' + choice.priceDelta.toFixed(2) : (ar ? 'داخل السعر' : 'included');
-      label.appendChild(left); label.appendChild(right);
-      box.appendChild(label);
+      right.style.cssText = 'display:flex;align-items:center;gap:8px;';
+      const price = document.createElement('span');
+      price.style.cssText = 'color:' + (choice.priceDelta > 0 ? '#b45309' : '#64748b') + ';font-weight:700;';
+      price.textContent = choice.priceDelta > 0 ? '+' + choice.priceDelta.toFixed(2) : (ar ? 'داخل السعر' : 'included');
+      /* One pattern for every box: minus, the count, plus. No second mode to explain. */
+      const minus = document.createElement('button');
+      minus.type = 'button';
+      minus.textContent = '−';
+      minus.disabled = count === 0;
+      minus.style.cssText = 'width:26px;height:26px;border-radius:9999px;border:1px solid #cbd5e1;background:#fff;font-weight:900;font-size:15px;line-height:1;cursor:pointer;color:#334155;' + (count === 0 ? 'opacity:.4;cursor:default;' : '');
+      minus.onclick = function () { setOptionCount(gid, group, choice, count - 1); };
+      const num = document.createElement('span');
+      num.textContent = String(count);
+      num.style.cssText = 'min-width:16px;text-align:center;font-weight:900;color:#0f172a;';
+      const plus = document.createElement('button');
+      plus.type = 'button';
+      plus.textContent = '+';
+      plus.disabled = picked.length >= limits.max;
+      plus.style.cssText = 'width:26px;height:26px;border-radius:9999px;border:1px solid #cbd5e1;background:#fff;font-weight:900;font-size:15px;line-height:1;cursor:pointer;color:#334155;' + (picked.length >= limits.max ? 'opacity:.4;cursor:default;' : '');
+      plus.onclick = function () { setOptionCount(gid, group, choice, count + 1); };
+      right.appendChild(price); right.appendChild(minus); right.appendChild(num); right.appendChild(plus);
+      row.appendChild(left); row.appendChild(right);
+      box.appendChild(row);
     });
     area.appendChild(box);
   });
+}
+
+/* One more or one fewer of the same choice. The group maximum is the only limit, and
+ * each instance keeps its own addition. */
+function setOptionCount(groupId, group, choice, next) {
+  const limits = optionGroupLimits(group || {});
+  const pid = String(choice.productId);
+  const mine = selectedOptions.filter(function (o) { return String(o.groupId) === groupId; }).length;
+  const have = selectedOptions.filter(function (o) {
+    return String(o.groupId) === groupId && String(o.productId) === pid;
+  }).length;
+  const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+  let want = Math.max(0, next);
+  if (want > have && limits.max && mine >= limits.max) {
+    posAlert('You can choose up to ' + limits.max + ' from "' + (group ? group.name : '') + '".', 'تقدر تختار ' + limits.max + ' بس من "' + (group ? group.name : '') + '".');
+    want = have;
+  }
+  if (want > have) {
+    for (let i = have; i < want; i++) {
+      selectedOptions.push({
+        groupId: groupId,
+        groupName: String(choice.groupName || (group && group.name) || ''),
+        productId: pid,
+        name: choice.name,
+        priceDelta: Number(choice.priceDelta) || 0
+      });
+    }
+  } else if (want < have) {
+    let toDrop = have - want;
+    selectedOptions = selectedOptions.filter(function (o) {
+      if (toDrop > 0 && String(o.groupId) === groupId && String(o.productId) === pid) { toDrop -= 1; return false; }
+      return true;
+    });
+  }
+  if (pendingProduct) renderOptionGroups(pendingProduct);
 }
 
 function toggleOptionSelection(cb) {
@@ -2973,7 +3054,7 @@ function updateCartDisplay() {
     }
     if (item.options && item.options.length > 0) {
       addonsHtml += `<div class="text-[9px] text-emerald-600 font-bold mt-0.5 ml-1">` +
-        item.options.map(o => `• ${o.name}${Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : ''}`).join(', ') +
+        groupedOptions(item.options).map(g => `• ${g.label}${g.priceText}`).join(', ') +
         `</div>`;
     }
 
@@ -3894,8 +3975,8 @@ window.printStoredReceipt = function (receiptId, printOpts) {
       addonsText = `<div style="font-size:10px; color:#555;">+ ${item.addons.map(a => a.name).join(', ')}</div>`;
     }
     // The choices inside the box print under the item, priced when they carry a delta.
-    const optionNames = (item.options || []).map(function (o) {
-      return o.name + (Number(o.priceDelta) > 0 ? ' (+' + Number(o.priceDelta).toFixed(2) + ')' : '');
+    const optionNames = groupedOptions(item.options).map(function (g) {
+      return g.label + g.priceText;
     });
     if (optionNames.length) {
       addonsText += `<div style="font-size:10px; color:#555;">• ${optionNames.join(' • ')}</div>`;

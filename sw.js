@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v88-refusal-words';
+const CACHE_NAME = 'tashgheel-cache-v89-repeatable-choices';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
