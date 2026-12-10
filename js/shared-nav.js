@@ -442,34 +442,6 @@ window.applyNavFeatureFlags = function () {
     return true;
 };
 
-// The POS header offers Tables only when the tenant sells dine-in. Same rule as the
-// menu, applied to the chip that sits in the sale screen.
-window.applyPosHeaderFeatureFlags = function () {
-    const settings = readShopSettings();
-    if (!settings) return false; // nothing known yet, leave the header alone
-    const dineInOn = settings.enableDineIn !== false;
-    const btn = document.getElementById('posTablesBtn');
-    if (btn) btn.style.display = dineInOn ? '' : 'none';
-    return true;
-};
-
-if (typeof document !== 'undefined') {
-    // The chip is in the page markup, so the flag lands as soon as the settings do.
-    // They can arrive a moment after first paint, so retry briefly and stop.
-    const applyHeaderFlags = function () { try { window.applyPosHeaderFeatureFlags(); } catch (e) { } };
-    document.addEventListener('DOMContentLoaded', function () {
-        applyHeaderFlags();
-        let tries = 0;
-        const timer = setInterval(function () {
-            tries += 1;
-            let done = false;
-            try { done = window.applyPosHeaderFeatureFlags(); } catch (e) { }
-            if (done || tries >= 10) clearInterval(timer);
-        }, 400);
-    });
-    window.addEventListener('load', applyHeaderFlags);
-}
-
 // Repaint the generated navigation too, then re-apply the flags.
 window.refreshNavigation = function () {
     const containers = [document.querySelector('.sidebar nav'), document.querySelector('aside nav'), document.querySelector('#dynamic-nav')].filter(Boolean);
