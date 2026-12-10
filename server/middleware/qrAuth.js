@@ -10,13 +10,14 @@
 
 const prisma = require('../prisma');
 const jwt = require('jsonwebtoken');
+const JWT_SECRET = require('../utils/envSecret')('JWT_SECRET');
 
 module.exports = async function qrAuth(req, res, next) {
     // ─── 1. Try standard staff JWT from cookie ───
     const cookieToken = req.cookies?.token;
     if (cookieToken) {
         try {
-            const decoded = jwt.verify(cookieToken, process.env.JWT_SECRET);
+            const decoded = jwt.verify(cookieToken, JWT_SECRET);
             // Staff JWT payload is nested: { user: { id, tenantId, role, branchIds[], defaultBranchId } }
             const user = decoded.user;
             if (!user) throw new Error('Invalid JWT structure');

@@ -6,7 +6,8 @@ const prisma = require('../prisma');
 const { authLimiter } = require('../middleware/limiter');
 const auth = require('../middleware/auth');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'secret123';
+// No fallback: a missing JWT_SECRET stops the server instead of using a published default.
+const JWT_SECRET = require('../utils/envSecret')('JWT_SECRET');
 const REFRESH_SECRET = process.env.REFRESH_SECRET || 'refreshSecret123';
 
 // Helper: Get Branch Details

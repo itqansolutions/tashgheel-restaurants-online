@@ -1,7 +1,8 @@
 const prisma = require('../prisma');
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'secret123';
+// No fallback: a missing JWT_SECRET stops the server instead of using a published default.
+const JWT_SECRET = require('../utils/envSecret')('JWT_SECRET');
 
 module.exports = async function (req, res, next) {
     // 1. Check Cookie first
