@@ -14,5 +14,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Get-ChildItem -Lit
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
 set "TSG_RC=%ERRORLEVEL%"
-if not "%TSG_RC%"=="0" if /i not "%TSG_ARG%"=="-Silent" pause
+if not "%TSG_RC%"=="0" if /i not "%TSG_ARG%"=="-Silent" if not "%TSG_NO_PAUSE%"=="1" pause
 exit /b %TSG_RC%

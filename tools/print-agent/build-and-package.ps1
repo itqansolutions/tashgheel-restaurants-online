@@ -62,7 +62,7 @@ $readme = Join-Path $pkg 'README-FIRST.txt'
 $text = (Get-Content -LiteralPath $readme -Raw).Replace('__VERSION__', $version)
 [IO.File]::WriteAllText($readme, $text, (New-Object Text.UTF8Encoding($true)))
 Get-ChildItem -Path $pkg | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
-foreach ($needed in @('TashgheelPrintAgent.exe', 'SumatraPDF.exe', 'INSTALL.bat', 'UNINSTALL.bat', 'TashgheelPrintTray.ps1', 'launch-tray.vbs', 'launch-agent.vbs', 'tray.ico')) {
+foreach ($needed in @('TashgheelPrintAgent.exe', 'SumatraPDF.exe', 'INSTALL.bat', 'UNINSTALL.bat', 'SETUP.bat', 'TashgheelPrintTray.ps1', 'launch-tray.vbs', 'launch-agent.vbs', 'tray.ico')) {
   if (-not (Test-Path -LiteralPath (Join-Path $pkg $needed))) { throw ($needed + ' is missing from the package') }
 }
 
@@ -80,6 +80,46 @@ if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip -CompressionLevel Optimal
 Write-Host ('zip: ' + $zip + ' (' + (Get-Item -LiteralPath $zip).Length + ' bytes)')
 
+Step 'one-file installer'
+# Windows ships IExpress, which packs a folder of files into one .exe that
+# extracts itself to a temp folder and runs a single command. That is what turns
+# "download a zip, extract it, find INSTALL.bat, hope Windows lets it run" into
+# one file to double-click, and it reuses the install path the packaging test
+# already proves. The command it runs is SETUP.bat, which never pauses.
+$setupExe = Join-Path $buildRoot 'Tashgheel-Print-Setup.exe'
+if (Test-Path -LiteralPath $setupExe) { Remove-Item -LiteralPath $setupExe -Force }
+$pkgFiles = @(Get-ChildItem -LiteralPath $pkg -File | Sort-Object Name)
+$sedLines = New-Object System.Collections.Generic.List[string]
+foreach ($line in @(
+  '[Version]', 'Class=IEXPRESS', 'SEDVersion=3',
+  '[Options]', 'PackagePurpose=InstallApp', 'ShowInstallProgramWindow=1',
+  'HideExtractAnimation=1', 'UseLongFileName=1', 'InsideCompressed=0',
+  'CAB_FixedSize=0', 'CAB_ResvCodeSigning=0', 'RebootMode=N', 'InstallPrompt=',
+  'DisplayLicense=', 'FinishMessage=',
+  ('TargetName=' + $setupExe), 'FriendlyName=Tashgheel Print Agent',
+  'AppLaunched=cmd /c SETUP.bat', 'PostInstallCmd=<None>',
+  'AdminQuietInstCmd=', 'UserQuietInstCmd=', 'SourceFiles=SourceFiles'
+)) { $sedLines.Add($line) }
+$sedLines.Add('[Strings]')
+for ($i = 0; $i -lt $pkgFiles.Count; $i++) { $sedLines.Add(('FILE{0}={1}' -f $i, $pkgFiles[$i].Name)) }
+$sedLines.Add('[SourceFiles]')
+$sedLines.Add('SourceFiles0=' + $pkg + '\')
+$sedLines.Add('[SourceFiles0]')
+for ($i = 0; $i -lt $pkgFiles.Count; $i++) { $sedLines.Add(('%%FILE{0}%%=' -f $i)) }
+$sedFile = Join-Path $buildRoot 'setup.sed'
+[IO.File]::WriteAllLines($sedFile, $sedLines, (New-Object Text.UTF8Encoding($false)))
+$iexpress = Join-Path $env:WINDIR 'System32\iexpress.exe'
+if (-not (Test-Path -LiteralPath $iexpress)) { throw 'iexpress.exe is missing, cannot build the one-file installer' }
+& $iexpress /N /Q $sedFile | Out-Null
+if (-not (Test-Path -LiteralPath $setupExe)) { throw 'the one-file installer was not produced' }
+Write-Host ('setup: ' + $setupExe + ' (' + (Get-Item -LiteralPath $setupExe).Length + ' bytes)')
+
+if (-not $SkipTest) {
+  Step 'one-file installer: install, start, uninstall'
+  & (Join-Path $agentDir 'tests/setup-test.ps1') -SetupExe $setupExe
+  if ($LASTEXITCODE -ne 0) { throw ('the one-file installer test failed with exit code ' + $LASTEXITCODE) }
+}
+
 if ($NoPublish) {
   Step 'done, not published (-NoPublish)'
   exit 0
@@ -96,7 +136,18 @@ $sha = $env:GITHUB_SHA
 $notes = @"
 Print agent $version, built from $sha.
 
-التثبيت (مرة واحدة): فك ضغط الملف، وبعدها دبل كليك على INSTALL.bat.
+التثبيت (مرة واحدة): نزّل Tashgheel-Print-Setup.exe ودبل كليك عليه وخلاص.
+لويندوز عرض رسالة "Windows protected your PC" اضغط More info وبعدها Run anyway.
+البرنامج هيثبت نفسه، ويشغّل نفسه، وهتلاقي أيقونته جنب الساعة.
+
+Install (one time): download Tashgheel-Print-Setup.exe and double-click it.
+Windows will show "Windows protected your PC" for an unsigned program: click
+More info, then Run anyway. That is the only prompt; the installer then copies
+itself into %LOCALAPPDATA%, registers start-with-Windows, stops any older copy,
+starts in the tray and shows an Arabic message box saying whether it worked.
+
+The zip is still published for the manual route: unzip, then double-click
+INSTALL.bat.
 البرنامج بيتثبت في حساب المستخدم، بيفتح لوحده مع ويندوز، من غير أي شباك،
 ومن غير كود ربط تكتبه. أيقونته جنب الساعة فيها الحالة والطابعات والسجلات
 وإعادة التشغيل والإزالة. UNINSTALL.bat بيشيل كل حاجة.
@@ -132,13 +183,16 @@ if ($LASTEXITCODE -eq 0) { $exists = $true }
 # It rides on the same release as the versioned zip, so both always match.
 $stableZip = Join-Path $buildRoot 'Tashgheel-Print-Agent.zip'
 Copy-Item -LiteralPath $zip -Destination $stableZip -Force
+# The one file the manager actually downloads. Same address for every version:
+#   https://github.com/<owner>/<repo>/releases/latest/download/Tashgheel-Print-Setup.exe
+$setupAsset = Join-Path $buildRoot 'Tashgheel-Print-Setup.exe'
 
 if ($exists) {
   Write-Host ('release ' + $tag + ' exists, replacing its assets')
-  & gh release upload $tag $zip $stableZip --clobber
+  & gh release upload $tag $zip $stableZip $setupAsset --clobber
   if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
 } else {
-  $ghArgs = @('release', 'create', $tag, $zip, $stableZip, '--title', $title, '--notes-file', $notesFile)
+  $ghArgs = @('release', 'create', $tag, $zip, $stableZip, $setupAsset, '--title', $title, '--notes-file', $notesFile)
   if ($sha) { $ghArgs += @('--target', $sha) }
   & gh @ghArgs
   if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

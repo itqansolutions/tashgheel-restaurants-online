@@ -49,6 +49,7 @@ try {
     'tray.ico',
     'README-FIRST.txt',
     'INSTALL.bat',
+    'SETUP.bat',
     'UNINSTALL.bat',
     'START-PRINT-AGENT.bat',
     'install.ps1',
