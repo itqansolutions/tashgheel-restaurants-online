@@ -103,9 +103,28 @@ const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', t
     check('an open kitchen order does not gate the close', gate === false);
     sandbox.window.applyKitchenAvailability();
     check('the Kitchen button is still there (sending and printing stay)', !btn.style.display, JSON.stringify(btn.style));
+    /* Display off: no kitchen order is created at all, because nothing on this shop
+     * could ever close one. An order that was already sent printed its ticket when it
+     * was sent, so it prints nothing new and parks as a local held order; a cart that
+     * was never sent prints its ticket from the cart and parks the same way. */
+    let printed = 0, parked = [];
+    sandbox.printCartTicketNoDisplay = async () => { printed++; };
+    sandbox.window.parkOrderAfterSend = (d) => parked.push(d);
     const before = calls.length;
-    await sandbox.sendOrdinaryKitchenDraft().catch(() => {});
-    check('sending still goes to the kitchen', calls.length > before, JSON.stringify(alerts) + ' calls:' + JSON.stringify(calls));
+    const ok = await sandbox.sendOrdinaryKitchenDraft().catch(() => false);
+    check('with no display no kitchen order is created', calls.length === before, JSON.stringify(calls));
+    check('an already-sent order does not print a second ticket', printed === 0, 'printed:' + printed + ' alerts:' + JSON.stringify(alerts));
+    check('and it parks as a local held order', ok === true && parked.length === 1 && parked[0].localOnly === true, JSON.stringify(parked) + ' ret:' + ok);
+  }
+  {
+    const { sandbox, calls, alerts } = makePage({ display: false, draft: null });
+    let printed = 0, parked = [];
+    sandbox.printCartTicketNoDisplay = async () => { printed++; };
+    sandbox.window.parkOrderAfterSend = (d) => parked.push(d);
+    const before = calls.length;
+    const ok = await sandbox.sendOrdinaryKitchenDraft().catch(() => false);
+    check('a cart never sent prints its ticket from the cart', printed === 1, 'printed:' + printed + ' alerts:' + JSON.stringify(alerts));
+    check('and still parks locally without a kitchen order', ok === true && parked.length === 1 && parked[0].localOnly === true && calls.length === before, JSON.stringify(parked) + ' calls:' + JSON.stringify(calls));
   }
 
   // ---- tenant running the display: a changed cart still never dead-ends ----
@@ -164,7 +183,9 @@ const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', t
   {
     const pos = fs.readFileSync(path.join(__dirname, '..', 'js', 'pos-app.js'), 'utf8');
     check('parking writes a held order that carries the kitchen draft',
-      /parkOrderAfterSend[\s\S]{0,1600}kitchenDraftId: draft\.id/.test(pos));
+      /kitchenDraftId: draft\.localOnly \? '' : draft\.id/.test(pos));
+    check('a local-only held order carries no kitchen draft id',
+      !/kitchenDraftId: draft\.id,/.test(pos));
     check('parking clears the cart', /parkOrderAfterSend[\s\S]{0,2600}resetCartAfterHold\(\)/.test(pos));
     // currentKitchenDraft is a let binding in kitchen-drafts-pos.js: clearing it through
     // window left the real one set and locked every held order until a reload.
