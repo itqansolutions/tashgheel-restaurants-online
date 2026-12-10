@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.15';
+const VERSION = '0.3.16';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -1160,20 +1160,31 @@ async function start() {
    * first real receipt finds the browser already initialised. It warms even before
    * the machine is paired: pairing happens seconds later, and the receipt after it
    * is exactly the one that used to wait for the browser. */
-  let warmed = false;
+  let warmTries = 0;
   function warmRenderer() {
-    if (warmed || DRY_RUN) return;
-    warmed = true;
-    setTimeout(() => {
-      ensureHome();
+    if (DRY_RUN) return;
+    const attempt = () => {
+      if (warmTries >= 3) return;
+      warmTries++;
       const warmPath = path.join(OUT_DIR, 'warm-up.pdf');
-      withRenderLock(() => renderPdfNow('<html><body style="font-family:Arial">warm-up</body></html>', 'warm-up', warmPath))
-        .then((r) => {
-          try { fs.unlinkSync(r.pdfPath); } catch { /* keep going */ }
-          log(`renderer warmed in ${r.renderMs || 0}ms`);
-        })
-        .catch((err) => log(`renderer warm-up failed: ${err.message}`));
-    }, 4000);
+      let warmJob;
+      try {
+        ensureHome();
+        warmJob = withRenderLock(() => renderPdfNow('<html><body style="font-family:Arial">warm-up</body></html>', 'warm-up', warmPath));
+      } catch (err) {
+        log(`renderer warm-up failed (attempt ${warmTries}): ${err.message}`);
+        setTimeout(attempt, 15000);
+        return;
+      }
+      warmJob.then((r) => {
+        try { fs.unlinkSync(r.pdfPath); } catch { /* keep going */ }
+        log(`renderer warmed in ${r.renderMs || 0}ms (attempt ${warmTries})`);
+      }).catch((err) => {
+        log(`renderer warm-up failed (attempt ${warmTries}): ${err.message}`);
+        setTimeout(attempt, 15000);
+      });
+    };
+    setTimeout(attempt, 2000);
   }
 
   /* Self-healing: if the listener stops answering while the process is still
