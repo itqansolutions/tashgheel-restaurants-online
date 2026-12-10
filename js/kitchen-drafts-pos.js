@@ -305,7 +305,7 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
    if(!newLines.length)return posAlert('Nothing new to send: every line is already in the kitchen. Add a line if you want to send again.', 'مفيش أصناف جديدة — كل الأصناف اتبعتت للمطبخ خلاص. ضيف صنف جديد لو عايز تبعت تاني.');
    const r=await apiFetch('/kitchen-drafts/'+currentKitchenDraft.id+'/items',{method:'POST',body:JSON.stringify({intent,newLines})});
    if(!r?.success)throw Error(r?.error||'لم يؤكد الخادم إضافة الأصناف.');
-   currentKitchenDraft=r.draft;draftStatusPanel();
+   currentKitchenDraft=r.draft;try{draftStatusPanel();}catch(_){}
    const sentLines=(r.addedItems&&r.addedItems.length)?r.addedItems:newLines;
    await printDraftTicket(r.draft,sentLines,true,r.batchNo);
    if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend(r.draft);return true;}
@@ -316,7 +316,10 @@ async function sendOrdinaryKitchenDraft(opts){const keepCart=!!(opts&&opts.keepC
 // weight: the kitchen never received it, so drop it and send what is in the cart now.
 if(saved&&saved.fingerprint!==fingerprint)saved=null;if(!saved){saved={fingerprint,payload:{id:newLineId(),...intent}};localStorage.setItem(draftIntentKey(),JSON.stringify(saved));}
   const r=await apiFetch('/kitchen-drafts',{method:'POST',body:JSON.stringify(saved.payload)});if(!r?.success)throw Error('لم يؤكد الخادم حفظ الطلب.');if(sendKey!==draftIntentKey()||sendBranch!==localStorage.getItem('activeBranchId'))throw Error('تغير الفرع أثناء الإرسال. مرجع الطلب محفوظ في الفرع الأصلي، استرجعه هناك.');if(r.draft.status!=='open')throw Error('الطلب أُغلق بالفعل. استرجع حالة الطلب قبل المتابعة.');
-  restoreDraft(r.draft);localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());draftStatusPanel();
+  // From here the kitchen already has the order: a screen fault must not tell the
+  // cashier nothing was sent, or he sends a second ticket for the same food.
+  try{restoreDraft(r.draft);}catch(err){console.warn('Kitchen draft could not be shown on screen',err);}
+  localStorage.setItem(activeDraftKey(),r.draft.id);localStorage.removeItem(draftIntentKey());try{draftStatusPanel();}catch(_){}
   await printDraftTicket(r.draft,r.draft.items,false,1);
   // Ali's flow: the send both prints the ticket and parks the order, so the cart is
   // never left half-sent. The close path asks for the cart to stay so it can close it.

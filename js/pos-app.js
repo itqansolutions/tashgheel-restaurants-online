@@ -1752,12 +1752,33 @@ async function appendKitchenDraftsToHeldList(list) {
 }
 
 async function restorePendingOrder(index) {
+  /* An open kitchen order used to be a dead end: the cashier was told to close it
+   * first, and a shop that prints tickets without the kitchen display has nothing on
+   * screen to close it with. It is offered as a choice instead - the cashier decides,
+   * and the till is never left with no way forward. */
+  /* Resuming the very order that is open is not a conflict: it is the same order. */
+  let sameOpenOrder = false;
   if (currentKitchenDraft) {
-    return posAlert(
-      'Close the kitchen order that is open first, then resume a held order.',
-      'اقفل طلب المطبخ المفتوح الأول، وبعدين ارجع الطلب المعلق.',
-      { titleAr: 'طلب المطبخ مفتوح', titleEn: 'Kitchen order is open' }
+    try {
+      const held = readHeldOrders()[index];
+      sameOpenOrder = !!(held && held.kitchenDraftId && held.kitchenDraftId === currentKitchenDraft.id);
+    } catch (e) {}
+  }
+  if (currentKitchenDraft && !sameOpenOrder) {
+    const no = currentKitchenDraft.orderNo ? (' No. ' + currentKitchenDraft.orderNo) : '';
+    const drop = await posConfirm(
+      'A kitchen order is still open on this till' + no + '.\nCancel it and open the held order instead? The cart on screen belongs to it and will be cleared.',
+      'في طلب مطبخ لسه مفتوح على الكاشير' + no + '.\nألغيه وأفتح الطلب المعلق بدله؟ السلة اللي على الشاشة بتاعته وهتتفضى.',
+      { titleAr: 'طلب المطبخ مفتوح', titleEn: 'Kitchen order is open', okAr: 'إلغاء وفتح المعلق', okEn: 'Cancel and open', cancelAr: 'رجوع', cancelEn: 'Back', danger: true }
     );
+    if (!drop) return;
+    try { await window.apiFetch('/kitchen-drafts/' + currentKitchenDraft.id + '/void', { method: 'POST' }); } catch (e) { /* the till moves on regardless */ }
+    try { if (window.clearDraftReference) window.clearDraftReference(currentKitchenDraft.id); } catch (e) {}
+    try { localStorage.removeItem(window.draftIntentKey ? window.draftIntentKey() : ''); } catch (e) {}
+    currentKitchenDraft = null;
+    cart = [];
+    try { updateCartDisplay(); } catch (e) {}
+    try { draftStatusPanel(); } catch (e) {}
   }
 
   const pending = readHeldOrders();

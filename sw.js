@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v72-name-the-line';
+const CACHE_NAME = 'tashgheel-cache-v73-no-lock';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
