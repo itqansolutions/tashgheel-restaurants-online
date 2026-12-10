@@ -10,17 +10,63 @@ window.toggleCart = function () {
   const cart = document.getElementById('cartSidebar');
   if (!cart) return;
 
-  if (cart.classList.contains('hidden')) {
-    // Open on Mobile
+  // The phone sheet is the only place the cart is toggled: on a desktop the
+  // sidebar is always on screen and clicking the header icon must not hide it.
+  if (!window.matchMedia('(max-width: 767px)').matches) return;
+
+  const backdrop = document.getElementById('cartOverlayBackdrop');
+  const open = !cart.classList.contains('pos-cart-sheet');
+
+  if (open) {
     cart.classList.remove('hidden');
-    cart.classList.add('fixed', 'inset-0', 'w-full', 'h-full');
-    // Ensure it doesn't conflict with desktop styles if resized
+    cart.classList.add('pos-cart-sheet');
+    document.body.classList.add('pos-cart-open');
+    if (backdrop) backdrop.classList.add('active');
+    const body = cart.querySelector('div.flex-1');
+    if (body) body.scrollTop = 0;
   } else {
-    // Close on Mobile
+    cart.classList.remove('pos-cart-sheet');
     cart.classList.add('hidden');
-    cart.classList.remove('fixed', 'inset-0', 'w-full', 'h-full');
+    cart.classList.remove('pos-cart-more');
+    document.body.classList.remove('pos-cart-open');
+    if (backdrop) backdrop.classList.remove('active');
+    window.setCartMoreLabel(false);
   }
 };
+
+// المزيد: reveals the rest of the payment and order actions inside the phone sheet.
+// Nothing is removed from the page - the same buttons are one tap away.
+window.setCartMoreLabel = function (open) {
+  const label = document.getElementById('cartMoreLabel');
+  const btn = document.getElementById('cartMoreBtn');
+  if (label) label.textContent = open ? 'أقل' : 'المزيد';
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+};
+
+window.toggleCartMore = function () {
+  const cart = document.getElementById('cartSidebar');
+  if (!cart) return;
+  const open = cart.classList.toggle('pos-cart-more');
+  window.setCartMoreLabel(open);
+  const more = document.getElementById('cartMoreActions');
+  if (open && more) more.scrollTop = 0;
+};
+
+// Backdrop: closes the phone sheet, and keeps the desktop floating cart working.
+window.handleCartBackdrop = function () {
+  if (window.matchMedia('(max-width: 767px)').matches) { window.toggleCart(); return; }
+  if (typeof window.toggleCartFloat === 'function') window.toggleCartFloat();
+};
+
+// Keep the sheet usable when the on-screen keyboard opens over a field.
+document.addEventListener('focusin', function (e) {
+  const cart = document.getElementById('cartSidebar');
+  if (!cart || !cart.classList.contains('pos-cart-sheet')) return;
+  if (!cart.contains(e.target)) return;
+  setTimeout(function () {
+    try { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) {}
+  }, 250);
+});
 let allProducts = [];
 let filteredProducts = [];
 let cart = [];
@@ -2790,6 +2836,8 @@ function syncCartBadge() {
     mbBadge.textContent = count;
     mbBadge.style.display = count > 0 ? "block" : "none";
   }
+  const fabCount = document.getElementById("mobileCartFabCount");
+  if (fabCount) fabCount.textContent = count;
   const hiddenCounter = document.getElementById("cartCounter");
   if (hiddenCounter) hiddenCounter.textContent = count;
 }

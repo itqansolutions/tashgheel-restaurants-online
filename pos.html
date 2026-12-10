@@ -345,7 +345,7 @@
   </main>
 
   <!-- Cart Overlay Backdrop -->
-  <div id="cartOverlayBackdrop" onclick="toggleCartFloat()"></div>
+  <div id="cartOverlayBackdrop" onclick="handleCartBackdrop()"></div>
 
   <!-- Right Sidebar (Cart) -->
   <aside id="cartSidebar"
@@ -505,7 +505,7 @@
       </div>
 
       <!-- Payment Buttons -->
-      <div class="grid grid-cols-3 gap-2 mb-2">
+      <div id="payPrimaryRow" class="grid grid-cols-3 gap-2 mb-2">
         <button id="cashBtn" onclick="processSale('cash')"
           class="bg-success text-white py-2.5 rounded-xl font-black text-[10px] uppercase shadow-sm active:scale-95 transition-all flex flex-col items-center gap-1 disabled:opacity-50">
           <span class="material-symbols-outlined text-lg">payments</span> <span data-i18n-key="cash">Cash</span>
@@ -519,7 +519,13 @@
           <span class="material-symbols-outlined text-lg">smartphone</span> <span data-i18n-key="mobile">Mobile</span>
         </button>
       </div>
-      <div class="grid grid-cols-3 gap-2 mb-2">
+      <!-- On a phone one payment row stays on screen and the rest of the actions wait behind المزيد. Desktop keeps them all visible. -->
+      <div id="cartMoreActions" class="space-y-4">
+        <button id="cartMoreBtn" type="button" onclick="toggleCartMore()" aria-expanded="false"
+          class="md:hidden w-full py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] flex items-center justify-center gap-1 active:scale-[0.98] transition-all">
+          <span class="material-symbols-outlined text-base">expand_more</span> <span id="cartMoreLabel">المزيد</span>
+        </button>
+      <div id="payMoreRow" class="grid grid-cols-3 gap-2 mb-2">
         <button id="splitBtn" onclick="openSplitPaymentModal()"
           class="bg-amber-600 text-white py-2.5 rounded-xl font-black text-[10px] uppercase shadow-sm active:scale-95 transition-all flex flex-col items-center gap-1 disabled:opacity-50">
           <span class="material-symbols-outlined text-lg">call_split</span> <span>Split</span>
@@ -534,7 +540,7 @@
         </button>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
+      <div id="payUtilRow" class="grid grid-cols-2 gap-2">
         <button id="previewBtn" onclick="printReceiptPreview()"
           class="flex-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 py-2.5 rounded-xl font-bold text-[10px] uppercase flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-700 disabled:opacity-50">
           <span class="material-symbols-outlined text-base">visibility</span> <span>Preview</span>
@@ -545,7 +551,7 @@
         </button>
       </div>
 
-      <div class="flex gap-2">
+      <div id="holdClearRow" class="flex gap-2">
         <button id="holdBtn" onclick="holdTransaction()"
           class="flex-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border border-amber-200 dark:border-amber-800 disabled:opacity-50">
           <span class="material-symbols-outlined text-base">pause_circle</span> <span
@@ -569,6 +575,7 @@
         <span class="material-symbols-outlined text-lg">lock</span> <span data-i18n-key="close_shift_btn">Close
           Shift</span>
       </button>
+      </div>
 
       <!-- Hidden badge counter used by old JS -->
       <span id="cartCounter" style="display:none;">0</span>
@@ -1424,6 +1431,120 @@
     });
   </script>
 
+
+  <!-- Phone cart launcher: one tap from anywhere, hidden while the cart is open -->
+  <button id="mobileCartFab" type="button" onclick="toggleCart()" aria-label="السلة" class="md:hidden">
+    <span class="material-symbols-outlined" style="font-size:24px">shopping_cart</span>
+    <span id="mobileCartFabCount">0</span>
+  </button>
+
+  <style>
+    /* ===== Phone cart (<= 767px only). Desktop rules are untouched. ===== */
+    @media (max-width: 767px) {
+      #mobileCartFab {
+        position: fixed;
+        inset-inline-end: 14px;
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+        z-index: 8050;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 56px;
+        min-width: 56px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 999px;
+        background: #0f766e;
+        color: #fff;
+        font-weight: 800;
+        box-shadow: 0 12px 28px rgba(0,0,0,.28);
+        cursor: pointer;
+      }
+      #mobileCartFab:active { transform: scale(.97); }
+      #mobileCartFabCount {
+        min-width: 24px; height: 24px; line-height: 24px; text-align: center;
+        border-radius: 999px; background: #dc2626; color: #fff; font-size: 12px;
+      }
+      body.pos-cart-open #mobileCartFab { display: none !important; }
+
+      /* The cart rides over the menu as a sheet; the menu stays visible and tappable above it */
+      #cartSidebar.pos-cart-sheet {
+        display: flex !important;
+        position: fixed !important;
+        left: 0 !important; right: 0 !important; bottom: 0 !important; top: auto !important;
+        width: 100% !important; max-width: 100% !important;
+        height: 78vh !important;
+        height: 78vh !important;
+        max-height: 78vh !important;
+        border-radius: 18px 18px 0 0 !important;
+        border-left: 0 !important;
+        z-index: 8100 !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+        padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+      }
+      #cartSidebar.pos-cart-sheet > div.flex-1 {
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        min-height: 0 !important;
+        scroll-padding-bottom: 12px;
+      }
+      #cartSidebar.pos-cart-sheet .cart-drag-handle { position: sticky; top: 0; z-index: 2; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 { flex: none !important; padding: 6px 10px !important; gap: 4px !important; max-height: 52vh !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 2px !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 button { min-height: 40px !important; padding: 3px 2px !important; font-size: 9px !important; line-height: 1.1 !important; gap: 2px !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 .material-symbols-outlined { font-size: 15px !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 .grid { gap: 4px !important; }
+      #cartSidebar.pos-cart-sheet #cartTotal { font-size: 1.1rem !important; }
+      #cartSidebar.pos-cart-sheet #closeShiftBtn { min-height: 40px !important; padding: 4px !important; font-size: 11px !important; }
+      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 120px !important; }
+      #cartOverlayBackdrop.active { display: block; }
+
+      /* ===== Footer: the total and one payment row never leave the phone screen ===== */
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 6px !important;
+        padding: 8px 10px !important;
+        max-height: none !important;
+        min-height: 0 !important;
+        flex: 0 1 auto !important;
+        overflow: hidden !important;
+      }
+      /* order: the extra actions scroll above, then the total, then the payment row */
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > div.space-y-2 { order: 2 !important; flex: none !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #payPrimaryRow { order: 3 !important; flex: none !important; margin-bottom: 0 !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #cartMoreActions {
+        order: 1 !important;
+        flex: 0 1 auto !important;
+        min-height: 0 !important;
+        max-height: 34vh;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+      }
+      /* tighter numbers so the total row costs one line, not five */
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > div.space-y-2 > * + * { margin-top: 1px !important; }
+      /* collapsed: the other actions are behind المزيد, still in the page, one tap away */
+      #cartSidebar.pos-cart-sheet:not(.pos-cart-more) #payMoreRow,
+      #cartSidebar.pos-cart-sheet:not(.pos-cart-more) #payUtilRow,
+      #cartSidebar.pos-cart-sheet:not(.pos-cart-more) #holdClearRow,
+      #cartSidebar.pos-cart-sheet:not(.pos-cart-more) #voidOrderBtn,
+      #cartSidebar.pos-cart-sheet:not(.pos-cart-more) #closeShiftBtn { display: none !important; }
+      #cartSidebar.pos-cart-sheet.pos-cart-more #cartMoreBtn .material-symbols-outlined { transform: rotate(180deg); }
+    }
+    @media (max-width: 767px) and (orientation: landscape) {
+      #cartSidebar.pos-cart-sheet {
+        left: auto !important; right: 0 !important; top: 0 !important; bottom: 0 !important;
+        width: 64% !important; max-width: 430px !important;
+        height: 100vh !important; height: 100vh !important;
+        max-height: 100vh !important;
+        border-radius: 18px 0 0 18px !important;
+      }
+      /* landscape has half the height, so the menu strip and the extra actions give way first */
+      #cartSidebar.pos-cart-sheet > div.flex-1 { min-height: 48px !important; }
+      #cartSidebar.pos-cart-sheet > div.p-4.bg-slate-50 > #cartMoreActions { max-height: 30vh; }
+    }
+  </style>
 </body>
 
 </html>
