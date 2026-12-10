@@ -165,7 +165,13 @@ const openDraft = { id: 'd1', branchId: 'b1', status: 'open', orderNo: '0011', t
     const pos = fs.readFileSync(path.join(__dirname, '..', 'js', 'pos-app.js'), 'utf8');
     check('parking writes a held order that carries the kitchen draft',
       /parkOrderAfterSend[\s\S]{0,1600}kitchenDraftId: draft\.id/.test(pos));
-    check('parking clears the cart', /parkOrderAfterSend[\s\S]{0,2000}resetCartAfterHold\(\)/.test(pos));
+    check('parking clears the cart', /parkOrderAfterSend[\s\S]{0,2600}resetCartAfterHold\(\)/.test(pos));
+    // currentKitchenDraft is a let binding in kitchen-drafts-pos.js: clearing it through
+    // window left the real one set and locked every held order until a reload.
+    check('parking clears the kitchen order itself, not a window property',
+      !/window\.currentKitchenDraft\s*=/.test(pos) && /parkOrderAfterSend[\s\S]{0,2600}[^.]currentKitchenDraft = null;/.test(pos));
+    check('an open kitchen order row can be voided from the held list',
+      /kitchen-drafts\/' \+ draft\.id \+ '\/void/.test(pos));
     check('closing an unsent bill sends it first',
       /sendUnsentBeforeClose/.test(pos) && /if \(cart\.length && typeof window\.sendUnsentBeforeClose/.test(pos));
     check('a failed send asks before closing, it does not lock the till',

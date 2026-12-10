@@ -1745,8 +1745,38 @@ async function appendKitchenDraftsToHeldList(list) {
       await window.resumeKitchenDraftById(draft.id);
     };
 
+    /* The row could only be resumed, so a leftover from a failed send had no way to
+     * be cleared from this panel. Void cancels it on the server and drops the row. */
+    const voidBtn = document.createElement('button');
+    voidBtn.className = 'btn btn-sm btn-secondary';
+    voidBtn.textContent = posText('Void', 'إلغاء');
+    voidBtn.title = posText('Void this kitchen order', 'إلغاء طلب المطبخ ده');
+    voidBtn.onclick = async () => {
+      const ok = await posConfirm(
+        'Void this kitchen order? It stops being open, leaves this list, and nothing is charged.',
+        'تلغي طلب المطبخ ده؟ هيقف عن إنه مفتوح، ويختفي من القائمة، ومفيش أي حساب.',
+        { titleAr: 'إلغاء طلب المطبخ', titleEn: 'Void kitchen order', okAr: 'الغِ', okEn: 'Void', cancelAr: 'رجوع', cancelEn: 'Back', danger: true });
+      if (!ok) return;
+      try {
+        await apiFetch('/kitchen-drafts/' + draft.id + '/void', { method: 'POST' });
+      } catch (e) {
+        const info = window.posErrorInfo ? window.posErrorInfo(e) : { en: e.message, ar: e.message };
+        return posAlert('The kitchen order was not voided: ' + info.en, 'طلب المطبخ ما اتلغاش: ' + info.ar, { titleAr: 'ما اتلغاش', titleEn: 'Not voided' });
+      }
+      try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
+      if (currentKitchenDraft && currentKitchenDraft.id === draft.id) {
+        currentKitchenDraft = null;
+        try { draftStatusPanel(); } catch (e) {}
+      }
+      openPendingOrders();
+    };
+
+    const rowActions = document.createElement('div');
+    rowActions.style.cssText = 'display:flex;gap:6px;flex-shrink:0';
+    rowActions.appendChild(btn);
+    rowActions.appendChild(voidBtn);
     row.appendChild(info);
-    row.appendChild(btn);
+    row.appendChild(rowActions);
     list.appendChild(row);
   });
 }
@@ -1900,7 +1930,11 @@ window.parkOrderAfterSend = function (draft) {
   // The order is parked, not open on this till: clear the cart and the active draft.
   try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
   try { localStorage.removeItem(window.draftIntentKey ? window.draftIntentKey() : ''); } catch (e) {}
-  window.currentKitchenDraft = null;
+  /* currentKitchenDraft is declared with let in kitchen-drafts-pos.js, so it is a
+   * script binding, not a property of window. Writing window.currentKitchenDraft left
+   * the real one set, and every held order was refused afterwards with "a kitchen
+   * order is open" until the page was reloaded. */
+  currentKitchenDraft = null;
   resetCartAfterHold();
   if (window.showToast) {
     window.showToast(posText(
