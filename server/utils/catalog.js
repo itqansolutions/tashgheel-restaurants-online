@@ -117,7 +117,14 @@ function snapshotItems(items, products) {
     return items.map(item => {
         const productId = String(item.productId ?? item.id ?? '');
         const product = products.find(p => String(p.id) === productId);
-        if (!product) throw new Error('Product not found in current catalog');
+        /* Name the line: the cashier cannot send or close a bill that holds it, and
+         * "product not found" alone leaves him guessing which of twenty items it is. */
+        if (!product) {
+            const label = item.name ? (item.name + ' (' + productId + ')') : productId;
+            const error = new Error('Product not found in current catalog: ' + label);
+            error.status = 409;
+            throw error;
+        }
         if(product.isActive===false) {const error=new Error('Product is inactive');error.status=409;throw error;}
         const picked = applyOptionGroups(product, item, products);
         if (isBundle(product)) {

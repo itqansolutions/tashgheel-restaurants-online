@@ -226,6 +226,16 @@ async function openKitchenDrafts(){
   }catch(e){posAlert('The open kitchen orders could not be loaded: '+(e.message||''),'مقدرناش نحمّل طلبات المطبخ المفتوحة: '+(e.message||''));}
 }
 function newLineId(){try{return crypto.randomUUID();}catch(e){return 'L-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}}
+// A line the menu no longer holds blocks both the send and the close, and the server
+// only says "not found". Name the lines here so the cashier knows what to take out.
+function missingCartLines(){
+ try{
+  const parts=(window.DB&&window.DB.getParts)?window.DB.getParts():[];
+  if(!Array.isArray(parts)||!parts.length)return [];
+  const known=new Set(parts.map(p=>String(p&&(p.id!==undefined?p.id:p._id))));
+  return cart.filter(line=>!known.has(String(line.product_id))).map(line=>line.name||String(line.product_id));
+ }catch(_){return [];}
+}
 function ensureCartLineIds(){cart.forEach(line=>{if(!line.lineId)line.lineId=newLineId();});}
 // How much of each cart line already went to the kitchen, keyed by the line id
 // the server keeps on the draft. Survives a reload because it comes from the draft.
@@ -313,11 +323,14 @@ if(saved&&saved.fingerprint!==fingerprint)saved=null;if(!saved){saved={fingerpri
   if(!keepCart&&window.parkOrderAfterSend){window.parkOrderAfterSend(r.draft);return true;}
   posAlert('Kitchen order saved. No stock was deducted and no invoice was closed.', 'حُفظ طلب المطبخ دون خصم مخزون أو إنشاء فاتورة مغلقة.');return true;
  }catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});
+  const gone=missingCartLines();
+  const goneEn=gone.length?('\nThese lines are not in the menu any more: '+gone.join(', ')+'. Remove them from the cart and send again.'):'';
+  const goneAr=gone.length?('\nالأصناف دي مش في القائمة دلوقتي: '+gone.join('، ')+'. شيلها من السلة وابعت تاني.'):'';
   // The old text sent the cashier to the kitchen list to recover a half-sent order.
   // There is no half-sent order any more: the cart is intact and the two ways out are
   // in front of them - send again, or void the order.
-  posAlert('The kitchen did not confirm this order, so nothing was sent.\n'+info.en+'\nThe cart is unchanged. Press "Kitchen" to send it again, or "Void order" to start over.',
-   'المطبخ ما أكدش الطلب ده، فمفيش حاجة اتبعتت.\n'+info.ar+'\nالسلة زي ما هي. اضغط "المطبخ" تبعت تاني، أو "إلغاء الطلب" تبدأ من جديد.',
+  posAlert('The kitchen did not confirm this order, so nothing was sent.\n'+info.en+goneEn+'\nThe cart is unchanged. Press "Kitchen" to send it again, or "Void order" to start over.',
+   'المطبخ ما أكدش الطلب ده، فمفيش حاجة اتبعتت.\n'+info.ar+goneAr+'\nالسلة زي ما هي. اضغط "المطبخ" تبعت تاني، أو "إلغاء الطلب" تبدأ من جديد.',
    {titleAr:'المطبخ ما أكدش', titleEn:'Kitchen did not confirm', okAr:'تمام', okEn:'OK'});}finally{window.kitchenDraftSending=false;}
 }
 /* The close path: send the bill's contents (printing the ticket) and keep the cart so
