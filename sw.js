@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v95-void-leaves-the-lists';
+const CACHE_NAME = 'tashgheel-cache-v96-one-row-per-order';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

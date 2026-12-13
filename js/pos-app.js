@@ -1783,9 +1783,16 @@ async function openPendingOrders() {
     }
   }
   const pending = readHeldOrders();
+  /* One order, one row. A cart parked after it went to the kitchen carries that kitchen
+   * order's id, and the open kitchen row already is that order: listing both made the
+   * list disagree with the badge, which has always counted it once. The kitchen row is
+   * the one to resume, because resuming it restores the same cart. A failed kitchen read
+   * lists every held row instead of hiding work. */
+  const liveIds = new Set((Array.isArray(openDrafts) ? openDrafts : []).map(d => String(d.id)));
   let visible = pending
     .map((order, index) => ({ order, index }))
-    .filter(entry => heldOrderIsVisible(entry.order));
+    .filter(entry => heldOrderIsVisible(entry.order))
+    .filter(entry => !entry.order.kitchenDraftId || !liveIds.has(String(entry.order.kitchenDraftId)));
 
   // Held orders parked before hold numbers existed get one on first sight.
   if (visible.some(entry => !entry.order.holdNo)) {
