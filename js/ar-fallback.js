@@ -37,7 +37,7 @@
         // Shift dialogs (POS)
         'Open New Shift': 'فتح وردية جديدة', 'Please enter the starting cash in drawer.': 'من فضلك أدخل النقدية الموجودة في الدرج.',
         'Opening Cash (EGP)': 'النقدية الافتتاحية (ج.م)', 'Open Shift': 'فتح الوردية', 'Close Shift': 'إغلاق الوردية',
-        'Opening:': 'الافتتاح:', 'Sales (Cash):': 'مبيعات (نقدي):', 'Expected:': 'المتوقع:', 'Physical Cash (EGP)': 'النقدية الفعلية (ج.م)',
+        'Opening:': 'الافتتاح:', 'Sales (Cash):': 'مبيعات (نقدي):', 'Cash Expenses:': 'مصاريف نقدية:', 'Expected:': 'المتوقع:', 'Physical Cash (EGP)': 'النقدية الفعلية (ج.م)',
         'Cancel': 'إلغاء', 'Save': 'حفظ', 'Shift notes...': 'ملاحظات الوردية...', 'Done': 'تم', 'Confirm': 'تأكيد',
         // Pay vendor / vendors
         'Pay Vendor': 'سداد للمورد', 'Vendor': 'المورد', 'Current Balance': 'الرصيد الحالي', 'Payment Amount *': 'مبلغ الدفع *', 'Payment Amount': 'مبلغ الدفع',

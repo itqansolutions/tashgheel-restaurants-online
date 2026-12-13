@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v93-shift-close-preview';
+const CACHE_NAME = 'tashgheel-cache-v94-shift-close-preview';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
