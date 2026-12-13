@@ -216,6 +216,9 @@ window.resumeKitchenDraftById=async function(id){
   const pending=JSON.parse(localStorage.getItem(draftIntentKey())||'null');
   if(pending?.payload?.id===fresh.id)localStorage.removeItem(draftIntentKey());
   restoreDraft(fresh);
+  /* The order is open on the till now. A parked cart pointing at it is the same order,
+   * so it leaves the held list instead of sitting there as a second copy. */
+  try{if(window.dropHeldOrdersForDraft)window.dropHeldOrdersForDraft(fresh.id);}catch(_){}
   return true;
  }catch(e){posAlert(e.message||String(e));return false;}
 };
@@ -480,6 +483,12 @@ async function closeOrdinaryKitchenDraft(method){
    catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{en:e.message,ar:e.message});return posAlert('The new items did not reach the kitchen: '+info.en+'\nNothing was closed.','الأصناف الجديدة مروحتش للمطبخ: '+info.ar+'\nالفاتورة متقفلتش.');}
    if(!add||!add.success)return posAlert('The new items did not reach the kitchen. Nothing was closed.','الأصناف الجديدة مروحتش للمطبخ. الفاتورة متقفلتش.');
    if(add.draft)currentKitchenDraft=add.draft;draftStatusPanel();
+   /* The prompt promised a ticket, so it is printed here exactly as the Kitchen button
+    * prints one: the server's batch number and the lines it accepted. A shop that runs
+    * on paper alone has no other way to see what was added. printDraftTicket speaks up
+    * when the print does not go through, the same way the manual send does. */
+   const addedLines=(add.addedItems&&add.addedItems.length)?add.addedItems:pending;
+   await printDraftTicket(add.draft||d,addedLines,true,add.batchNo);
   }
   // The order was edited after it went to the kitchen: removals or changed lines.
   // The cashier gets the way out here instead of being told to walk to the kitchen
@@ -526,7 +535,7 @@ async function closeOrdinaryKitchenDraft(method){
  const stockEn=tracksStock?'Stock for the tracked items is deducted now, and the bill closes with what was already sent to the kitchen.':'No stock is tracked for these items, so nothing is deducted. The bill closes with what was already sent to the kitchen.';
  const stockAr=tracksStock?'المخزون بيتخصم للأصناف المتتبعة، والفاتورة هتتقفل على اللي اتبعت للمطبخ.':'مفيش مخزون متتبع للأصناف دي، فمفيش خصم. الفاتورة هتتقفل على اللي اتبعت للمطبخ.';
  if(!(await posConfirm('Close '+(closeNo?'order '+closeNo+' ':'this order ')+'for '+Number(closeDraft.total||0).toFixed(2)+' EGP?\n'+stockEn, 'تقفل '+(closeNo?'الطلب '+closeNo+' ':'الطلب ده ')+'بإجمالي '+Number(closeDraft.total||0).toFixed(2)+' ج.م؟\n'+stockAr, {titleAr:'إغلاق الطلب', titleEn:'Close order', okAr:'إغلاق الطلب', okEn:'Close order', cancelAr:'رجوع', cancelEn:'Back'})))return;
- try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-Number(closeDraft.total||0))>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('The invoice is saved and closed. Only printing failed: do not sell it again.', 'الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
+ try{const body={method,splitCash:method==='split'?Number(document.getElementById('splitCashInput')?.value||0):0,splitCard:method==='split'?Number(document.getElementById('splitCardInput')?.value||0):0,shiftId:currentShift?.id||currentShift?._id};if(method==='split'&&Math.abs(Math.round((body.splitCash+body.splitCard)*100)/100-Number(closeDraft.total||0))>.01)throw Error('مجموع النقدي والبطاقة لا يساوي إجمالي الطلب.');const savedTender=JSON.parse(localStorage.getItem(tenderKey())||'null');if(savedTender&&JSON.stringify(savedTender)!==JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}))throw Error('يوجد إغلاق غير مؤكد بطريقة سداد مختلفة. راجع آخر طلب ولا تبدأ سدادًا آخر.');localStorage.setItem(tenderKey(d.id),JSON.stringify({method:body.method,splitCash:body.splitCash,splitCard:body.splitCard}));const r=await apiFetch('/kitchen-drafts/'+d.id+'/close',{method:'POST',body:JSON.stringify(body)});if(!r?.success||!r.sale?.id)throw Error('لم تُرجع الفاتورة المغلقة.');if(closeKey!==activeDraftKey())throw Error('تغير الفرع أثناء الإغلاق. راجع مرجع الطلب في الفرع الأصلي.');clearDraftReference(d.id);try{if(window.dropHeldOrdersForDraft)window.dropHeldOrdersForDraft(d.id);}catch(_){}currentKitchenDraft=null;cart=[];globalDiscountType='none';globalDiscountValue=0;const n=document.getElementById('orderNoteInput');if(n)n.value='';updateCartDisplay();draftStatusPanel();try{localStorage.setItem(r.sale.id,JSON.stringify(r.sale));printReceipt(r.sale);}catch(e){posAlert('The invoice is saved and closed. Only printing failed: do not sell it again.', 'الفاتورة أُغلقت وحُفظت. تعذرت الطباعة فقط، لا تكرر البيع.');}if(typeof loadProducts==='function')loadProducts();}
  catch(e){const info=(window.posErrorInfo?window.posErrorInfo(e):{kind:'generic',en:e.message,ar:e.message});
   if(info.kind==='no_shift'){
    // Nothing was closed and nothing was lost: the till just has no shift to book
