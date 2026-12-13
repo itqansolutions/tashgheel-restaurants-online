@@ -579,6 +579,9 @@ async function voidOrder(){
  if(ticketId){try{await apiFetch('/delivery/'+ticketId+'/cancel',{method:'POST',body:JSON.stringify({reason:'voided at the till'})});}catch(e){note(e);}}
  // The till is cleared whatever the server said: an order must never trap a cashier.
  try{clearDraftReference(draftId);localStorage.removeItem(draftIntentKey());}catch(_){}
+ /* A parked cart that pointed at this kitchen order is not work in progress any more:
+  * it leaves the held list with the order it came from. */
+ try{if(window.dropHeldOrdersForDraft)window.dropHeldOrdersForDraft(draftId);}catch(_){}
  currentKitchenDraft=null;
  try{localStorage.removeItem('pendingSale');}catch(_){}
  window.currentHeldOrderNo='';

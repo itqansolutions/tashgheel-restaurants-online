@@ -1097,6 +1097,7 @@ window.clearCart = async function() {
     if (!allowed) return;
     try { await window.apiFetch('/kitchen-drafts/' + currentKitchenDraft.id + '/void', { method: 'POST' }); } catch (e) { /* the cart clears regardless */ }
     try { if (window.clearDraftReference) window.clearDraftReference(currentKitchenDraft.id); } catch (e) {}
+    try { if (window.dropHeldOrdersForDraft) window.dropHeldOrdersForDraft(currentKitchenDraft.id); } catch (e) {}
     currentKitchenDraft = null;
   } else if(currentKitchenDraft) return posAlert('An order that is open on the kitchen is not cleared from the cart. Leave it open and resume it later.', 'طلب المطبخ المفتوح مش بيتمسح من السلة. سيبه مفتوح وترجعه بعدين.');
   const clearConfirmed = await posConfirm(t('confirm_clear_cart') || 'Clear the whole cart?', 'تمسح السلة كلها؟', { titleAr: 'مسح السلة', titleEn: 'Clear cart', okAr: 'مسح', okEn: 'Clear', danger: true });
@@ -1559,6 +1560,20 @@ function heldOrderMatchesBranch(order) {
   return String(order.branchId) === String(branchId);
 }
 
+/* A parked cart is only work in progress while the kitchen order behind it is still
+ * open. Once that order is voided the cart has to leave every list, or the cashier is
+ * shown an order that no longer exists and can try to pay for it. Only the local row
+ * goes: the kitchen record keeps its void, its timestamp and its audit. */
+window.dropHeldOrdersForDraft = function (draftId) {
+  if (!draftId) return 0;
+  const pending = readHeldOrders();
+  const kept = pending.filter(order => String(order.kitchenDraftId || '') !== String(draftId));
+  if (kept.length === pending.length) return 0;
+  try { localStorage.setItem('pendingOrders', JSON.stringify(kept)); } catch (e) { return 0; }
+  try { updatePendingCount(); } catch (e) {}
+  return pending.length - kept.length;
+};
+
 // Delivery orders belong on the Delivery screen. The hold badge is only for
 // carts a cashier parked on purpose, so delivery rows never show there.
 function heldOrderIsVisible(order) {
@@ -1753,6 +1768,20 @@ function updatePendingCount() {
 }
 
 async function openPendingOrders() {
+  /* One read of the open kitchen orders, used twice: to drop parked carts whose
+   * kitchen order is gone (voided here or on another till), and to list the ones still
+   * live. A failed read keeps every row - a network fault must not erase held work. */
+  let openDrafts = null;
+  try { openDrafts = await window.apiFetch('/kitchen-drafts'); } catch (e) { openDrafts = null; }
+  if (Array.isArray(openDrafts)) {
+    const openIds = new Set(openDrafts.map(d => String(d.id)));
+    const all = readHeldOrders();
+    const kept = all.filter(order => !order.kitchenDraftId || openIds.has(String(order.kitchenDraftId)));
+    if (kept.length !== all.length) {
+      try { localStorage.setItem('pendingOrders', JSON.stringify(kept)); } catch (e) {}
+      try { updatePendingCount(); } catch (e) {}
+    }
+  }
   const pending = readHeldOrders();
   let visible = pending
     .map((order, index) => ({ order, index }))
@@ -1769,9 +1798,7 @@ async function openPendingOrders() {
     // before the drafts were appended, so an order nobody closed was invisible on the
     // till as well as on a kitchen screen that may not exist. Show the list whenever
     // there is anything at all to show.
-    let openDrafts = [];
-    try { openDrafts = (await window.apiFetch('/kitchen-drafts')) || []; } catch (e) { openDrafts = []; }
-    if (!Array.isArray(openDrafts) || !openDrafts.length) {
+    if (Array.isArray(openDrafts) && !openDrafts.length) {
       return posAlert(
         'No held orders. Press Hold to park an order and come back to it later.',
         'مفيش طلبات معلقة. اضغط "تعليق" عشان تحفظ طلب وترجعله بعدين.',
@@ -1860,14 +1887,15 @@ async function openPendingOrders() {
   });
 
   document.getElementById('pendingOrdersModal').style.display = 'flex';
-  appendKitchenDraftsToHeldList(list);
+  appendKitchenDraftsToHeldList(list, openDrafts);
 }
 
 // Open kitchen orders (sent, not closed) live in the same list so the Held
 // button stays the one place a cashier looks for work in progress.
-async function appendKitchenDraftsToHeldList(list) {
+async function appendKitchenDraftsToHeldList(list, knownDrafts) {
   let drafts = [];
-  try { drafts = await apiFetch('/kitchen-drafts') || []; } catch (e) { return; }
+  if (Array.isArray(knownDrafts)) drafts = knownDrafts;
+  else { try { drafts = await apiFetch('/kitchen-drafts') || []; } catch (e) { return; } }
   openKitchenDraftIds = Array.isArray(drafts) ? drafts.map(d => String(d.id)) : [];
   paintPendingCount();
   if (!drafts.length || !list) return;
@@ -1925,6 +1953,7 @@ async function appendKitchenDraftsToHeldList(list) {
         return posAlert('The kitchen order was not voided: ' + info.en, 'طلب المطبخ ما اتلغاش: ' + info.ar, { titleAr: 'ما اتلغاش', titleEn: 'Not voided' });
       }
       try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
+      try { if (window.dropHeldOrdersForDraft) window.dropHeldOrdersForDraft(draft.id); } catch (e) {}
       if (currentKitchenDraft && currentKitchenDraft.id === draft.id) {
         currentKitchenDraft = null;
         try { draftStatusPanel(); } catch (e) {}
@@ -1969,6 +1998,7 @@ async function clearAllHeldOrders() {
     try {
       await apiFetch('/kitchen-drafts/' + draft.id + '/void', { method: 'POST' });
       try { if (window.clearDraftReference) window.clearDraftReference(draft.id); } catch (e) {}
+      try { if (window.dropHeldOrdersForDraft) window.dropHeldOrdersForDraft(draft.id); } catch (e) {}
     } catch (e) {
       const info = window.posErrorInfo ? window.posErrorInfo(e) : { en: e.message, ar: e.message };
       failed.push((window.formatOrderNo(draft.orderNo) || draft.id) + ': ' + info.en);
@@ -2014,6 +2044,7 @@ async function restorePendingOrder(index) {
     if (!allowed) return;
     try { await window.apiFetch('/kitchen-drafts/' + currentKitchenDraft.id + '/void', { method: 'POST' }); } catch (e) { /* the till moves on regardless */ }
     try { if (window.clearDraftReference) window.clearDraftReference(currentKitchenDraft.id); } catch (e) {}
+    try { if (window.dropHeldOrdersForDraft) window.dropHeldOrdersForDraft(currentKitchenDraft.id); } catch (e) {}
     try { localStorage.removeItem(window.draftIntentKey ? window.draftIntentKey() : ''); } catch (e) {}
     currentKitchenDraft = null;
     cart = [];
