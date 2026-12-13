@@ -643,7 +643,16 @@ async function closeShiftFlow() {
   const cashSales = s.totals?.cashTotal || 0;
   document.getElementById('statNetSales').textContent = cashSales.toFixed(2);
 
-  const expected = s.openingCash + cashSales;
+  /* The number the cashier counts the drawer against has to be the number the close
+   * will record. Cash expenses taken out of the drawer during the shift come off the
+   * expected cash, exactly as the close computes it, so the preview cannot promise a
+   * figure that the close then contradicts. */
+  const cashExpenses = s.totals?.cashExpenses || 0;
+  const expensesEl = document.getElementById('statCashExpenses');
+  if (expensesEl) expensesEl.textContent = cashExpenses.toFixed(2);
+  const expected = (s.totals && typeof s.totals.expectedCash === 'number')
+    ? s.totals.expectedCash
+    : ((typeof s.expectedCash === 'number' && !s.totals) ? s.expectedCash : s.openingCash + cashSales - cashExpenses);
   document.getElementById('statExpectedCash').textContent = `${expected.toFixed(2)} ${t('currency') || 'EGP'}`;
 
   document.getElementById('closeShiftModal').style.display = 'flex';

@@ -310,7 +310,12 @@ router.get('/shifts/current', async (req, res) => {
             shift.totals = {
                 ...stats,
                 voidsCount,
-                voidsValue: voidsSum._sum.total || 0
+                voidsValue: voidsSum._sum.total || 0,
+                // The same figure the close will record: opening cash, plus the cash the
+                // shift took, less the cash that left the drawer as expenses. The till
+                // shows this number before the cashier counts, so it is computed here
+                // once instead of being re-derived on the screen.
+                expectedCash: shift.openingCash + stats.cashTotal - cashExpenses
             };
         }
         res.json({ shift });

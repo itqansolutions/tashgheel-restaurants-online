@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v92-manager-pin-on-top';
+const CACHE_NAME = 'tashgheel-cache-v93-shift-close-preview';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
