@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v89-repeatable-choices';
+const CACHE_NAME = 'tashgheel-cache-v90-manager-pin-on-void';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

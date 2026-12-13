@@ -565,6 +565,13 @@ async function voidOrder(){
   'تلغي الطلب ده؟\nالسلة هتتفضى، وطلب المطبخ هيتلغي، والطاولة هتتحرر، ومفيش أي حساب.',
   {titleAr:'إلغاء الطلب', titleEn:'Void order', okAr:'الغِ الطلب', okEn:'Void', cancelAr:'رجوع', cancelEn:'Back', danger:true});
  if(!ok)return;
+ /* An order that already went to the kitchen is the manager's to cancel, the same way
+  * a discount or a cart removal is. An order still sitting on the till has nothing in
+  * the kitchen yet, so it is not gated. */
+ if(draftId){
+  const allowed=await window.askManagerPin('Authorize voiding an order sent to the kitchen','اعتماد إلغاء طلب اتبعت للمطبخ');
+  if(!allowed)return;
+ }
  const problems=[];
  const note=e=>{const info=window.posErrorInfo?window.posErrorInfo(e):{en:e&&e.message||String(e),ar:e&&e.message||String(e)};problems.push(info);};
  if(draftId){try{await apiFetch('/kitchen-drafts/'+draftId+'/void',{method:'POST'});}catch(e){note(e);}}

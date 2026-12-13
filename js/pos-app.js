@@ -1083,6 +1083,9 @@ window.clearCart = async function() {
       'أمسح السلة وألغي تيكيت المطبخ اللي اطبع لها؟',
       { titleAr: 'مسح السلة', titleEn: 'Clear cart', okAr: 'مسح وإلغاء', okEn: 'Clear and cancel', cancelAr: 'رجوع', cancelEn: 'Back', danger: true });
     if (!endIt) return;
+    /* The ticket was already printed for the kitchen, so cancelling it takes the manager. */
+    const allowed = await window.askManagerPin('Authorize voiding an order sent to the kitchen', 'اعتماد إلغاء طلب اتبعت للمطبخ');
+    if (!allowed) return;
     try { await window.apiFetch('/kitchen-drafts/' + currentKitchenDraft.id + '/void', { method: 'POST' }); } catch (e) { /* the cart clears regardless */ }
     try { if (window.clearDraftReference) window.clearDraftReference(currentKitchenDraft.id); } catch (e) {}
     currentKitchenDraft = null;
@@ -1903,6 +1906,9 @@ async function appendKitchenDraftsToHeldList(list) {
         'تلغي طلب المطبخ ده؟ هيقف عن إنه مفتوح، ويختفي من القائمة، ومفيش أي حساب.',
         { titleAr: 'إلغاء طلب المطبخ', titleEn: 'Void kitchen order', okAr: 'الغِ', okEn: 'Void', cancelAr: 'رجوع', cancelEn: 'Back', danger: true });
       if (!ok) return;
+      /* An order on the kitchen is the manager's to cancel. */
+      const allowed = await window.askManagerPin('Authorize voiding an order sent to the kitchen', 'اعتماد إلغاء طلب اتبعت للمطبخ');
+      if (!allowed) return;
       try {
         await apiFetch('/kitchen-drafts/' + draft.id + '/void', { method: 'POST' });
       } catch (e) {
@@ -1943,6 +1949,12 @@ async function clearAllHeldOrders() {
     { titleAr: 'حذف كل المعلقة', titleEn: 'Delete all held', okAr: 'احذف الكل', okEn: 'Delete all', cancelAr: 'رجوع', cancelEn: 'Back', danger: true }
   );
   if (!ok) return;
+  /* Cancelling the kitchen orders is the manager's call; the held orders that never
+   * reached the kitchen go with them, so one PIN covers the whole clear. */
+  if (drafts.length) {
+    const allowed = await window.askManagerPin('Authorize cancelling the open kitchen orders', 'اعتماد إلغاء طلبات المطبخ المفتوحة');
+    if (!allowed) return;
+  }
   const failed = [];
   for (const draft of drafts) {
     try {
@@ -1988,6 +2000,9 @@ async function restorePendingOrder(index) {
       { titleAr: 'طلب المطبخ مفتوح', titleEn: 'Kitchen order is open', okAr: 'إلغاء وفتح المعلق', okEn: 'Cancel and open', cancelAr: 'رجوع', cancelEn: 'Back', danger: true }
     );
     if (!drop) return;
+    /* Cancelling the open kitchen order takes the manager, as everywhere else. */
+    const allowed = await window.askManagerPin('Authorize voiding an order sent to the kitchen', 'اعتماد إلغاء طلب اتبعت للمطبخ');
+    if (!allowed) return;
     try { await window.apiFetch('/kitchen-drafts/' + currentKitchenDraft.id + '/void', { method: 'POST' }); } catch (e) { /* the till moves on regardless */ }
     try { if (window.clearDraftReference) window.clearDraftReference(currentKitchenDraft.id); } catch (e) {}
     try { localStorage.removeItem(window.draftIntentKey ? window.draftIntentKey() : ''); } catch (e) {}

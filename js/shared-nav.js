@@ -639,6 +639,18 @@ window.requireManagerPin = function(actionLabel, onSuccess, onCancel) {
     setTimeout(() => input?.focus(), 100);
 };
 
+/* The promise form of the manager PIN, for flows that run as steps inside an async
+ * function: resolves true when the PIN is accepted, or at once when the shop has set
+ * none, and false when the manager backs out. The void paths use it the way the
+ * discount and the cart removal already use requireManagerPin. */
+window.askManagerPin = function (actionEn, actionAr) {
+    return new Promise(function (resolve) {
+        if (typeof window.requireManagerPin !== 'function') { resolve(true); return; }
+        const label = actionAr ? (actionEn + ' / ' + actionAr) : actionEn;
+        window.requireManagerPin(label, function () { resolve(true); }, function () { resolve(false); });
+    });
+};
+
 window.confirmManagerPin = function () {
     const settings = window.EnhancedSecurity?.getSecureData('shop_settings') || {};
     const entered = document.getElementById('pin-entry-input')?.value || '';
