@@ -592,7 +592,7 @@ function injectManagerPinModal() {
 
     const modal = document.createElement('div');
     modal.id = 'managerPinModal';
-    modal.style.cssText = 'display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,0.65); align-items:center; justify-content:center;';
+    modal.style.cssText = 'display:none; position:fixed; inset:0; z-index:2147483001; background:rgba(0,0,0,0.65); align-items:center; justify-content:center;';
     modal.innerHTML = `
     <div style="background:#1e293b; border:1px solid #334155; border-radius:20px; padding:28px; width:300px; max-width:92vw; text-align:center; box-shadow:0 25px 60px rgba(0,0,0,0.5); font-family: sans-serif;">
       <div style="font-size:32px; margin-bottom:6px;">🔒</div>
