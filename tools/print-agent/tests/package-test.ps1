@@ -249,6 +249,24 @@ $noOrigin = 0
 try { $null = Invoke-WebRequest -Method Post -Uri ('http://127.0.0.1:{0}/auto-pair' -f $port) -ContentType 'application/json' -Body '{}' -UseBasicParsing -TimeoutSec 10 } catch { $noOrigin = [int]$_.Exception.Response.StatusCode }
 Check 'auto-pair refuses a request with no Origin' ($noOrigin -eq 403) ('status ' + $noOrigin)
 
+# Health is the one call an operator can make from a browser address bar, so it
+# must answer with no Origin header at all.
+$plainHealth = 0
+try {
+  $hr = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/health' -f $port) -UseBasicParsing -TimeoutSec 5
+  $plainHealth = [int]$hr.StatusCode
+} catch { $plainHealth = 0 }
+Check 'health answers a plain browser visit' ($plainHealth -eq 200) ('status ' + $plainHealth)
+
+# And a refused origin is written to the log with the address that asked.
+$refusedLogged = $false
+try { $null = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/printers' -f $port) -Headers @{ Origin = 'https://not-ours.example' } -UseBasicParsing -TimeoutSec 5 } catch { }
+Start-Sleep -Milliseconds 300
+$logNow = ''
+if (Test-Path -LiteralPath (Join-Path $homeDir 'agent.log')) { $logNow = Get-Content -LiteralPath (Join-Path $homeDir 'agent.log') -Raw }
+$refusedLogged = ($logNow -like '*refused origin https://not-ours.example*')
+Check 'a refused origin is logged with its address' $refusedLogged ''
+
 $autoLog = ''
 if (Test-Path -LiteralPath (Join-Path $homeDir 'agent.log')) { $autoLog = Get-Content -LiteralPath (Join-Path $homeDir 'agent.log') -Raw }
 Check 'every auto-pair is written to the log' ($autoLog -like '*auto-pair from*') ''

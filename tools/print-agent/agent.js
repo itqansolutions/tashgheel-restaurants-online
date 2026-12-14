@@ -25,7 +25,7 @@ const { execFile, spawn } = require('child_process');
 const net = require('net');
 const { pathToFileURL } = require('url');
 
-const VERSION = '0.3.20';
+const VERSION = '0.3.21';
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TASHGHEEL_PRINT_PORT || 17777);
 const DRY_RUN = process.env.TASHGHEEL_PRINT_DRY_RUN === '1';
@@ -460,6 +460,20 @@ function authorised(req) {
   return safeEqual(sha256(m[1].trim()), hash);
 }
 
+/* A page that is not ours gets a 403, and the log says which address asked and
+ * for what, once a minute per origin: enough to diagnose a till whose app is
+ * served from somewhere new, without letting a looping page fill the log. */
+const refusedOrigins = new Map();
+function noteRefusedOrigin(origin, route) {
+  const key = String(origin || '(no origin)');
+  const now = Date.now();
+  const last = refusedOrigins.get(key) || 0;
+  if (now - last < 60000) return;
+  refusedOrigins.set(key, now);
+  if (refusedOrigins.size > 50) refusedOrigins.clear();
+  log(`refused origin ${key} for ${route}; this agent answers ${ALLOWED_ORIGINS.join(', ')}`);
+}
+
 /* ----------------------------------------------------------------- routes */
 
 async function handle(req, res) {
@@ -482,10 +496,12 @@ async function handle(req, res) {
     res.writeHead(204, headers);
     return res.end();
   }
-
-  // Every real call must come from the app's own origin.
-  if (!originAllowed(origin)) return json(res, 403, { error: 'origin not allowed' }, null);
-
+  /* Health is answered before the origin gate, on purpose. It carries no token,
+   * no printer name and nothing a stranger could use, and it is the one call an
+   * operator can make from a browser address bar to see whether the agent is
+   * alive at all. Gating it made a running agent answer "origin not allowed",
+   * which reads exactly like a broken agent. The CORS header is still only sent
+   * to our own origins, so a foreign page learns nothing it can act on. */
   if (req.method === 'GET' && url.pathname === '/health') {
     return json(
       res,
@@ -502,8 +518,14 @@ async function handle(req, res) {
         dryRun: DRY_RUN,
         origins: ALLOWED_ORIGINS,
       },
-      origin
+      originAllowed(origin) ? origin : null
     );
+  }
+
+  // Every real call must come from the app's own origin.
+  if (!originAllowed(origin)) {
+    noteRefusedOrigin(origin, route);
+    return json(res, 403, { error: 'origin not allowed' }, null);
   }
 
   // Lets the admin page ask the running agent for the code it is expecting,

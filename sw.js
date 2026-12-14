@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v97-additions-ticket';
+const CACHE_NAME = 'tashgheel-cache-v98-additions-ticket-and-health-answers';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

@@ -1126,6 +1126,15 @@ document.addEventListener('DOMContentLoaded', () => {
       window.renderPrinterMapping([], note);
     };
     window.PrintAgent.health().then(function (h) {
+      /* The agent answered and refused this page's address. Saying "not running"
+       * here sent people to reinstall a program that was already running. */
+      if (h && h.status === 'refused') {
+        setAgentStatus(agentT('The print program is running on this computer, but it does not accept this page address (' + (h.origin || '') + '). Open the app from its usual address, or allow local network access for this site, then reload.',
+          'برنامج الطباعة شغال على الكمبيوتر ده، بس مش قابِل عنوان الصفحة دي (' + (h.origin || '') + '). افتح البرنامج من عنوانه المعتاد، أو اسمح للموقع بالوصول للشبكة المحلية، وبعدين أعد تحميل الصفحة.'), false);
+        showSavedChoices(agentT('The print program is running but will not answer this page address, so the printer list cannot be read. The saved choices are below.',
+          'برنامج الطباعة شغال بس مش بيرد على عنوان الصفحة دي، فمش قادر أقرأ قائمة الطابعات. اختياراتك المحفوظة تحت.'));
+        return;
+      }
       if (!h || h.status !== 'ok') {
         setAgentStatus(notRunning, false);
         showSavedChoices(agentT('The print program is not running on this computer, so the printer list cannot be read. The saved choices are below.',
@@ -1167,6 +1176,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // for a password he cannot see anywhere.
     let h = null;
     try { h = await window.PrintAgent.health(); } catch (e) { h = null; }
+    if (h && h.status === 'refused') {
+      showToast(agentT('⚠️ The print program is running but does not accept this page address (' + (h.origin || '') + '). Open the app from its usual address, or allow local network access for this site, then reload.',
+        '⚠️ برنامج الطباعة شغال بس مش قابِل عنوان الصفحة دي (' + (h.origin || '') + '). افتح البرنامج من عنوانه المعتاد، أو اسمح للموقع بالوصول للشبكة المحلية، وبعدين أعد تحميل الصفحة.'));
+      return;
+    }
     if (!h || h.status !== 'ok') {
       showToast(agentT('⚠️ The print agent is not running on this computer. Open "Tashgheel Print Agent" from the Start menu, then pair again.',
         '⚠️ برنامج الطباعة مش شغال على الكمبيوتر ده. دبل كليك على TashgheelPrintAgent.exe في فولدر النسخة وسيبه شغال، وبعدين اربط تاني.'));

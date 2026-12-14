@@ -11,6 +11,10 @@
     'use strict';
 
     var BASE = 'http://127.0.0.1:17777';
+
+    function pageOrigin() {
+        try { return (window.location && window.location.origin) || ''; } catch (e) { return ''; }
+    }
     var TOKEN_KEY = 'tashgheel_print_agent_token';
     var MAP_KEY = 'tashgheel_printer_map'; // { receipt: 'name', stations: { 'Hot Kitchen': 'name' }, drawerOnPrint: true }
 
@@ -268,8 +272,20 @@
                 : 'The receipt printed, but the drawer pulse did not reach the printer: ' + (d.error || 'unknown reason') + '. Check the drawer cable in the printer DK port and the printer IP in Admin > Printing.';
         },
 
+        /* Health never rejects: it answers what happened, so the screens can say
+         * the true thing. "offline" means nothing answered on the port. "refused"
+         * means the agent answered and turned this page's address down, which is a
+         * different fix: the address, or the browser's local network permission,
+         * never a reinstall. */
         health: function () {
-            return request('/health', { auth: false, timeout: 1200 });
+            return request('/health', { auth: false, timeout: 1200 }).then(function (h) {
+                return h;
+            }, function (err) {
+                if (err && err.status === 403 && err.data && err.data.error === 'origin not allowed') {
+                    return { status: 'refused', origin: pageOrigin(), error: 'origin not allowed' };
+                }
+                return { status: 'offline', error: (err && err.message) || 'no answer' };
+            });
         },
 
         pair: function (code, label) {
@@ -380,6 +396,9 @@
                     return out;
                 }, function (err) {
                     if (err.offline) return { printed: false, reason: 'offline' };
+                    if (err.status === 403 && err.data && err.data.error === 'origin not allowed') {
+                        return { printed: false, reason: 'refused', origin: pageOrigin(), printer: printer, kind: kind, station: opts.station || '' };
+                    }
                     var code = (err.data && err.data.code) || (err.status === 401 ? 'not-paired' : '');
                     return { printed: false, reason: 'error', code: code, status: err.status || 0, error: err.message, printer: printer, kind: kind, station: opts.station || '' };
                 });
@@ -401,6 +420,11 @@
                 return ar
                     ? 'برنامج الطباعة مش شغال على الكمبيوتر ده. شغّله وسيبه مفتوح، وبعدين جرّب الطباعة تاني.'
                     : 'The print agent is not running on this computer, so the print dialog is being used instead.';
+            }
+            if (res.reason === 'refused') {
+                return ar
+                    ? 'برنامج الطباعة شغال على الكمبيوتر ده، بس مش قابِل عنوان الصفحة دي (' + (res.origin || '') + '). افتح البرنامج من عنوانه المعتاد، أو اسمح للموقع بالوصول للشبكة المحلية، وبعدين أعد تحميل الصفحة.'
+                    : 'The print agent is running on this computer, but it does not accept this page address (' + (res.origin || '') + '). Open the app from its usual address, or allow local network access for this site, then reload the page.';
             }
             if (res.reason === 'not-paired' || res.code === 'not-paired') {
                 return ar
