@@ -149,6 +149,7 @@ if (-not $createdNew) {
   exit 0
 }
 
+Write-TrayLog 'autostart self-heal: checking the startup entries'
 try {
   $repair = Repair-TashgheelStartup -InstallDir $script:AppDir
   $note = 'self-heal ' + (Get-Date).ToString('s') + ': ' + $repair.Details
@@ -275,7 +276,21 @@ try {
 
   $script:Timer = New-Object System.Windows.Forms.Timer
   $script:Timer.Interval = 5000
-  $script:Timer.add_Tick({ Invoke-Supervise })
+  $script:Timer.add_Tick({
+    Invoke-Supervise
+    try {
+      if (-not $script:NextAutostartCheck -or (Get-Date) -ge $script:NextAutostartCheck) {
+        $script:NextAutostartCheck = (Get-Date).AddMinutes(1)
+        if (-not (Test-TashgheelStartupEnabled -InstallDir $script:AppDir)) {
+          Write-TrayLog 'autostart self-heal: the startup entry went missing while running'
+          $again = Repair-TashgheelStartup -InstallDir $script:AppDir
+          $line = 'self-heal ' + (Get-Date).ToString('s') + ': ' + $again.Details
+          Write-TrayLog $line
+          Add-TashgheelAutostartNote -Text $line
+        }
+      }
+    } catch { }
+  })
   $script:Timer.Start()
 
   Write-TrayLog ('tray started, app dir ' + $script:AppDir + ', port ' + $script:Port)

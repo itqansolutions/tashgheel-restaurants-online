@@ -337,13 +337,16 @@ if ($timingReady) {
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $vbsPath = Join-Path $installDir 'launch-tray.vbs'
 Get-TrayProcess | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 1200
+for ($w = 0; $w -lt 20 -and (Get-TrayProcess).Count -gt 0; $w++) { Start-Sleep -Milliseconds 500 }
 Remove-Item -LiteralPath $startupLnk -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path $runPath -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue
 Check 'the test removed both autostart entries' ((-not (Test-Path -LiteralPath $startupLnk)) -and (-not (Get-ItemProperty -Path $runPath -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue))) ''
 Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $vbsPath) | Out-Null
 for ($w = 0; $w -lt 24 -and -not (Test-Path -LiteralPath $startupLnk); $w++) { Start-Sleep -Milliseconds 500 }
-Check 'the tray rewrites a missing startup shortcut' (Test-Path -LiteralPath $startupLnk) $startupLnk
+$trayLogTail = @()
+$trayLogPath = Join-Path $homeDir 'tray.log'
+if (Test-Path -LiteralPath $trayLogPath) { $trayLogTail = (Get-Content -LiteralPath $trayLogPath | Select-Object -Last 8) }
+Check 'the tray rewrites a missing startup shortcut' (Test-Path -LiteralPath $startupLnk) (($trayLogTail -join ' ~ '))
 $runBack = ''
 try { $runBack = (Get-ItemProperty -Path $runPath -Name 'TashgheelPrintAgent' -ErrorAction Stop).TashgheelPrintAgent } catch { $runBack = '' }
 Check 'the tray rewrites a missing run key' ($runBack -like '*launch-tray.vbs*') $runBack
@@ -354,7 +357,7 @@ Check 'the self-heal leaves a line in autostart.txt' ([bool]$selfHeal) $selfHeal
 
 # Windows can switch a startup entry off without removing it; the tray clears that.
 Get-TrayProcess | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 1200
+for ($w = 0; $w -lt 20 -and (Get-TrayProcess).Count -gt 0; $w++) { Start-Sleep -Milliseconds 500 }
 $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 if (-not (Test-Path $approved)) { New-Item -Path $approved -Force | Out-Null }
 Set-ItemProperty -Path $approved -Name 'TashgheelPrintAgent' -Value ([byte[]]@(3,0,0,0,0,0,0,0,0,0,0,0)) -Force
