@@ -1465,6 +1465,13 @@ document.addEventListener('DOMContentLoaded', () => {
    * Windows. The zip is still on the release page for anyone who wants the
    * manual route, but nobody should have to find a .bat inside a folder. */
   var PRINT_AGENT_DOWNLOAD_URL = 'https://github.com/itqansolutions/tashgheel-restaurants-online/releases/latest/download/Tashgheel-Print-Setup.exe';
+  /* The button always fetches the newest release, so the number on the card must
+   * not go stale. It is shown from this constant first and corrected from the
+   * release itself when GitHub answers; a till that is offline or rate limited
+   * still sees a true number, just possibly one release behind. Change this line
+   * when a release ships. */
+  var PRINT_AGENT_VERSION = '0.3.27';
+  var PRINT_AGENT_RELEASE_API = 'https://api.github.com/repos/itqansolutions/tashgheel-restaurants-online/releases/latest';
 
   window.renderPrintingCard = function () {
     const simple = document.getElementById('printingSimple');
@@ -1490,28 +1497,71 @@ document.addEventListener('DOMContentLoaded', () => {
       simple.appendChild(row);
     }
     // The download sits in the simple card on purpose: a PC that has never had
-    // the helper is exactly the PC where this button is the only thing to press.
+    // the helper is exactly the PC where this is the only thing to press.
     if (simple && !document.getElementById('printAgentDownload')) {
-      const dl = document.createElement('div');
-      dl.className = 'w-full flex flex-col gap-1 pt-3 mt-1 border-t border-slate-100';
+      const card = document.createElement('div');
+      card.className = 'w-full rounded-xl border border-blue-100 bg-blue-50/40 p-3 mt-3 flex flex-col gap-2';
+
+      const head = document.createElement('div');
+      head.className = 'flex items-center gap-2';
+      const headIcon = document.createElement('span');
+      headIcon.className = 'material-symbols-outlined text-blue-600 text-xl';
+      headIcon.textContent = 'print';
+      head.appendChild(headIcon);
+      const title = document.createElement('span');
+      title.className = 'font-bold text-slate-800 text-sm';
+      title.textContent = agentT('The print program', 'برنامج الطباعة');
+      head.appendChild(title);
+      const pill = document.createElement('span');
+      pill.id = 'printAgentVersion';
+      pill.className = 'ml-auto px-2 py-0.5 rounded-full bg-white border border-blue-100 text-[11px] font-bold text-slate-600';
+      pill.textContent = agentT('version ', 'الإصدار ') + PRINT_AGENT_VERSION;
+      head.appendChild(pill);
+      card.appendChild(head);
+
+      const what = document.createElement('p');
+      what.className = 'text-xs text-slate-600 leading-relaxed';
+      what.textContent = agentT(
+        'Installs itself on this PC, starts with Windows, sits next to the clock in the tray, and pairs this till with the printer.',
+        'بينزّل نفسه على الكمبيوتر ده، بيفتح لوحده مع ويندوز، أيقونته جنب الساعة، وبيوصل الكاشير بالطابعة.');
+      card.appendChild(what);
+
       const link = document.createElement('a');
       link.id = 'printAgentDownload';
       link.href = PRINT_AGENT_DOWNLOAD_URL;
-      link.target = '_blank';
+      link.setAttribute('download', '');
       link.rel = 'noopener';
-      link.className = 'inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-blue-700 w-fit';
-      const icon = document.createElement('span');
-      icon.className = 'material-symbols-outlined text-base';
-      icon.textContent = 'download';
-      link.appendChild(icon);
+      link.className = 'inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm transition-all active:scale-95 w-fit';
+      const dlIcon = document.createElement('span');
+      dlIcon.className = 'material-symbols-outlined text-base';
+      dlIcon.textContent = 'download';
+      link.appendChild(dlIcon);
       link.appendChild(document.createTextNode(agentT('Download the print program', 'تحميل برنامج الطباعة')));
-      dl.appendChild(link);
+      card.appendChild(link);
+
       const hint = document.createElement('p');
-      hint.className = 'text-xs text-slate-500';
-      hint.textContent = agentT('Unzip it, double-click INSTALL.bat, then press "Set up printing".',
-        'دبل كليك على الملف اللي نزّلته ووافق على رسالة ويندوز (More info ثم Run anyway)، وبعدين اضغط "ظبط الطباعة".');
-      dl.appendChild(hint);
-      simple.appendChild(dl);
+      hint.className = 'text-[11px] text-slate-500 leading-relaxed';
+      hint.textContent = agentT(
+        'If Windows shows the blue box, press More info then Run anyway. When it finishes, press "Set up printing".',
+        'لو ويندوز طلّع الرسالة الزرقاء: اضغط More info ثم Run anyway. لما يخلص، اضغط "ظبط الطباعة".');
+      card.appendChild(hint);
+
+      simple.appendChild(card);
+
+      // The newest release, when GitHub answers. Never blocks the card.
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(function () { ctrl.abort(); }, 4000);
+        fetch(PRINT_AGENT_RELEASE_API, { cache: 'no-store', signal: ctrl.signal })
+          .then(function (r) { clearTimeout(t); return r.ok ? r.json() : null; })
+          .then(function (rel) {
+            const tag = rel && rel.tag_name ? String(rel.tag_name).replace(/^print-agent-/, '') : '';
+            if (!tag) return;
+            const el = document.getElementById('printAgentVersion');
+            if (el) el.textContent = agentT('version ', 'الإصدار ') + tag;
+          })
+          .catch(function () { clearTimeout(t); });
+      } catch (e) { /* the constant above stands */ }
     }
     if (summary) summary.textContent = agentT('Advanced options', 'خيارات متقدمة');
     if (actions && !actions.dataset.ready) {

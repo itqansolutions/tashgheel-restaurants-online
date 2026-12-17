@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v98-additions-ticket-and-health-answers';
+const CACHE_NAME = 'tashgheel-cache-v99-download-the-print-program-inside-the-app';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
