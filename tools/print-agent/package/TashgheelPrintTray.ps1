@@ -279,10 +279,18 @@ try {
   $script:Timer.add_Tick({
     Invoke-Supervise
     try {
-      # Two registry reads and a file check every few seconds: cheap enough to do
-      # on every tick, and it means a startup entry that disappears while the
-      # till is on is back before the next restart, not after it.
-      if (-not (Test-TashgheelStartupEnabled -InstallDir $script:AppDir)) {
+      # Registry reads only, on every tick: a startup entry that disappears, or
+      # that Windows switches off, is repaired before the next restart instead of
+      # after it. Repair itself is only called when one of these is wrong.
+      $lnkName = (Split-Path -Leaf (Get-TashgheelStartupShortcutPath))
+      $needsHeal = (-not (Test-TashgheelStartupEnabled -InstallDir $script:AppDir))
+      if (-not $needsHeal) {
+        $needsHeal = (Test-TashgheelStartupApprovedDisabled -Kind 'Run' -Name $script:TashgheelRunName)
+      }
+      if (-not $needsHeal) {
+        $needsHeal = (Test-TashgheelStartupApprovedDisabled -Kind 'StartupFolder' -Name $lnkName)
+      }
+      if ($needsHeal) {
         Write-TrayLog 'autostart self-heal: the startup entry went missing while running'
         $again = Repair-TashgheelStartup -InstallDir $script:AppDir
         $line = 'self-heal ' + (Get-Date).ToString('s') + ': ' + $again.Details
