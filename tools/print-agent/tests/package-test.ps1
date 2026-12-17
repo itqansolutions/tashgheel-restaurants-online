@@ -333,6 +333,42 @@ if ($timingReady) {
   try { Remove-Printer -Name $timingPrinter -ErrorAction SilentlyContinue } catch { }
 }
 
+# --- 5c. the tray repairs its own autostart ------------------------------
+$runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$vbsPath = Join-Path $installDir 'launch-tray.vbs'
+Get-TrayProcess | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 1200
+Remove-Item -LiteralPath $startupLnk -Force -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runPath -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue
+Check 'the test removed both autostart entries' ((-not (Test-Path -LiteralPath $startupLnk)) -and (-not (Get-ItemProperty -Path $runPath -Name 'TashgheelPrintAgent' -ErrorAction SilentlyContinue))) ''
+Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $vbsPath) | Out-Null
+for ($w = 0; $w -lt 24 -and -not (Test-Path -LiteralPath $startupLnk); $w++) { Start-Sleep -Milliseconds 500 }
+Check 'the tray rewrites a missing startup shortcut' (Test-Path -LiteralPath $startupLnk) $startupLnk
+$runBack = ''
+try { $runBack = (Get-ItemProperty -Path $runPath -Name 'TashgheelPrintAgent' -ErrorAction Stop).TashgheelPrintAgent } catch { $runBack = '' }
+Check 'the tray rewrites a missing run key' ($runBack -like '*launch-tray.vbs*') $runBack
+$selfHeal = ''
+$autoFile = Join-Path $homeDir 'autostart.txt'
+if (Test-Path -LiteralPath $autoFile) { $selfHeal = ((Get-Content -LiteralPath $autoFile) | Where-Object { $_ -like 'self-heal*' } | Select-Object -Last 1) }
+Check 'the self-heal leaves a line in autostart.txt' ([bool]$selfHeal) $selfHeal
+
+# Windows can switch a startup entry off without removing it; the tray clears that.
+Get-TrayProcess | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 1200
+$approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+if (-not (Test-Path $approved)) { New-Item -Path $approved -Force | Out-Null }
+Set-ItemProperty -Path $approved -Name 'TashgheelPrintAgent' -Value ([byte[]]@(3,0,0,0,0,0,0,0,0,0,0,0)) -Force
+Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $vbsPath) | Out-Null
+$switchCleared = $false
+for ($w = 0; $w -lt 24; $w++) {
+  Start-Sleep -Milliseconds 500
+  try {
+    $b = (Get-ItemProperty -Path $approved -Name 'TashgheelPrintAgent' -ErrorAction Stop).TashgheelPrintAgent
+    if ($b -is [byte[]] -and $b[0] -eq 2) { $switchCleared = $true; break }
+  } catch { }
+}
+Check 'the tray switches a disabled startup entry back on' $switchCleared ''
+
 # --- 6. reboot equivalent -----------------------------------------------
 Stop-Everything
 $down = Get-Health

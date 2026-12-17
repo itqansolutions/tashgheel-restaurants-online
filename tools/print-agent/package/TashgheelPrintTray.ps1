@@ -149,6 +149,15 @@ if (-not $createdNew) {
   exit 0
 }
 
+try {
+  $repair = Repair-TashgheelStartup -InstallDir $script:AppDir
+  $note = 'self-heal ' + (Get-Date).ToString('s') + ': ' + $repair.Details
+  Write-TrayLog $note
+  Add-TashgheelAutostartNote -Text $note
+} catch {
+  Write-TrayLog ('autostart self-heal failed: ' + $_.Exception.Message)
+}
+
 # At logon the notification area may not exist yet, and an icon created before it
 # is ready silently never appears. Give the desktop up to a minute to be there.
 for ($i = 0; $i -lt 30; $i++) {

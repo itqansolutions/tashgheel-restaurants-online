@@ -124,6 +124,102 @@ function Disable-TashgheelStartup {
   Remove-TashgheelRunKey
 }
 
+# Task Manager and Settings store the on/off switch for a startup entry here, as
+# a per-user binary value: the low bit of the first byte is 1 when the entry is
+# disabled. It is HKCU, so the tray can read and clear it with no admin rights.
+function Get-TashgheelStartupApprovedPath {
+  param([string]$Kind)
+  return ('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\' + $Kind)
+}
+
+function Test-TashgheelStartupApprovedDisabled {
+  param([string]$Kind, [string]$Name)
+  try {
+    $v = (Get-ItemProperty -Path (Get-TashgheelStartupApprovedPath -Kind $Kind) -Name $Name -ErrorAction Stop).$Name
+    if ($null -eq $v) { return $false }
+    if ($v -is [byte[]]) { return (($v[0] -band 1) -eq 1) }
+    if ($v -is [string]) { return $false }
+    return $false
+  } catch { return $false }
+}
+
+function Enable-TashgheelStartupApproved {
+  param([string]$Kind, [string]$Name)
+  try {
+    $path = Get-TashgheelStartupApprovedPath -Kind $Kind
+    if (-not (Test-Path -Path $path)) { New-Item -Path $path -Force | Out-Null }
+    $bytes = New-Object byte[] 12
+    $bytes[0] = 2
+    Set-ItemProperty -Path $path -Name $Name -Value $bytes -Force -ErrorAction Stop
+    return $true
+  } catch { return $false }
+}
+
+function Test-TashgheelStartupShortcutPointsHere {
+  param([string]$InstallDir)
+  try {
+    $p = Get-TashgheelStartupShortcutPath
+    if (-not (Test-Path -LiteralPath $p)) { return $false }
+    $shell = New-Object -ComObject WScript.Shell
+    $sc = $shell.CreateShortcut($p)
+    $want = Join-Path $InstallDir 'launch-tray.vbs'
+    return ($sc.Arguments -like ('*' + $want + '*'))
+  } catch { return $false }
+}
+
+# The tray calls this on every start. It answers one question: would the next
+# logon bring this back? It rewrites a missing or stale entry, and clears the
+# on/off switch if Windows or somebody turned the entry off.
+function Repair-TashgheelStartup {
+  param([string]$InstallDir)
+  $notes = New-Object System.Collections.ArrayList
+  $changed = $false
+  $cleared = 0
+  $shortcutOk = Test-TashgheelStartupShortcutPointsHere -InstallDir $InstallDir
+  $runOk = Test-TashgheelRunKey -InstallDir $InstallDir
+  if (-not $shortcutOk -or -not $runOk) {
+    try {
+      Enable-TashgheelStartup -InstallDir $InstallDir
+      $changed = $true
+      [void]$notes.Add(('rewrote the entry (shortcut was {0}, run key was {1})' -f $shortcutOk, $runOk))
+    } catch {
+      [void]$notes.Add('could not rewrite the entry: ' + $_.Exception.Message)
+    }
+  }
+  $lnkName = (Split-Path -Leaf (Get-TashgheelStartupShortcutPath))
+  if (Test-TashgheelStartupApprovedDisabled -Kind 'StartupFolder' -Name $lnkName) {
+    if (Enable-TashgheelStartupApproved -Kind 'StartupFolder' -Name $lnkName) {
+      $cleared++
+      [void]$notes.Add('cleared the disabled switch on the startup folder entry')
+    }
+  }
+  if (Test-TashgheelStartupApprovedDisabled -Kind 'Run' -Name $script:TashgheelRunName) {
+    if (Enable-TashgheelStartupApproved -Kind 'Run' -Name $script:TashgheelRunName) {
+      $cleared++
+      [void]$notes.Add('cleared the disabled switch on the run key entry')
+    }
+  }
+  if ($notes.Count -eq 0) { [void]$notes.Add('already registered and switched on, nothing to fix') }
+  return [pscustomobject]@{
+    Changed = $changed
+    DisabledCleared = $cleared
+    ShortcutOk = $shortcutOk
+    RunKeyOk = $runOk
+    Details = ($notes -join '; ')
+  }
+}
+
+# Append one line to autostart.txt, the file support reads, so a self-heal is
+# visible afterwards instead of being only in tray.log.
+function Add-TashgheelAutostartNote {
+  param([string]$Text)
+  try {
+    if (-not (Test-Path -LiteralPath $script:TashgheelHomeDir)) { New-Item -ItemType Directory -Force -Path $script:TashgheelHomeDir | Out-Null }
+    $file = Join-Path $script:TashgheelHomeDir 'autostart.txt'
+    Add-Content -LiteralPath $file -Value $Text -Encoding UTF8
+  } catch { }
+}
+
 function Test-TashgheelStartupEnabled {
   param([string]$InstallDir)
   if (Test-Path -LiteralPath (Get-TashgheelStartupShortcutPath)) { return $true }
@@ -155,7 +251,8 @@ function Wait-TashgheelAgent {
     Start-Sleep -Milliseconds 500
   }
   return $null
-}
+}
+
 
 function Test-TashgheelPortOpen {
   param([int]$Port, [int]$TimeoutMs = 1200)
