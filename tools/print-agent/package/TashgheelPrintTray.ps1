@@ -280,8 +280,8 @@ try {
     Invoke-Supervise
     try {
       # Two registry reads and a file check every few seconds: cheap enough to do
-       * on every tick, and it means a startup entry that disappears while the
-       * till is on is back before the next restart, not after it. */
+      # on every tick, and it means a startup entry that disappears while the
+      # till is on is back before the next restart, not after it.
       if (-not (Test-TashgheelStartupEnabled -InstallDir $script:AppDir)) {
         Write-TrayLog 'autostart self-heal: the startup entry went missing while running'
         $again = Repair-TashgheelStartup -InstallDir $script:AppDir
@@ -289,7 +289,14 @@ try {
         Write-TrayLog $line
         Add-TashgheelAutostartNote -Text $line
       }
-    } catch { }
+    } catch {
+      # Never again silently: a broken check here is invisible otherwise, and the
+      # only symptom is that autostart quietly stops being repaired.
+      if (-not $script:HealErrorLogged) {
+        $script:HealErrorLogged = $true
+        Write-TrayLog ('autostart check failed: ' + $_.Exception.Message)
+      }
+    }
   })
   $script:Timer.Start()
 
