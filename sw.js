@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v100-download-card-tidy';
+const CACHE_NAME = 'tashgheel-cache-v101-download-card-final';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
