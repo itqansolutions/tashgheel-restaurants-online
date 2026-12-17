@@ -279,15 +279,15 @@ try {
   $script:Timer.add_Tick({
     Invoke-Supervise
     try {
-      if (-not $script:NextAutostartCheck -or (Get-Date) -ge $script:NextAutostartCheck) {
-        $script:NextAutostartCheck = (Get-Date).AddMinutes(1)
-        if (-not (Test-TashgheelStartupEnabled -InstallDir $script:AppDir)) {
-          Write-TrayLog 'autostart self-heal: the startup entry went missing while running'
-          $again = Repair-TashgheelStartup -InstallDir $script:AppDir
-          $line = 'self-heal ' + (Get-Date).ToString('s') + ': ' + $again.Details
-          Write-TrayLog $line
-          Add-TashgheelAutostartNote -Text $line
-        }
+      # Two registry reads and a file check every few seconds: cheap enough to do
+       * on every tick, and it means a startup entry that disappears while the
+       * till is on is back before the next restart, not after it. */
+      if (-not (Test-TashgheelStartupEnabled -InstallDir $script:AppDir)) {
+        Write-TrayLog 'autostart self-heal: the startup entry went missing while running'
+        $again = Repair-TashgheelStartup -InstallDir $script:AppDir
+        $line = 'self-heal ' + (Get-Date).ToString('s') + ': ' + $again.Details
+        Write-TrayLog $line
+        Add-TashgheelAutostartNote -Text $line
       }
     } catch { }
   })
