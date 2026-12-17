@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tashgheel-cache-v99-download-the-print-program-inside-the-app';
+const CACHE_NAME = 'tashgheel-cache-v100-download-card-tidy';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

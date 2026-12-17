@@ -1514,13 +1514,13 @@ document.addEventListener('DOMContentLoaded', () => {
       head.appendChild(title);
       const pill = document.createElement('span');
       pill.id = 'printAgentVersion';
-      pill.className = 'ml-auto px-2 py-0.5 rounded-full bg-white border border-blue-100 text-[11px] font-bold text-slate-600';
+      pill.className = 'px-2 py-0.5 rounded-full bg-white border border-blue-100 text-[11px] font-bold text-slate-600';
       pill.textContent = agentT('version ', 'الإصدار ') + PRINT_AGENT_VERSION;
       head.appendChild(pill);
       card.appendChild(head);
 
       const what = document.createElement('p');
-      what.className = 'text-xs text-slate-600 leading-relaxed';
+      what.className = 'text-xs text-slate-600 leading-relaxed text-start';
       what.textContent = agentT(
         'Installs itself on this PC, starts with Windows, sits next to the clock in the tray, and pairs this till with the printer.',
         'بينزّل نفسه على الكمبيوتر ده، بيفتح لوحده مع ويندوز، أيقونته جنب الساعة، وبيوصل الكاشير بالطابعة.');
@@ -1543,7 +1543,7 @@ document.addEventListener('DOMContentLoaded', () => {
       card.appendChild(link);
 
       const hint = document.createElement('p');
-      hint.className = 'text-[11px] text-slate-500 leading-relaxed';
+      hint.className = 'text-[11px] text-slate-500 leading-relaxed text-start';
       hint.textContent = agentT(
         'If Windows shows the blue box, press More info then Run anyway. When it finishes, press "Set up printing".',
         'لو ويندوز طلّع الرسالة الزرقاء: اضغط More info ثم Run anyway. لما يخلص، اضغط "ظبط الطباعة".');
