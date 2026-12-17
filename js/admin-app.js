@@ -1530,6 +1530,9 @@ document.addEventListener('DOMContentLoaded', () => {
       link.id = 'printAgentDownload';
       link.href = PRINT_AGENT_DOWNLOAD_URL;
       link.setAttribute('download', '');
+      /* A new tab on purpose: on a till, the download must never replace the page
+       * that is in the middle of a shift. */
+      link.target = '_blank';
       link.rel = 'noopener';
       link.className = 'inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm transition-all active:scale-95 w-fit';
       const dlIcon = document.createElement('span');
