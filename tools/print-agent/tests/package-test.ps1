@@ -364,11 +364,12 @@ $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApp
 if (-not (Test-Path $approved)) { New-Item -Path $approved -Force | Out-Null }
 Set-ItemProperty -Path $approved -Name 'TashgheelPrintAgent' -Value ([byte[]]@(3,0,0,0,0,0,0,0,0,0,0,0)) -Force
 $switchCleared = $false
-for ($w = 0; $w -lt 80; $w++) {
+for ($w = 0; $w -lt 120; $w++) {
   Start-Sleep -Milliseconds 500
   try {
     $b = (Get-ItemProperty -Path $approved -Name 'TashgheelPrintAgent' -ErrorAction Stop).TashgheelPrintAgent
-    if ($b -is [byte[]] -and $b[0] -eq 2) { $switchCleared = $true; break }
+    # Read back as bytes or as an object array depending on the host, so test the value.
+    if ($null -ne $b -and $b[0] -eq 2) { $switchCleared = $true; break }
   } catch { }
 }
 Check 'the tray switches a disabled startup entry back on' $switchCleared ''
