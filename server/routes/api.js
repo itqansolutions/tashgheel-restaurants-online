@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const { returnOptions, planReturn } = require('../utils/returns');
 const {applyStock}=require('../utils/stock');
 const {DELIVERY_TICKET_PREFIX,openDeliveryInvoices,shiftCloseRefusal}=require('../utils/shift-close-guard');
+const {branchTimeZone,localDateKey,localDayStart}=require('../utils/businessDay');
+const {recordSaleInDailySummary}=require('../utils/dailySummary');
 const fs = require('fs').promises;
 const path = require('path');
 
@@ -362,6 +364,104 @@ router.get('/shifts/history', async (req, res) => {
     }
 });
 
+/* A shift is its own accounting unit: everything rung between opening and closing
+ * belongs to it, whatever the clock says. Sales are matched by shiftId - never by a
+ * date filter - so midnight can neither split a shift nor push its receipts into
+ * another day or another shift. The per-day rows below are only a reading of the
+ * shift's own window, never a boundary that decides what the shift owns. */
+async function buildShiftSummary(shift, timeZone) {
+    const [sales, expenses] = await Promise.all([
+        prisma.sale.findMany({ where: { shiftId: shift.id, tenantId: shift.tenantId }, include: { items: true }, orderBy: { date: 'asc' } }),
+        prisma.expense.findMany({ where: { shiftId: shift.id, tenantId: shift.tenantId }, orderBy: { date: 'asc' } })
+    ]);
+
+    const finished = sales.filter(s => s.status === 'finished');
+    const voids = sales.filter(s => s.status === 'void');
+    const refunds = sales.filter(s => s.status === 'refunded');
+    const stats = { cashTotal: 0, cardTotal: 0, mobileTotal: 0, splitCashTotal: 0, splitCardTotal: 0, talabatCashTotal: 0, talabatVisaTotal: 0, totalSales: 0 };
+    finished.forEach(s => {
+        if (s.method === 'cash') stats.cashTotal += s.total || 0;
+        else if (s.method === 'card') stats.cardTotal += s.total || 0;
+        else if (s.method === 'mobile') stats.mobileTotal += s.total || 0;
+        else if (s.method === 'talabat_cash') stats.talabatCashTotal += s.total || 0;
+        else if (s.method === 'talabat_visa') stats.talabatVisaTotal += s.total || 0;
+        else if (s.method === 'split') { stats.splitCashTotal += s.splitCash || 0; stats.splitCardTotal += s.splitCard || 0; }
+    });
+    stats.cashTotal += stats.splitCashTotal;
+    stats.cardTotal += stats.splitCardTotal;
+    stats.totalSales = stats.cashTotal + stats.cardTotal + stats.mobileTotal + stats.talabatCashTotal + stats.talabatVisaTotal;
+
+    const cashExpenses = expenses.filter(e => e.method === 'cash').reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    stats.cashExpenses = cashExpenses;
+
+    const byDay = new Map();
+    for (const sale of sales) {
+        const key = localDateKey(sale.date, timeZone);
+        const row = byDay.get(key) || { date: key, salesCount: 0, voidCount: 0, total: 0 };
+        if (sale.status === 'finished') { row.salesCount += 1; row.total += sale.total || 0; }
+        if (sale.status === 'void') row.voidCount += 1;
+        byDay.set(key, row);
+    }
+
+    const windowEnd = shift.closedAt || new Date();
+    const totals = {
+        ...stats,
+        expectedCash: (Number(shift.openingCash) || 0) + stats.cashTotal - cashExpenses,
+        salesCount: finished.length,
+        voidsCount: voids.length,
+        voidsValue: voids.reduce((sum, s) => sum + (s.total || 0), 0),
+        refundsCount: refunds.length,
+        refundsValue: refunds.reduce((sum, s) => sum + (s.total || 0), 0),
+        expensesTotal: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
+    };
+
+    return {
+        shift: {
+            id: shift.id, status: shift.status, branchId: shift.branchId,
+            openedAt: shift.openedAt, closedAt: shift.closedAt,
+            openingCash: shift.openingCash, closingCash: shift.closingCash,
+            expectedCash: shift.expectedCash, difference: shift.difference,
+            notes: shift.notes || '', cashier: shift.cashier || null
+        },
+        window: {
+            openedAt: shift.openedAt,
+            closedAt: shift.closedAt,
+            open: shift.status === 'open',
+            hours: Math.round(((new Date(windowEnd).getTime() - new Date(shift.openedAt).getTime()) / 3600000) * 100) / 100,
+            timeZone: timeZone || 'Africa/Cairo'
+        },
+        totals,
+        byDay: [...byDay.values()].sort((a, b) => String(a.date).localeCompare(String(b.date))),
+        sales: sales.map(s => ({
+            id: s.id, receiptNo: s.receiptNo, date: s.date, total: s.total, subtotal: s.subtotal,
+            method: s.method, status: s.status, orderType: s.orderType, source: s.source,
+            cashier: s.cashier, tableName: s.tableName, note: s.note || '',
+            customer: s.customer && s.customer.name ? s.customer.name : null
+        })),
+        expenses: expenses.map(e => ({ id: e.id, date: e.date, description: e.description, amount: e.amount, method: e.method })),
+        note: 'The shift covers every receipt linked to it between opening and closing. The calendar day never splits it or moves its receipts.'
+    };
+}
+
+// 1.3 Shift Summary - one shift, one report, no day boundary.
+router.get('/shifts/:id/summary', async (req, res) => {
+    try {
+        const shift = await prisma.shift.findFirst({
+            where: { id: req.params.id, tenantId: req.tenantId },
+            include: { cashier: { select: { username: true, fullName: true } } }
+        });
+        if (!shift) return res.status(404).json({ error: 'Shift not found' });
+        const cashiers = Array.isArray(shift.cashiers) ? shift.cashiers : [];
+        const ownShift = shift.cashierId === req.userId || cashiers.includes(req.userId);
+        const branchWide = ['admin', 'SUPER_ADMIN', 'manager'].includes(req.user.role) || shift.branchId === req.branchId;
+        if (!branchWide && !ownShift) return res.status(403).json({ error: 'FORBIDDEN', msg: 'Branch access denied' });
+        const branch = await prisma.branch.findUnique({ where: { id: shift.branchId } }).catch(() => null);
+        res.json(await buildShiftSummary(shift, branchTimeZone(branch)));
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // 2. Open Shift
 router.post('/shifts/open', async (req, res) => {
     try {
@@ -451,60 +551,29 @@ router.post('/shifts/close', async (req, res) => {
             });
         }
 
-        // Manual grouping for different methods
-        const salesByMethod = await prisma.sale.groupBy({
-            by: ['method'],
-            where: { shiftId: shift.id, status: 'finished' },
-            _sum: { total: true, splitCash: true, splitCard: true }
-        });
-
-        const stats = { cashTotal: 0, cardTotal: 0, mobileTotal: 0, splitCashTotal: 0, splitCardTotal: 0, talabatCashTotal: 0, talabatVisaTotal: 0, totalSales: 0 };
-        salesByMethod.forEach(m => {
-            if (m.method === 'cash') stats.cashTotal += m._sum.total || 0;
-            if (m.method === 'card') stats.cardTotal += m._sum.total || 0;
-            if (m.method === 'mobile') stats.mobileTotal += m._sum.total || 0;
-            if (m.method === 'talabat_cash') stats.talabatCashTotal += m._sum.total || 0;
-            if (m.method === 'talabat_visa') stats.talabatVisaTotal += m._sum.total || 0;
-            if (m.method === 'split') {
-                stats.splitCashTotal += m._sum.splitCash || 0;
-                stats.splitCardTotal += m._sum.splitCard || 0;
-            }
-        });
-
-        // Calculate cash expenses registered during the shift
-        const expensesAggregate = await prisma.expense.aggregate({
-            where: { shiftId: shift.id, method: 'cash' },
-            _sum: { amount: true }
-        });
-        const cashExpenses = expensesAggregate._sum.amount || 0;
-        stats.cashExpenses = cashExpenses;
-
-        // Combine split portions
-        stats.cashTotal += stats.splitCashTotal;
-        stats.cardTotal += stats.splitCardTotal;
-        stats.totalSales = stats.cashTotal + stats.cardTotal + stats.mobileTotal + stats.talabatCashTotal + stats.talabatVisaTotal;
-
-        const voidsCount = await prisma.sale.count({
-            where: { shiftId: shift.id, status: 'void' }
-        });
-        const voidsSum = await prisma.sale.aggregate({
-            where: { shiftId: shift.id, status: 'void' },
-            _sum: { total: true }
-        });
-
-        const expectedCash = shift.openingCash + stats.cashTotal - cashExpenses;
+        // The shift's own window decides what it took: every receipt linked to it,
+        // whatever day it was rung on. No date filter is applied here, so a shift that
+        // runs past midnight closes with all of its sales in one figure.
+        const branchRow = await prisma.branch.findUnique({ where: { id: shift.branchId } }).catch(() => null);
+        const timeZone = branchTimeZone(branchRow);
+        const summary = await buildShiftSummary(shift, timeZone);
+        const t = summary.totals;
+        const expectedCash = t.expectedCash;
+        const closedAt = new Date();
 
         const updateData = {
-            closedAt: new Date(),
+            closedAt,
             status: 'closed',
             closingCash: parseFloat(closingCash || 0),
             expectedCash: expectedCash,
             difference: parseFloat(closingCash || 0) - expectedCash,
             notes: notes || "",
             totals: {
-                ...stats,
-                voidsCount,
-                voidsValue: voidsSum._sum.total || 0
+                cashTotal: t.cashTotal, cardTotal: t.cardTotal, mobileTotal: t.mobileTotal,
+                splitCashTotal: t.splitCashTotal, splitCardTotal: t.splitCardTotal,
+                talabatCashTotal: t.talabatCashTotal, talabatVisaTotal: t.talabatVisaTotal,
+                totalSales: t.totalSales, cashExpenses: t.cashExpenses,
+                voidsCount: t.voidsCount, voidsValue: t.voidsValue
             }
         };
 
@@ -518,7 +587,12 @@ router.post('/shifts/close', async (req, res) => {
             data: updateData
         });
 
-        res.json({ success: true, shift: closedShift });
+        // The close hands back the same report the shift screen shows, so the cashier,
+        // the owner and the printout all read one window: opened -> closed.
+        summary.shift = { ...summary.shift, status: closedShift.status, closedAt: closedShift.closedAt, closingCash: closedShift.closingCash, expectedCash: closedShift.expectedCash, difference: closedShift.difference };
+        summary.window = { ...summary.window, closedAt: closedShift.closedAt, open: false, hours: Math.round(((new Date(closedShift.closedAt).getTime() - new Date(shift.openedAt).getTime()) / 3600000) * 100) / 100 };
+
+        res.json({ success: true, shift: closedShift, summary });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -533,22 +607,53 @@ function stableStringify(value) {
 
 // === SALES ===
 
+/* A receipt keeps the moment it was rung when the till reports one and it is credible:
+ * not in the future, not before the shift it names opened, and not a replay so old it
+ * cannot be the same shift. Anything else falls back to now, as before. */
+function rungAtWithinShift(value, shift) {
+    const at = value ? new Date(value) : null;
+    if (!at || isNaN(at.getTime())) return new Date();
+    const now = Date.now();
+    const opened = new Date(shift.openedAt).getTime();
+    if (at.getTime() > now + 60 * 1000) return new Date();
+    if (at.getTime() < opened - 60 * 1000) return new Date();
+    if (now - at.getTime() > 72 * 3600 * 1000) return new Date();
+    return at;
+}
+
 router.post('/sales', async (req, res) => {
     try {
         const saleData = req.body;
         if (!saleData || !saleData.items) return res.status(400).json({ error: 'Invalid Sale Data' });
         const requestHash = crypto.createHash('sha256').update(stableStringify(saleData)).digest('hex');
-        let activeShift = await prisma.shift.findFirst({
-            where: {
-                tenantId: req.tenantId,
-                branchId: req.branchId,
-                status: 'open',
-                OR: [
-                    { cashierId: req.userId },
-                    { cashiers: { path: [], array_contains: req.userId } }
-                ]
+        /* A till that lost its connection queues the sale and replays it later. The
+         * receipt belongs to the shift it was rung in and to the moment it was rung -
+         * not to whatever shift is open when the replay arrives. Without this, a sale
+         * rung at 23:50 and replayed at 00:10 landed in the next shift and the next day. */
+        let activeShift = null;
+        if (saleData.shiftId) {
+            const named = await prisma.shift.findFirst({
+                where: { id: String(saleData.shiftId), tenantId: req.tenantId, branchId: req.branchId, status: 'open' }
+            });
+            const members = named && Array.isArray(named.cashiers) ? named.cashiers : [];
+            if (named && (named.cashierId === req.userId || members.includes(req.userId) || ['admin', 'SUPER_ADMIN', 'manager'].includes(req.user.role))) {
+                activeShift = named;
             }
-        });
+        }
+
+        if (!activeShift) {
+            activeShift = await prisma.shift.findFirst({
+                where: {
+                    tenantId: req.tenantId,
+                    branchId: req.branchId,
+                    status: 'open',
+                    OR: [
+                        { cashierId: req.userId },
+                        { cashiers: { path: [], array_contains: req.userId } }
+                    ]
+                }
+            });
+        }
 
         // Fallback: If no shift specifically assigned to this user, check for any open shift in this branch
         if (!activeShift) {
@@ -562,6 +667,10 @@ router.post('/sales', async (req, res) => {
         }
 
         if (!activeShift) return res.status(403).json({ error: 'No open shift found. Please open or join a shift first.' });
+
+        // The moment the receipt was rung, when the till says so and it is credible:
+        // not in the future, not before the shift opened, not a stale replay.
+        const rungAt = rungAtWithinShift(saleData.date, activeShift);
 
         // Server owns stock and cost snapshots. No client-side financial writes.
         const stockWarnings = [];
@@ -602,7 +711,7 @@ router.post('/sales', async (req, res) => {
                     customer: saleData.customer || {},
                     source: saleData.source || 'pos',
                     aggregatorOrderId: saleData.aggregatorOrderId,
-                    date: new Date(),
+                    date: rungAt,
                     items: {
                         create: saleData.items.map(item => ({
                             productId: String(item.id),
@@ -802,42 +911,15 @@ router.patch('/sales/:id', async (req, res) => {
 async function updateDailySummary(req, result) {
     try {
         const branch = await prisma.branch.findUnique({ where: { id: req.branchId } });
-        const timezone = branch?.settings?.timezone || 'Africa/Cairo';
-        const dateStr = new Date().toLocaleDateString('en-CA', { timeZone: timezone });
-
-        const isVoid = result.status === 'void';
-        const isRefund = result.status === 'refunded';
-
-        const costTotal = Array.isArray(result.items) ? result.items.reduce((sum, i) => sum + ((i.cost || 0) * (i.qty || 0)), 0) : 0;
-
-        await prisma.dailySummary.upsert({
-            where: { tenantId_branchId_date: { tenantId: req.tenantId, branchId: req.branchId, date: dateStr } },
-            update: {
-                totalRevenue: { increment: (isVoid || isRefund) ? 0 : result.total },
-                totalOrders: { increment: (isVoid || isRefund) ? 0 : 1 },
-                totalDiscount: { increment: (isVoid || isRefund) ? 0 : (result.discount || 0) },
-                totalTax: { increment: (isVoid || isRefund) ? 0 : (result.tax || 0) },
-                totalCost: { increment: (isVoid || isRefund) ? 0 : costTotal },
-                voidsCount: { increment: isVoid ? 1 : 0 },
-                voidsValue: { increment: isVoid ? result.total : 0 },
-                cashTotal: { increment: (!isVoid && !isRefund && result.method === 'cash') ? result.total : 0 },
-                cardTotal: { increment: (!isVoid && !isRefund && result.method === 'card') ? result.total : 0 },
-                mobileTotal: { increment: (!isVoid && !isRefund && result.method === 'mobile') ? result.total : 0 },
-            },
-            create: {
-                tenantId: req.tenantId,
-                branchId: req.branchId,
-                date: dateStr,
-                totalRevenue: (isVoid || isRefund) ? 0 : result.total,
-                totalOrders: (isVoid || isRefund) ? 0 : 1,
-                totalDiscount: (isVoid || isRefund) ? 0 : (result.discount || 0) ,
-                totalTax: (isVoid || isRefund) ? 0 : (result.tax || 0),
-                totalCost: (isVoid || isRefund) ? 0 : costTotal,
-                voidsCount: isVoid ? 1 : 0,
-                voidsValue: isVoid ? result.total : 0,
-                mobileTotal: (!isVoid && !isRefund && result.method === 'mobile') ? result.total : 0
-            }
-        });
+        // The receipt's own moment picks the day (on the branch clock), not the moment
+        // this write happens: a sale replayed from a till that lost its connection
+        // after midnight still belongs to the day it was rung.
+        await recordSaleInDailySummary(prisma, {
+            ...result,
+            tenantId: req.tenantId,
+            branchId: req.branchId,
+            items: result.items || []
+        }, branchTimeZone(branch));
     } catch (e) { console.error('Summary Update Error:', e); }
 }
 
@@ -1430,9 +1512,12 @@ router.get('/reports/live', async (req, res) => {
         
         const timezone = branch.settings?.timezone || 'Africa/Cairo';
         
-        // Get start of today in branch timezone, converted to UTC
-        const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: timezone });
-        const today = new Date(todayStr + 'T00:00:00Z'); // Note: This is an approximation, but better than UTC 00:00
+        // Start of today on the branch's own clock, converted to the real instant.
+        // Reading the date string back as UTC midnight shifted the boundary by the
+        // UTC offset (02:00 in Cairo), so sales rung just after midnight were counted
+        // into the previous day.
+        const todayStr = localDateKey(new Date(), timezone);
+        const today = localDayStart(todayStr, timezone);
 
         const filter = { tenantId, date: { gte: today }, status: 'finished' };
         if (branchId && branchId !== 'all') filter.branchId = branchId;

@@ -5,6 +5,8 @@ const {snapshotItems,readCatalog}=require('../utils/catalog');
 const {recipeLines}=require('../utils/recipes');
 const {applyStock}=require('../utils/stock');
 const {nextOrderNo}=require('../utils/orderNumbers');
+const {branchTimeZone}=require('../utils/businessDay');
+const {recordSaleInDailySummary}=require('../utils/dailySummary');
 const router=express.Router();
 const PREFIX='kitchen_draft_v1:';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -195,9 +197,9 @@ router.post('/:id/close',async(req,res)=>{const stockWarnings=[];try{const resul
  const receiptNo=d.orderNo||await nextOrderNo(tx,req.tenantId,shift.id);
  const sale=await tx.sale.create({data:{id:'REC-KOT-'+d.id,receiptNo,tenantId:req.tenantId,branchId:req.branchId,cashier:req.user?.username||req.userId||'cashier',salesman:d.salesman,shiftId:shift.id,total:d.total,subtotal:d.subtotal,discount:d.discount,tax:d.tax,deliveryFee:d.deliveryFee,method:tender.method,splitCash:tender.splitCash,splitCard:tender.splitCard,orderType:d.orderType,customer:d.customer||{},note:d.note,status:'finished',kitchenStatus:d.kitchenStatus==='ready'?'completed':d.kitchenStatus,source:'pos',items:{create:items.map(i=>({id:i.saleItemId,productId:String(i.id),productCode:i.code,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note,discountType:i.discount?.type||'none',discountValue:i.discount?.value||0}))}},include:{items:true}});
  const movements=await applyStock(tx,req.tenantId,req.branchId,items,stockWarnings);await tx.auditLog.create({data:{tenantId:req.tenantId,branchId:req.branchId,userId:req.userId,action:'SALE_CREATE',details:{saleId:sale.id,kitchenDraftId:d.id,total:sale.total,movements,stockWarnings},ipAddress:req.ip}});
- const branch=await tx.branch.findUnique({where:{id:req.branchId}});const date=new Date().toLocaleDateString('en-CA',{timeZone:branch?.settings?.timezone||'Africa/Cairo'});
- const summary={totalRevenue:sale.total,totalOrders:1,totalDiscount:sale.discount,totalTax:sale.tax,totalCost:sale.items.reduce((s,i)=>s+i.cost*i.qty,0),cashTotal:sale.method==='cash'?sale.total:sale.method==='split'?sale.splitCash:0,cardTotal:sale.method==='card'?sale.total:sale.method==='split'?sale.splitCard:0,mobileTotal:sale.method==='mobile'?sale.total:0};
- await tx.dailySummary.upsert({where:{tenantId_branchId_date:{tenantId:req.tenantId,branchId:req.branchId,date}},create:{tenantId:req.tenantId,branchId:req.branchId,date,...summary},update:Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,{increment:v}]))});
+ const branch=await tx.branch.findUnique({where:{id:req.branchId}});
+ // The receipt's own moment and method pick the day, the same way the POS sale does.
+ await recordSaleInDailySummary(tx,sale,branchTimeZone(branch));
  d.status='closed';d.saleId=sale.id;d.closedAt=new Date().toISOString();d.closeHash=closeHash;d.version++;await save(tx,req,d);return {success:true,sale:receipt(sale,d)};});res.json({...result,stockWarnings});}catch(e){res.status(e.status||500).json({error:e.message});}});
 // No post-preparation cancellation/waste policy is implied or implemented.
 module.exports=router;

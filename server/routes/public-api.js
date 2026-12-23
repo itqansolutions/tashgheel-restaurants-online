@@ -247,6 +247,9 @@ router.post('/order', async (req, res) => {
                 // POS order types use take_away; the store link sends "takeaway".
                 orderType: storeOrderType,
                 source: 'online_store',
+                // A store order rung while a shift is open belongs to that shift, so it is
+                // part of the shift's report and not a receipt that belongs to no one.
+                shiftId: openShift ? openShift.id : null,
                 status: 'pending',
                 kitchenStatus: 'pending',
                 method: 'cash',
