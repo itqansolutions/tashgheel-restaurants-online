@@ -1060,11 +1060,12 @@
                     <th class="px-4 py-3 text-right">Actual Drawer</th>
                     <th class="px-4 py-3 text-right">Discrepancy</th>
                     <th class="px-4 py-3">Notes</th>
+                    <th class="px-4 py-3 text-center">تقرير الوردية</th>
                   </tr>
                 </thead>
                 <tbody id="shift-history-table-body" class="divide-y divide-slate-100 text-slate-600">
                   <tr>
-                    <td colspan="8" class="px-4 py-8 text-center text-slate-400">Loading shift history...</td>
+                    <td colspan="9" class="px-4 py-8 text-center text-slate-400">Loading shift history...</td>
                   </tr>
                 </tbody>
               </table>
@@ -1074,6 +1075,25 @@
 
       </div>
     </main>
+  </div>
+
+  <!-- Shift report: one shift, one window, from opening to closing -->
+  <div id="shiftReportModal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" dir="rtl">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-bold text-slate-800" id="shiftReportTitle">تقرير الوردية</h2>
+          <p class="text-xs text-slate-500 mt-0.5" id="shiftReportWindow"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="printShiftReport()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">طباعة</button>
+          <button type="button" onclick="closeShiftReport()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white">إغلاق</button>
+        </div>
+      </div>
+      <div class="p-4 overflow-y-auto" id="shiftReportBody">
+        <p class="text-sm text-slate-400">جارِ التحميل…</p>
+      </div>
+    </div>
   </div>
 
   <script src="js/web-adapter.js"></script>

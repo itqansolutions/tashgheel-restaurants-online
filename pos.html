@@ -618,7 +618,10 @@
   <div id="closeShiftModal" class="modal">
     <div class="modal-content">
       <h2 class="text-xl font-bold mb-4">🔒 Close Shift</h2>
-      <div class="bg-gray-50 p-4 rounded-lg text-left mb-4 text-sm">
+            <!-- The shift runs from opening to closing, not from midnight to midnight:
+           the cashier sees the real window before counting the drawer. -->
+      <div id="shiftWindowLine" class="text-[11px] text-slate-500 mb-3 text-left" dir="auto"></div>
+<div class="bg-gray-50 p-4 rounded-lg text-left mb-4 text-sm">
         <div class="flex justify-between mb-2"><span>Opening:</span> <strong id="statOpeningCash">0.00</strong></div>
         <div class="flex justify-between mb-2"><span>Sales (Cash):</span> <strong id="statNetSales">0.00</strong></div>
         <div class="flex justify-between mb-2"><span>Cash Expenses:</span> <strong id="statCashExpenses">0.00</strong></div>
