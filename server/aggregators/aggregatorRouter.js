@@ -19,6 +19,8 @@ const branchScope = require('../middleware/branchScope');
 const roleGuard = require('../middleware/roleGuard');
 const rateLimit = require('express-rate-limit');
 const { mapToSale, enrichItemCosts } = require('./aggregatorMapper');
+const {branchTimeZone}=require('../utils/businessDay');
+const {recordSaleInDailySummary}=require('../utils/dailySummary');
 const {
     encryptCredentials,
     decryptCredentials,
@@ -189,7 +191,11 @@ router.post('/orders/:id/accept', async (req, res) => {
              * above, so two accepted orders cannot take the same number. */
             const openShift=await tx.shift.findFirst({where:{tenantId:req.tenantId,branchId:req.branchId,status:'open'}});
             const receiptNo=await nextOrderNo(tx,req.tenantId,openShift?openShift.id:null);
-            await tx.sale.create({data:{id:nextId,receiptNo,tenantId:req.tenantId,branchId:req.branchId,subtotal:saleData.subtotal,tax:saleData.tax,deliveryFee:saleData.deliveryFee,total:saleData.total,orderType:saleData.orderType,source:'aggregator',aggregatorOrderId:order.id,status:'finished',kitchenStatus:'pending',method:saleData.method,date:new Date(),customer:saleData.customer,items:{create:saleData.items.map(i=>({productId:String(i.id),productCode:i.productCode,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note}))}}});
+            /* The order belongs to the shift that was open when it was accepted: an
+             * aggregator receipt used to be linked to no shift at all, so it never
+             * appeared in any shift's report and only existed in the day totals. */
+            const created=await tx.sale.create({data:{id:nextId,receiptNo,tenantId:req.tenantId,branchId:req.branchId,shiftId:openShift?openShift.id:null,subtotal:saleData.subtotal,tax:saleData.tax,deliveryFee:saleData.deliveryFee,total:saleData.total,orderType:saleData.orderType,source:'aggregator',aggregatorOrderId:order.id,status:'finished',kitchenStatus:'pending',method:saleData.method,date:new Date(),customer:saleData.customer,items:{create:saleData.items.map(i=>({productId:String(i.id),productCode:i.productCode,name:i.name,qty:i.qty,price:i.price,cost:i.cost,note:i.note}))}},include:{items:true}});
+            await recordSaleInDailySummary(tx,created,branchTimeZone(branch));
             const movements=await applyStock(tx,req.tenantId,req.branchId,saleData.items);
             await tx.auditLog.create({data:{tenantId:req.tenantId,branchId:req.branchId,userId:req.userId,action:'SALE_CREATE',details:{saleId:nextId,aggregatorOrderId:order.id,movements},ipAddress:req.ip}});
             await tx.aggregatorOrder.update({where:{id:order.id},data:{status:AGGREGATOR_STATUSES.ACCEPTED,statusHistory:[...(Array.isArray(order.statusHistory)?order.statusHistory:[]),{status:AGGREGATOR_STATUSES.ACCEPTED,at:new Date(),note:'Mapped to Sale '+nextId}],mappedSaleId:nextId}});
