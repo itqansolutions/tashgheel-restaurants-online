@@ -637,6 +637,19 @@ async function closeShiftFlow() {
   const s = statsResult.shift;
   document.getElementById('statOpeningCash').textContent = s.openingCash.toFixed(2);
 
+  /* The shift belongs to no calendar day: it started when it was opened and it ends
+   * when it is closed here. Showing the window stops a cashier closing after midnight
+   * from believing the till cut the shift at 12. */
+  const windowLine = document.getElementById('shiftWindowLine');
+  if (windowLine) {
+    const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+    const from = formatShiftTime(s.openedAt);
+    const hours = Math.max(0, (Date.now() - new Date(s.openedAt).getTime()) / 3600000);
+    windowLine.textContent = ar
+      ? `الوردية من ${from} لحد دلوقتي (${hours.toFixed(1)} ساعة) — بتقفل بوقتها، مش بنص الليل.`
+      : `Shift from ${from} until now (${hours.toFixed(1)} h) - it closes with its own end, not at midnight.`;
+  }
+
   // We'll calculate Expected based on current session if available, 
   // or add a 'getShiftStats' endpoint. For now, we'll use a placeholder or zero.
   // IDEAL: Backend should provide 'currentTotals' in getCurrentShift()

@@ -1654,7 +1654,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       tableBody.innerHTML = `
         <tr>
-          <td colspan="8" class="px-4 py-8 text-center text-slate-400">Loading shift history...</td>
+          <td colspan="9" class="px-4 py-8 text-center text-slate-400">Loading shift history...</td>
         </tr>
       `;
 
@@ -1662,7 +1662,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!shifts || shifts.length === 0) {
         tableBody.innerHTML = `
           <tr>
-            <td colspan="8" class="px-4 py-8 text-center text-slate-400">No shifts found in history.</td>
+            <td colspan="9" class="px-4 py-8 text-center text-slate-400">No shifts found in history.</td>
           </tr>
         `;
         return;
@@ -1705,6 +1705,10 @@ document.addEventListener('DOMContentLoaded', () => {
           <td class="px-4 py-3 text-right font-mono">${actual}</td>
           <td class="px-4 py-3 text-right font-mono">${diffHtml}</td>
           <td class="px-4 py-3 max-w-[200px] truncate" title="${notes}">${notes}</td>
+          <td class="px-4 py-3 text-center">
+            <button type="button" onclick="openShiftReport('${shift.id}')"
+              class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 whitespace-nowrap">تقرير</button>
+          </td>
         `;
         tableBody.appendChild(row);
       });
@@ -1712,10 +1716,141 @@ document.addEventListener('DOMContentLoaded', () => {
       console.error('Failed to load shift history:', e);
       tableBody.innerHTML = `
         <tr>
-          <td colspan="8" class="px-4 py-8 text-center text-rose-500 font-semibold">Failed to load shifts: ${e.message}</td>
+          <td colspan="9" class="px-4 py-8 text-center text-rose-500 font-semibold">Failed to load shifts: ${e.message}</td>
         </tr>
       `;
     }
+  };
+
+  /* === Shift report ===
+   * A shift is its own unit: the report covers the whole window from opening to
+   * closing, whatever the calendar day. Sales come from the server by shift id, so a
+   * receipt rung after midnight is in this shift and in no other. */
+  const shiftReportState = { summary: null };
+
+  const shiftReportText = (en, ar) => ((localStorage.getItem('pos_language') || 'en') === 'ar' ? ar : en);
+  const shiftMoney = (v) => (Number(v) || 0).toFixed(2);
+  const shiftWhen = (iso) => iso ? new Date(iso).toLocaleString((localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : undefined) : '—';
+
+  window.closeShiftReport = function () {
+    const modal = document.getElementById('shiftReportModal');
+    if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+  };
+
+  window.openShiftReport = async function (shiftId) {
+    const modal = document.getElementById('shiftReportModal');
+    const body = document.getElementById('shiftReportBody');
+    const windowLine = document.getElementById('shiftReportWindow');
+    if (!modal || !body) return;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    body.innerHTML = `<p class="text-sm text-slate-400">${shiftReportText('Loading…', 'جارِ التحميل…')}</p>`;
+    if (windowLine) windowLine.textContent = '';
+    try {
+      const summary = await window.apiFetch('/shifts/' + shiftId + '/summary');
+      if (!summary || !summary.totals) throw new Error(shiftReportText('The shift report is unavailable', 'تقرير الوردية مش متاح'));
+      shiftReportState.summary = summary;
+      const t = summary.totals;
+      const w = summary.window;
+      const cashier = (summary.shift.cashier && (summary.shift.cashier.fullName || summary.shift.cashier.username)) || '—';
+      if (windowLine) {
+        windowLine.textContent = shiftReportText(
+          `Opened ${shiftWhen(w.openedAt)} → ${w.open ? 'still open' : 'closed ' + shiftWhen(w.closedAt)} · ${w.hours} h · cashier ${cashier}`,
+          `من ${shiftWhen(w.openedAt)} إلى ${w.open ? 'لسه مفتوحة' : shiftWhen(w.closedAt)} · ${w.hours} ساعة · الكاشير ${cashier}`
+        );
+      }
+      const stat = (label, value, tone) => `<div class="rounded-lg border border-slate-200 p-3">
+          <div class="text-[10px] font-bold text-slate-500 mb-1">${label}</div>
+          <div class="text-lg font-black ${tone || 'text-slate-800'}">${value}</div>
+        </div>`;
+      const salesRows = (summary.sales || []).map(s => `<tr class="border-b border-slate-100">
+          <td class="py-1.5 px-2 font-mono">${s.receiptNo || '—'}</td>
+          <td class="py-1.5 px-2 whitespace-nowrap">${shiftWhen(s.date)}</td>
+          <td class="py-1.5 px-2">${s.orderType || ''}${s.tableName ? ' · ' + s.tableName : ''}</td>
+          <td class="py-1.5 px-2">${s.method || ''}</td>
+          <td class="py-1.5 px-2">${s.cashier || ''}</td>
+          <td class="py-1.5 px-2 text-center ${s.status === 'finished' ? 'text-emerald-700' : 'text-rose-600'}">${s.status === 'finished' ? shiftReportText('done', 'مكتملة') : (s.status === 'void' ? shiftReportText('void', 'ملغية') : shiftReportText('returned', 'مرتجعة'))}</td>
+          <td class="py-1.5 px-2 text-left font-mono">${shiftMoney(s.total)}</td>
+        </tr>`).join('');
+      const dayRows = (summary.byDay || []).map(d => `<tr class="border-b border-slate-100">
+          <td class="py-1 px-2 font-mono">${d.date}</td>
+          <td class="py-1 px-2 text-center">${d.salesCount}</td>
+          <td class="py-1 px-2 text-center">${d.voidCount}</td>
+          <td class="py-1 px-2 text-left font-mono">${shiftMoney(d.total)}</td>
+        </tr>`).join('');
+      body.innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+          ${stat(shiftReportText('Shift sales', 'مبيعات الوردية'), shiftMoney(t.totalSales), 'text-emerald-700')}
+          ${stat(shiftReportText('Receipts', 'عدد الفواتير'), t.salesCount)}
+          ${stat(shiftReportText('Cash', 'نقدي'), shiftMoney(t.cashTotal))}
+          ${stat(shiftReportText('Card', 'بطاقة'), shiftMoney(t.cardTotal))}
+          ${stat(shiftReportText('Mobile', 'موبايل'), shiftMoney(t.mobileTotal))}
+          ${stat(shiftReportText('Delivery apps', 'تطبيقات التوصيل'), shiftMoney((t.talabatCashTotal || 0) + (t.talabatVisaTotal || 0)))}
+          ${stat(shiftReportText('Cash expenses', 'مصروفات نقدية'), shiftMoney(t.cashExpenses))}
+          ${stat(shiftReportText('Expected drawer', 'المتوقع في الدرج'), shiftMoney(t.expectedCash), 'text-blue-700')}
+          ${summary.shift.closedAt ? stat(shiftReportText('Counted drawer', 'العدّ الفعلي'), shiftMoney(summary.shift.closingCash)) : ''}
+          ${summary.shift.closedAt ? stat(shiftReportText('Difference', 'الفرق'), shiftMoney(summary.shift.difference), Math.abs(Number(summary.shift.difference) || 0) < 0.005 ? 'text-emerald-700' : 'text-rose-600') : ''}
+          ${stat(shiftReportText('Voided', 'ملغية'), `${t.voidsCount} · ${shiftMoney(t.voidsValue)}`, 'text-rose-600')}
+          ${stat(shiftReportText('Opening cash', 'النقدية الافتتاحية'), shiftMoney(summary.shift.openingCash))}
+        </div>
+        <p class="text-[11px] text-slate-500 mb-3">${shiftReportText(
+          'Every receipt rung between opening and closing is in this shift. Midnight does not split it and does not move a receipt to another day.',
+          'كل فاتورة اتضربت بين فتح الوردية وقفلها محسوبة هنا. نص الليل مش بيقسمها ومش بينقل فاتورة ليوم تاني.')}</p>
+        <h3 class="font-bold text-sm text-slate-700 mb-1">${shiftReportText('The shift by day (for reading only)', 'توزيع الوردية على الأيام (للعرض فقط)')}</h3>
+        <table class="w-full text-xs mb-4">
+          <thead><tr class="bg-slate-50 text-slate-500"><th class="py-1 px-2 text-right">${shiftReportText('Day', 'اليوم')}</th><th class="py-1 px-2">${shiftReportText('Receipts', 'فواتير')}</th><th class="py-1 px-2">${shiftReportText('Voided', 'ملغية')}</th><th class="py-1 px-2 text-left">${shiftReportText('Total', 'الإجمالي')}</th></tr></thead>
+          <tbody>${dayRows || `<tr><td colspan="4" class="py-2 px-2 text-slate-400">${shiftReportText('No receipts in this shift', 'مفيش فواتير في الوردية دي')}</td></tr>`}</tbody>
+        </table>
+        <h3 class="font-bold text-sm text-slate-700 mb-1">${shiftReportText('Receipts in the shift', 'فواتير الوردية')}</h3>
+        <table class="w-full text-xs">
+          <thead><tr class="bg-slate-50 text-slate-500">
+            <th class="py-1 px-2 text-right">${shiftReportText('No.', 'رقم')}</th>
+            <th class="py-1 px-2 text-right">${shiftReportText('Time', 'الوقت')}</th>
+            <th class="py-1 px-2 text-right">${shiftReportText('Type', 'النوع')}</th>
+            <th class="py-1 px-2 text-right">${shiftReportText('Method', 'الطريقة')}</th>
+            <th class="py-1 px-2 text-right">${shiftReportText('Cashier', 'الكاشير')}</th>
+            <th class="py-1 px-2">${shiftReportText('Status', 'الحالة')}</th>
+            <th class="py-1 px-2 text-left">${shiftReportText('Total', 'الإجمالي')}</th>
+          </tr></thead>
+          <tbody>${salesRows || `<tr><td colspan="7" class="py-2 px-2 text-slate-400">${shiftReportText('No receipts in this shift', 'مفيش فواتير في الوردية دي')}</td></tr>`}</tbody>
+        </table>`;
+    } catch (e) {
+      body.innerHTML = `<p class="text-sm text-rose-600 font-semibold">${e.message}</p>`;
+    }
+  };
+
+  window.printShiftReport = function () {
+    const summary = shiftReportState.summary;
+    if (!summary || !summary.totals) return;
+    const t = summary.totals;
+    const w = summary.window;
+    const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
+    const L = (en, arText) => (ar ? arText : en);
+    const rows = (summary.sales || []).map(s => `<tr><td>${s.receiptNo || ''}</td><td>${shiftWhen(s.date)}</td><td>${s.orderType || ''}</td><td>${s.method || ''}</td><td>${shiftMoney(s.total)}</td></tr>`).join('');
+    const html = `
+      <div style="font-family:Arial,sans-serif;direction:${ar ? 'rtl' : 'ltr'}">
+        <h2 style="margin:0 0 4px">${L('Shift report', 'تقرير الوردية')}</h2>
+        <div style="font-size:12px;color:#555;margin-bottom:10px">
+          ${L('From', 'من')} ${shiftWhen(w.openedAt)} ${L('to', 'إلى')} ${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)} · ${w.hours} ${L('hours', 'ساعة')}
+        </div>
+        <table style="width:100%;font-size:12px;margin-bottom:8px">
+          <tr><td>${L('Shift sales', 'مبيعات الوردية')}</td><td style="text-align:${ar ? 'left' : 'right'}"><b>${shiftMoney(t.totalSales)}</b></td></tr>
+          <tr><td>${L('Receipts', 'عدد الفواتير')}</td><td style="text-align:${ar ? 'left' : 'right'}">${t.salesCount}</td></tr>
+          <tr><td>${L('Cash', 'نقدي')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.cashTotal)}</td></tr>
+          <tr><td>${L('Card', 'بطاقة')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.cardTotal)}</td></tr>
+          <tr><td>${L('Mobile', 'موبايل')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.mobileTotal)}</td></tr>
+          <tr><td>${L('Delivery apps', 'تطبيقات التوصيل')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney((t.talabatCashTotal || 0) + (t.talabatVisaTotal || 0))}</td></tr>
+          <tr><td>${L('Cash expenses', 'مصروفات نقدية')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.cashExpenses)}</td></tr>
+          <tr><td><b>${L('Expected drawer', 'المتوقع في الدرج')}</b></td><td style="text-align:${ar ? 'left' : 'right'}"><b>${shiftMoney(t.expectedCash)}</b></td></tr>
+          <tr><td>${L('Voided', 'ملغية')}</td><td style="text-align:${ar ? 'left' : 'right'}">${t.voidsCount} · ${shiftMoney(t.voidsValue)}</td></tr>
+        </table>
+        <table style="width:100%;font-size:11px;border-collapse:collapse">
+          <thead><tr><th style="text-align:${ar ? 'right' : 'left'}">${L('No.', 'رقم')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Time', 'الوقت')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Type', 'النوع')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Method', 'الطريقة')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Total', 'الإجمالي')}</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+    if (window.printHtml) window.printHtml(html, { kind: 'report', title: L('Shift report', 'تقرير الوردية') });
+    else { const win = window.open('', '_blank'); if (win) { win.document.write(html); win.print(); } }
   };
 
   // Initial Load
