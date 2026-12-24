@@ -4309,28 +4309,79 @@ async function confirmLogout() {
   }
 }
 
-function printDailySummary() {
+async function daySummaryTimeZone() {
+  const fallback = 'Africa/Cairo';
+  const validTimeZone = value => {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: value.trim() });
+      return value.trim();
+    } catch (_) { return ''; }
+  };
+
+  const branchId = localStorage.getItem('activeBranchId');
+  let cachedTimeZone = '';
+  try {
+    const cachedBranch = JSON.parse(localStorage.getItem('currentBranch') || 'null');
+    if (!branchId || String(cachedBranch?.id || cachedBranch?._id) === String(branchId)) {
+      cachedTimeZone = validTimeZone(cachedBranch?.settings?.timezone);
+    }
+  } catch (_) { }
+
+  // Read the selected branch's current setting, rather than assuming the cashier
+  // device's timezone. The server uses the same Africa/Cairo default when unset.
+  try {
+    if (branchId && typeof window.apiFetch === 'function') {
+      const branches = await window.apiFetch('/branches');
+      const branch = Array.isArray(branches)
+        ? branches.find(item => String(item.id || item._id) === String(branchId))
+        : null;
+      const configuredTimeZone = validTimeZone(branch?.settings?.timezone);
+      if (configuredTimeZone) return configuredTimeZone;
+    }
+  } catch (_) { }
+
+  return cachedTimeZone || fallback;
+}
+
+function daySummaryDateKey(value, timeZone) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleDateString('en-CA', { timeZone });
+  } catch (_) {
+    return date.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  }
+}
+
+async function printDailySummary() {
+  const timeZone = await daySummaryTimeZone();
   const receipts = Object.keys(localStorage)
     .filter(k => k.startsWith("receipt_"))
     .map(k => JSON.parse(localStorage.getItem(k)))
     .filter(r => r.status === "finished");
 
-  const today = new Date().toISOString().slice(0, 10);
-  const todayReceipts = receipts.filter(r => r.date.startsWith(today));
+  const today = daySummaryDateKey(new Date(), timeZone);
+  const todayReceipts = receipts.filter(r => daySummaryDateKey(r.date, timeZone) === today);
 
   let cash = 0, card = 0, mobile = 0, discount = 0, total = 0;
 
   todayReceipts.forEach(r => {
-    if (r.method === "cash") cash += r.total;
-    else if (r.method === "card") card += r.total;
-    else if (r.method === "mobile") mobile += r.total;
+    const receiptTotal = Number(r.total) || 0;
+    if (r.method === "cash") cash += receiptTotal;
+    else if (r.method === "card") card += receiptTotal;
+    else if (r.method === "mobile") mobile += receiptTotal;
+    else if (r.method === "split") {
+      cash += Number(r.splitCash) || 0;
+      card += Number(r.splitCard) || 0;
+    }
     r.items.forEach(i => {
       if (i.discount) {
         if (i.discount.type === "percent") discount += (i.qty * i.price) * (i.discount.value / 100);
         else if (i.discount.type === "value") discount += i.qty * i.discount.value;
       }
     });
-    total += r.total;
+    total += receiptTotal;
   });
 
   // 🔹 حساب المصاريف اليومية 🔹
