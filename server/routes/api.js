@@ -560,8 +560,16 @@ router.post('/shifts/open', async (req, res) => {
                 where: { tenantId: req.tenantId, branchId: req.branchId, cashierId: req.userId, status: 'open' }
             });
             if (clash) { const error = new Error('You already have an open shift'); error.status = 400; throw error; }
-            const rows = await tx.$queryRaw`SELECT COALESCE(MAX("shiftNumber"), 0) AS last FROM "Shift" WHERE "branchId" = ${req.branchId}`;
-            const nextNumber = Number((rows && rows[0] && rows[0].last) || 0) + 1;
+            // A database that has never had the numbering column must still open a shift.
+            // The number is the only thing that is allowed to be missing; the till is not.
+            let nextNumber = null;
+            try {
+                const rows = await tx.$queryRaw`SELECT COALESCE(MAX("shiftNumber"), 0) AS last FROM "Shift" WHERE "branchId" = ${req.branchId}`;
+                nextNumber = Number((rows && rows[0] && rows[0].last) || 0) + 1;
+            } catch (e) {
+                console.warn('[shifts/open] no shift number column here, opening without a number', e.message);
+                nextNumber = null;
+            }
             const created = await tx.shift.create({
                 data: {
                     tenantId: req.tenantId,
@@ -571,7 +579,9 @@ router.post('/shifts/open', async (req, res) => {
                     openingCash: parseFloat(openingCash || 0)
                 }
             });
-            await tx.$executeRaw`UPDATE "Shift" SET "shiftNumber" = ${nextNumber} WHERE id = ${created.id}`;
+            if (nextNumber !== null) {
+                await tx.$executeRaw`UPDATE "Shift" SET "shiftNumber" = ${nextNumber} WHERE id = ${created.id}`;
+            }
             return { ...created, shiftNumber: nextNumber };
         });
 
