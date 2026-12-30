@@ -485,11 +485,22 @@ async function buildShiftSummary(shift, timeZone) {
         expensesTotal: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
     };
 
+    // The number is read with raw SQL when the generated client does not carry it yet, so
+    // the printed page shows it as soon as the column exists, whatever the build's client
+    // knows about. A database without the column simply prints no number.
+    let shiftNumber = shift.shiftNumber;
+    if (shiftNumber === undefined || shiftNumber === null) {
+        try {
+            const rows = await prisma.$queryRaw`SELECT "shiftNumber" FROM "Shift" WHERE id = ${shift.id}`;
+            shiftNumber = rows && rows[0] ? rows[0].shiftNumber : null;
+        } catch (e) { shiftNumber = null; }
+    }
+
     return {
         business: { name: (tenantRow && (tenantRow.businessName || (tenantRow.settings && tenantRow.settings.shopName))) || '' },
         branch: { id: shift.branchId, name: (branchRow && branchRow.name) || '' },
         shift: {
-            id: shift.id, status: shift.status, branchId: shift.branchId, shiftNumber: shift.shiftNumber,
+            id: shift.id, status: shift.status, branchId: shift.branchId, shiftNumber,
             openedAt: shift.openedAt, closedAt: shift.closedAt,
             openingCash: shift.openingCash, closingCash: shift.closingCash,
             expectedCash: shift.expectedCash, difference: shift.difference,
