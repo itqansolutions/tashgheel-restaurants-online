@@ -36,7 +36,30 @@ router.get('/', async (req, res) => {
             where: filter,
             orderBy: { date: 'desc' }
         });
-        res.json(expenses);
+
+        /* An expense is money that left a drawer, so the row has to say which shift's
+         * drawer it left. Without it the day's list is read against whatever shift the
+         * reader has in mind: an expense entered at 01:30 belongs to the shift that was
+         * running then, not to the one that opens later the same morning. */
+        const shiftIds = [...new Set(expenses.map(e => e.shiftId).filter(Boolean))];
+        const shifts = shiftIds.length
+            ? await prisma.shift.findMany({
+                where: { tenantId, id: { in: shiftIds } },
+                select: { id: true, openedAt: true, closedAt: true, cashier: { select: { username: true, fullName: true } } }
+            })
+            : [];
+        const shiftById = Object.fromEntries(shifts.map(s => [s.id, s]));
+        res.json(expenses.map(e => ({
+            ...e,
+            shift: e.shiftId && shiftById[e.shiftId] ? {
+                id: e.shiftId,
+                openedAt: shiftById[e.shiftId].openedAt,
+                closedAt: shiftById[e.shiftId].closedAt,
+                cashier: shiftById[e.shiftId].cashier
+                    ? (shiftById[e.shiftId].cashier.fullName || shiftById[e.shiftId].cashier.username)
+                    : null
+            } : null
+        })));
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -61,7 +84,12 @@ router.post('/', async (req, res) => {
             targetBranchId = fallbackBranch?.id || 'default';
         }
 
-        const activeShift = await prisma.shift.findFirst({
+        // The expense left a drawer, so it belongs to the shift that drawer belongs to.
+        // First the user's own open shift (or one they joined); failing that, the shift
+        // that is open in this branch - the owner or a manager entering an expense from
+        // the Expenses screen has no shift of their own, and before this the row was
+        // saved with no shift and never reached the close.
+        let activeShift = await prisma.shift.findFirst({
             where: {
                 tenantId,
                 branchId: targetBranchId,
@@ -70,8 +98,15 @@ router.post('/', async (req, res) => {
                     { cashierId: req.userId },
                     { cashiers: { path: [], array_contains: req.userId } }
                 ]
-            }
+            },
+            orderBy: { openedAt: 'desc' }
         });
+        if (!activeShift) {
+            activeShift = await prisma.shift.findFirst({
+                where: { tenantId, branchId: targetBranchId, status: 'open' },
+                orderBy: { openedAt: 'desc' }
+            });
+        }
 
         const expense = await prisma.expense.create({
             data: {

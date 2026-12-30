@@ -3,7 +3,13 @@ const router = express.Router();
 const prisma = require('../prisma');
 
 // --- VENDORS ROUTES ---
-const openShiftFor=(tx,tenantId,branchId,userId)=>tx.shift.findFirst({where:{tenantId,branchId,status:'open',OR:[{cashierId:userId},{cashiers:{path:[],array_contains:userId}}]}});
+// The shift a cash expense belongs to: the user's own open shift, or else the one open
+// in this branch, since a payment made from the owner's login still leaves the drawer.
+const openShiftFor=async(tx,tenantId,branchId,userId)=>{
+    const own=await tx.shift.findFirst({where:{tenantId,branchId,status:'open',OR:[{cashierId:userId},{cashiers:{path:[],array_contains:userId}}]},orderBy:{openedAt:'desc'}});
+    if(own) return own;
+    return tx.shift.findFirst({where:{tenantId,branchId,status:'open'},orderBy:{openedAt:'desc'}});
+};
 
 router.get('/vendors', async (req, res) => {
     try {

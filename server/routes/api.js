@@ -288,12 +288,14 @@ router.get('/shifts/current', async (req, res) => {
                 }
             });
 
-            // Calculate cash expenses registered during the shift
-            const expensesAggregate = await prisma.expense.aggregate({
-                where: { shiftId: shift.id, method: 'cash' },
-                _sum: { amount: true }
+            // Cash expenses that belong to this shift: the ones stamped with it plus any
+            // untagged one entered in this branch while it was running, exactly what the
+            // close will deduct. The preview must not promise a figure the close contradicts.
+            const shiftExpenses = await prisma.expense.findMany({
+                where: shiftExpenseWhere(shift),
+                select: { method: true, amount: true }
             });
-            const cashExpenses = expensesAggregate._sum.amount || 0;
+            const cashExpenses = shiftExpenses.filter(e => e.method === 'cash').reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
             stats.cashExpenses = cashExpenses;
 
             // Combine split portions
@@ -364,6 +366,31 @@ router.get('/shifts/history', async (req, res) => {
     }
 });
 
+/* Which expenses come off one shift's drawer.
+ *
+ * The tagged ones are easy: an expense entered on the till is stamped with the shift
+ * that was open for that cashier. But the owner or a manager entering an expense from
+ * the Expenses screen has no shift of their own, so the row was saved untagged and the
+ * close never saw it: the drawer had the money missing and the expected cash did not,
+ * so a real expense read as an overage. An untagged expense entered in the branch while
+ * this shift was the one running belongs to it.
+ *
+ * Only while the shift is open. A closed shift's figures are what the cashier and the
+ * owner signed off at the close, and no later change to the expense table may rewrite
+ * them - so the sweep runs on the live window and never on a closed one. */
+function shiftExpenseWhere(shift, now = new Date()) {
+    const tagged = { shiftId: shift.id };
+    if (shift.closedAt) return { tenantId: shift.tenantId, branchId: shift.branchId, ...tagged };
+    return {
+        tenantId: shift.tenantId,
+        branchId: shift.branchId,
+        OR: [
+            tagged,
+            { shiftId: null, createdAt: { gte: shift.openedAt, lte: now } }
+        ]
+    };
+}
+
 /* A shift is its own accounting unit: everything rung between opening and closing
  * belongs to it, whatever the clock says. Sales are matched by shiftId - never by a
  * date filter - so midnight can neither split a shift nor push its receipts into
@@ -372,7 +399,7 @@ router.get('/shifts/history', async (req, res) => {
 async function buildShiftSummary(shift, timeZone) {
     const [sales, expenses] = await Promise.all([
         prisma.sale.findMany({ where: { shiftId: shift.id, tenantId: shift.tenantId }, include: { items: true }, orderBy: { date: 'asc' } }),
-        prisma.expense.findMany({ where: { shiftId: shift.id, tenantId: shift.tenantId }, orderBy: { date: 'asc' } })
+        prisma.expense.findMany({ where: shiftExpenseWhere(shift), orderBy: { date: 'asc' } })
     ]);
 
     const finished = sales.filter(s => s.status === 'finished');
@@ -393,7 +420,6 @@ async function buildShiftSummary(shift, timeZone) {
 
     const cashExpenses = expenses.filter(e => e.method === 'cash').reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     stats.cashExpenses = cashExpenses;
-
     const byDay = new Map();
     for (const sale of sales) {
         const key = localDateKey(sale.date, timeZone);
@@ -412,6 +438,10 @@ async function buildShiftSummary(shift, timeZone) {
         voidsValue: voids.reduce((sum, s) => sum + (s.total || 0), 0),
         refundsCount: refunds.length,
         refundsValue: refunds.reduce((sum, s) => sum + (s.total || 0), 0),
+        // What the receipt itself carries as a discount, and the total of every expense
+        // the shift carries whatever it was paid with. The printed report reads both.
+        totalDiscount: finished.reduce((sum, s) => sum + (Number(s.discount) || 0), 0),
+        expensesCount: expenses.length,
         expensesTotal: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
     };
 
@@ -438,8 +468,7 @@ async function buildShiftSummary(shift, timeZone) {
             cashier: s.cashier, tableName: s.tableName, note: s.note || '',
             customer: s.customer && s.customer.name ? s.customer.name : null
         })),
-        expenses: expenses.map(e => ({ id: e.id, date: e.date, description: e.description, amount: e.amount, method: e.method })),
-        note: 'The shift covers every receipt linked to it between opening and closing. The calendar day never splits it or moves its receipts.'
+        expenses: expenses.map(e => ({ id: e.id, date: e.date, description: e.description, amount: e.amount, method: e.method })),        note: 'The shift covers every receipt linked to it between opening and closing. The calendar day never splits it or moves its receipts.'
     };
 }
 
@@ -556,6 +585,15 @@ router.post('/shifts/close', async (req, res) => {
         // runs past midnight closes with all of its sales in one figure.
         const branchRow = await prisma.branch.findUnique({ where: { id: shift.branchId } }).catch(() => null);
         const timeZone = branchTimeZone(branchRow);
+        // Claim the expenses that were entered in this branch while this shift was the one
+        // running but could not be stamped with it (entered from a login with no shift of
+        // its own). They are this shift's from now on, so its report keeps showing them
+        // after the close instead of losing them again.
+        const closedAtForClaim = new Date();
+        await prisma.expense.updateMany({
+            where: { tenantId: shift.tenantId, branchId: shift.branchId, shiftId: null, createdAt: { gte: shift.openedAt, lte: closedAtForClaim } },
+            data: { shiftId: shift.id }
+        });
         const summary = await buildShiftSummary(shift, timeZone);
         const t = summary.totals;
         const expectedCash = t.expectedCash;
