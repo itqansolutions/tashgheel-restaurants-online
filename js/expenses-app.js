@@ -143,7 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Show loading state if empty
     if (tbody.children.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4"><div class="inline-block w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin"></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4"><div class="inline-block w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin"></div></td></tr>`;
     }
 
     try {
@@ -195,7 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     } catch (err) {
       console.error("Failed to load expenses:", err);
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center text-red-500 py-4">${t('Error loading data', 'خطأ في تحميل البيانات')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center text-red-500 py-4">${t('Error loading data', 'خطأ في تحميل البيانات')}</td></tr>`;
     }
   }
 
@@ -204,7 +204,7 @@ document.addEventListener('DOMContentLoaded', () => {
     tbody.innerHTML = '';
 
     if (expenses.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;">${t('No expenses found', 'لا توجد مصاريف')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;">${t('No expenses found', 'لا توجد مصاريف')}</td></tr>`;
       document.getElementById('total-expenses').textContent = '0.00';
       return;
     }
@@ -218,9 +218,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const tr = document.createElement('tr');
       tr.className = "hover:bg-slate-50 transition-colors group";
 
+      /* Which shift's drawer the money left. An expense entered after midnight is
+       * dated the next day but belongs to the shift that was running, and the day's
+       * list is read against a shift by whoever is looking at it. */
+      const shiftCell = e.shift
+        ? `<span class="whitespace-nowrap">${shiftStamp(e.shift.openedAt)}${e.shift.closedAt ? ' → ' + shiftStamp(e.shift.closedAt) : ' → ' + t('open', 'مفتوحة')}</span>${e.shift.cashier ? `<div class="text-[10px] text-slate-400">${e.shift.cashier}</div>` : ''}`
+        : `<span class="text-xs text-slate-400 italic">${t('no shift', 'بدون وردية')}</span>`;
+
       tr.innerHTML = `
               <td class="px-4 py-3 text-center text-slate-400 font-mono text-xs">${idx + 1}</td>
               <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${e.date}</td>
+              <td class="px-4 py-3 text-slate-500 text-xs">${shiftCell}</td>
               <td class="px-4 py-3 font-medium text-slate-800">${e.seller || '-'}</td>
               <td class="px-4 py-3 text-slate-600 max-w-xs truncate" title="${e.description}">
                   ${e.description} ${badge}
@@ -238,6 +246,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('total-expenses').textContent = total.toFixed(2);
+  }
+
+  function shiftStamp(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const lang = localStorage.getItem('pos_language') || 'en';
+    return d.toLocaleString(lang === 'ar' ? 'ar-EG' : undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
   function methodLabel(method, language) {
