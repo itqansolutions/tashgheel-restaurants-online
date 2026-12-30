@@ -397,14 +397,21 @@ function shiftExpenseWhere(shift, now = new Date()) {
  * another day or another shift. The per-day rows below are only a reading of the
  * shift's own window, never a boundary that decides what the shift owns. */
 async function buildShiftSummary(shift, timeZone) {
-    const [sales, expenses, branchRow, tenantRow] = await Promise.all([
+    const [sales, expenses, branchRow, tenantRow, cashierRow] = await Promise.all([
         prisma.sale.findMany({ where: { shiftId: shift.id, tenantId: shift.tenantId }, include: { items: true }, orderBy: { date: 'asc' } }),
         prisma.expense.findMany({ where: shiftExpenseWhere(shift), orderBy: { date: 'asc' } }),
         // The printed page names the business and the branch the shift belongs to. Those
         // are read here, from the shift's own ids, so the header cannot come from whatever
         // shop the browser happened to be showing when the report was printed.
         prisma.branch.findUnique({ where: { id: shift.branchId } }).catch(() => null),
-        prisma.tenant.findUnique({ where: { id: shift.tenantId } }).catch(() => null)
+        prisma.tenant.findUnique({ where: { id: shift.tenantId } }).catch(() => null),
+        // Who closed the till is a line a manager reads. The close route hands this
+        // function a shift row without its cashier relation, so the name is fetched here
+        // from the shift's own cashierId rather than printed as a dash.
+        (shift.cashier ? Promise.resolve(shift.cashier) : prisma.user.findUnique({
+            where: { id: shift.cashierId },
+            select: { username: true, fullName: true }
+        }).catch(() => null))
     ]);
 
     const finished = sales.filter(s => s.status === 'finished');
@@ -504,7 +511,7 @@ async function buildShiftSummary(shift, timeZone) {
             openedAt: shift.openedAt, closedAt: shift.closedAt,
             openingCash: shift.openingCash, closingCash: shift.closingCash,
             expectedCash: shift.expectedCash, difference: shift.difference,
-            notes: shift.notes || '', cashier: shift.cashier || null
+            notes: shift.notes || '', cashier: cashierRow || shift.cashier || null
         },
         window: {
             openedAt: shift.openedAt,
