@@ -103,6 +103,13 @@ function calcTrend(current, previous) {
     };
 }
 
+// The shared shift filter is a list of shift ids held by the report header. Empty means
+// the date range alone, which is exactly what every report did before the control existed.
+function selectedShiftIds() {
+    const ids = Array.isArray(window.ReportShiftIds) ? window.ReportShiftIds.filter(Boolean) : [];
+    return ids.length ? ids.join(',') : '';
+}
+
 // Do not silently turn unavailable or truncated history into a zero-sales report.
 async function fetchReportSales(filters) {
     if (!window.electronAPI?.isWebAdapter || !window.apiFetch) {
@@ -113,7 +120,8 @@ async function fetchReportSales(filters) {
     const asOf = new Date().toISOString();
     let page = 1;
     while (true) {
-        const params = new URLSearchParams({ ...filters, limit: 500, page, asOf });
+        const shiftIds = selectedShiftIds();
+        const params = new URLSearchParams({ ...filters, limit: 500, page, asOf, ...(shiftIds ? { shiftIds } : {}) });
         const result = await window.apiFetch(`/reports/history?${params}`);
         if (!result || !Array.isArray(result.sales) || !Number.isFinite(result.total)) throw new Error('Incomplete sales history response');
         sales.push(...result.sales);
@@ -127,7 +135,8 @@ async function fetchReturnEvents(filters) {
     if (!window.electronAPI?.isWebAdapter || !window.apiFetch) throw new Error('Dated return events require an online connection');
     const events = []; let page = 1;
     while (true) {
-        const result = await window.apiFetch(`/reports/return-events?${new URLSearchParams({...filters, page})}`);
+        const shiftIds = selectedShiftIds();
+        const result = await window.apiFetch(`/reports/return-events?${new URLSearchParams({...filters, page, ...(shiftIds ? { shiftIds } : {})})}`);
         if (!Array.isArray(result?.events) || !Number.isFinite(result.total)) throw new Error('Incomplete return events');
         events.push(...result.events);
         if (events.length >= result.total) return events;
@@ -167,7 +176,7 @@ async function buildReportContext() {
     const [receipts, rawProducts, rawExpenses, shifts, rawIngredients, returnEvents] = await Promise.all([
         fetchReportSales({ branchId, from: fromDate.toISOString(), to: toDate.toISOString() }),
         Promise.resolve(inventory.products),
-        window.apiFetch(`/reports/expenses?${new URLSearchParams({branchId,from:window.ReportDateUtils.formatLocalDate(fromDate),to:window.ReportDateUtils.formatLocalDate(toDate),...(window.ReportExpenseShift && window.ReportExpenseShift !== 'all' ? {shiftId:window.ReportExpenseShift} : {})})}`),
+        window.apiFetch(`/reports/expenses?${new URLSearchParams({branchId,from:window.ReportDateUtils.formatLocalDate(fromDate),to:window.ReportDateUtils.formatLocalDate(toDate),...(selectedShiftIds() ? {shiftIds:selectedShiftIds()} : {})})}`),
         window.electronAPI.getShifts ? window.electronAPI.getShifts({ branchId }) : [],
         Promise.resolve(inventory.ingredients),
         fetchReturnEvents({branchId, from:fromDate.toISOString(), to:toDate.toISOString()})

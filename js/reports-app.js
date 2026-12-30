@@ -37,12 +37,105 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadBranches();
 
   // Listeners
-  window.addEventListener('languageChanged', () => refreshReports());
-  if (branchFilter) branchFilter.addEventListener('change', () => refreshReports());
+  window.addEventListener('languageChanged', () => { renderShiftList(); refreshReports(); });
+  if (branchFilter) branchFilter.addEventListener('change', () => {
+    // A shift belongs to one branch, so the list is reloaded before the report is asked
+    // for numbers: a selection from the old branch cannot survive the switch.
+    loadShiftOptions().finally(() => refreshReports());
+  });
 
   // Global Access
   window.refreshReports = refreshReports;
   window.setDateRange = setDateRange;
+
+  // === 3b. SHARED SHIFT FILTER ===
+  /* One selection of shifts, shared by the five tabs that read sales and expenses: live,
+   * sales, delivery, COGS and expenses. The selection is a list of shift ids; with nothing
+   * ticked every tab behaves exactly as it did on the date range alone. Inventory and the
+   * shift log are not filtered - a stock balance belongs to the branch, and the log is the
+   * list of the shifts themselves. */
+  const shiftBtn = document.getElementById('shiftFilterBtn');
+  const shiftPanel = document.getElementById('shiftFilterPanel');
+  const shiftListEl = document.getElementById('shiftFilterList');
+  const shiftLabelEl = document.getElementById('shiftFilterLabel');
+  window.ReportShiftIds = Array.isArray(window.ReportShiftIds) ? window.ReportShiftIds : [];
+  let shiftOptions = [];
+  let shiftDraft = [];
+
+  function shiftText(shift) {
+    const lang = localStorage.getItem('pos_language') || 'en';
+    const fmt = iso => iso ? new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG' : undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    const num = shift.shiftNumber != null ? '#' + shift.shiftNumber + ' · ' : '';
+    const who = shift.cashier ? (shift.cashier.fullName || shift.cashier.username) : '';
+    const tail = shift.closedAt ? fmt(shift.closedAt) : t('open', 'مفتوحة');
+    return `${num}${fmt(shift.openedAt)} → ${tail}${who ? ' · ' + who : ''}`;
+  }
+
+  async function loadShiftOptions() {
+    if (!shiftListEl) return;
+    const branchId = branchFilter ? branchFilter.value : 'all';
+    try {
+      const rows = branchId && branchId !== 'all'
+        ? await window.apiFetch(`/shifts/history?branchId=${encodeURIComponent(branchId)}`)
+        : [];
+      shiftOptions = Array.isArray(rows) ? rows : [];
+    } catch (error) {
+      shiftOptions = [];
+    }
+    const known = new Set(shiftOptions.map(shift => shift.id));
+    window.ReportShiftIds = window.ReportShiftIds.filter(id => known.has(id));
+    shiftDraft = [...window.ReportShiftIds];
+    renderShiftList();
+  }
+
+  function renderShiftList() {
+    if (!shiftListEl) return;
+    if (!shiftOptions.length) {
+      shiftListEl.innerHTML = `<p class="text-xs text-slate-400 px-1 py-2">${t('Choose one branch to see its shifts', 'اختر فرعاً واحداً لعرض وردياته')}</p>`;
+    } else {
+      shiftListEl.innerHTML = shiftOptions.map(shift => `
+        <label class="flex items-center gap-2 px-1 py-1 rounded hover:bg-slate-50 cursor-pointer">
+          <input type="checkbox" value="${shift.id}" ${shiftDraft.includes(shift.id) ? 'checked' : ''} class="rounded border-slate-300">
+          <span class="text-xs">${shiftText(shift)}</span>
+        </label>`).join('');
+    }
+    shiftLabelEl.textContent = window.ReportShiftIds.length
+      ? `${window.ReportShiftIds.length} ${t('shift(s) selected', 'وردية مختارة')}`
+      : t('All shifts', 'كل الورديات');
+  }
+
+  if (shiftBtn && shiftPanel) {
+    shiftBtn.addEventListener('click', () => {
+      shiftPanel.classList.toggle('hidden');
+      if (!shiftPanel.classList.contains('hidden')) {
+        shiftDraft = [...window.ReportShiftIds];
+        renderShiftList();
+      }
+    });
+    document.addEventListener('click', (event) => {
+      if (!shiftPanel.contains(event.target) && !shiftBtn.contains(event.target)) shiftPanel.classList.add('hidden');
+    });
+    shiftListEl.addEventListener('change', (event) => {
+      const box = event.target.closest('input[type="checkbox"]');
+      if (!box) return;
+      shiftDraft = box.checked ? [...new Set([...shiftDraft, box.value])] : shiftDraft.filter(id => id !== box.value);
+    });
+    document.getElementById('shiftFilterClear').addEventListener('click', () => {
+      shiftDraft = [];
+      window.ReportShiftIds = [];
+      shiftPanel.classList.add('hidden');
+      renderShiftList();
+      refreshReports();
+    });
+    document.getElementById('shiftFilterApply').addEventListener('click', () => {
+      window.ReportShiftIds = [...shiftDraft];
+      shiftPanel.classList.add('hidden');
+      renderShiftList();
+      refreshReports();
+    });
+  }
+
+  await loadShiftOptions();
 
   // Tab Switching
   document.querySelectorAll('.report-tab').forEach(tab => {
@@ -351,29 +444,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `${fmt(s.openedAt)} → ${s.closedAt ? fmt(s.closedAt) : t('open', 'مفتوحة')}${s.cashier ? ' · ' + s.cashier : ''}`;
   };
 
-  function renderExpenseShiftFilter(expenses) {
-    const sel = document.getElementById('expense-shift-filter');
-    if (!sel) return;
-    const current = window.ReportExpenseShift || 'all';
-    const seen = new Map();
-    (expenses || []).forEach(e => { if (e.shift && !seen.has(e.shift.id)) seen.set(e.shift.id, e.shift); });
-    sel.innerHTML = `<option value="all">${t('All shifts', 'كل الورديات')}</option>` +
-      [...seen.values()].map(s => `<option value="${s.id}">${shiftLabel(s)}</option>`).join('') +
-      ((expenses || []).some(e => !e.shift) ? `<option value="none">${t('no shift', 'بدون وردية')}</option>` : '');
-    sel.value = current;
-    if (!sel.dataset.wired) {
-      sel.dataset.wired = '1';
-      sel.addEventListener('change', () => {
-        window.ReportExpenseShift = sel.value;
-        if (typeof window.refreshReports === 'function') window.refreshReports();
-        else document.querySelector('button[onclick="refreshReports()"]')?.click();
-      });
-    }
-  }
-
   function renderExpensesReport(ctx) {
     const { totals, expenses, aggs, meta } = ctx;
-    renderExpenseShiftFilter(expenses);
 
     document.getElementById('expenses-total').textContent = totals.expenses.toFixed(2);
     const days = Math.max(1, Math.ceil((meta.toDate - meta.fromDate) / (1000 * 60 * 60 * 24)));
