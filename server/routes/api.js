@@ -456,9 +456,26 @@ async function buildShiftSummary(shift, timeZone) {
         voidsValue: voids.reduce((sum, s) => sum + (s.total || 0), 0),
         refundsCount: refunds.length,
         refundsValue: refunds.reduce((sum, s) => sum + (s.total || 0), 0),
+        // The printed page carries the sales summary the cashier reads at the end of the day.
+        // Sales before tax is the receipts' own subtotal; tax is the sum the receipts carry,
+        // which is zero on a business that has no tax switched on. Cash is shown gross and
+        // then the cash refunds are taken off as their own line, so the drawer block on the
+        // page adds up the way it is printed.
+        // The page has to reconcile: sales before tax, less discounts, less returns, plus
+        // tax must land on the same figure as the payment lines and as net sales. So the
+        // gross and the discounts are read over the receipts that were kept AND the ones
+        // that were returned (a returned receipt is out of the payment lines, and its money
+        // is the returns line), while tax is read over the kept receipts only, because the
+        // tax on a returned receipt was handed back with it.
+        salesBeforeTax: Math.round([...finished, ...refunds].reduce((sum, s) => sum + (Number(s.subtotal) || Math.max(0, (Number(s.total) || 0) - (Number(s.tax) || 0) + (Number(s.discount) || 0) - (Number(s.deliveryFee) || 0))) + (Number(s.deliveryFee) || 0), 0) * 100) / 100,
+        taxTotal: Math.round(finished.reduce((sum, s) => sum + (Number(s.tax) || 0), 0) * 100) / 100,
+        cashGross: Math.round((finished.reduce((sum, s) => sum + (s.method === 'cash' ? (Number(s.total) || 0) : 0) + (s.method === 'split' ? (Number(s.splitCash) || 0) : 0), 0)
+            + refunds.reduce((sum, s) => sum + (s.method === 'cash' ? (Number(s.total) || 0) : 0) + (s.method === 'split' ? (Number(s.splitCash) || 0) : 0), 0)) * 100) / 100,
+        cashRefunds: Math.round(refunds.reduce((sum, s) => sum + (s.method === 'cash' ? (Number(s.total) || 0) : 0) + (s.method === 'split' ? (Number(s.splitCash) || 0) : 0), 0) * 100) / 100,
+        averageTicket: finished.length ? Math.round((stats.totalSales / finished.length) * 100) / 100 : 0,
         // What the receipt itself carries as a discount, and the total of every expense
         // the shift carries whatever it was paid with. The printed report reads both.
-        totalDiscount: finished.reduce((sum, s) => sum + (Number(s.discount) || 0), 0),
+        totalDiscount: Math.round([...finished, ...refunds].reduce((sum, s) => sum + (Number(s.discount) || 0), 0) * 100) / 100,
         expensesCount: expenses.length,
         expensesTotal: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
     };
