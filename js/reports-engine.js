@@ -167,7 +167,7 @@ async function buildReportContext() {
     const [receipts, rawProducts, rawExpenses, shifts, rawIngredients, returnEvents] = await Promise.all([
         fetchReportSales({ branchId, from: fromDate.toISOString(), to: toDate.toISOString() }),
         Promise.resolve(inventory.products),
-        window.apiFetch(`/reports/expenses?${new URLSearchParams({branchId,from:window.ReportDateUtils.formatLocalDate(fromDate),to:window.ReportDateUtils.formatLocalDate(toDate)})}`),
+        window.apiFetch(`/reports/expenses?${new URLSearchParams({branchId,from:window.ReportDateUtils.formatLocalDate(fromDate),to:window.ReportDateUtils.formatLocalDate(toDate),...(window.ReportExpenseShift && window.ReportExpenseShift !== 'all' ? {shiftId:window.ReportExpenseShift} : {})})}`),
         window.electronAPI.getShifts ? window.electronAPI.getShifts({ branchId }) : [],
         Promise.resolve(inventory.ingredients),
         fetchReturnEvents({branchId, from:fromDate.toISOString(), to:toDate.toISOString()})

@@ -335,8 +335,40 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // --- EXPENSES TAB ---
+  /* The shift an expense came out of, printed on the row and usable as a filter. The
+   * report is dated by calendar day, so an expense entered at half past one in the
+   * morning sits under the next day; the shift column is what ties it back to the
+   * drawer it left, and filtering by shift re-reads the report for that shift alone
+   * so the totals above the table match the rows below it. */
+  const shiftLabel = (s) => {
+    if (!s) return t('no shift', 'بدون وردية');
+    const fmt = (iso) => iso ? new Date(iso).toLocaleString((localStorage.getItem('pos_language') || 'en') === 'ar' ? 'ar-EG' : undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    return `${fmt(s.openedAt)} → ${s.closedAt ? fmt(s.closedAt) : t('open', 'مفتوحة')}${s.cashier ? ' · ' + s.cashier : ''}`;
+  };
+
+  function renderExpenseShiftFilter(expenses) {
+    const sel = document.getElementById('expense-shift-filter');
+    if (!sel) return;
+    const current = window.ReportExpenseShift || 'all';
+    const seen = new Map();
+    (expenses || []).forEach(e => { if (e.shift && !seen.has(e.shift.id)) seen.set(e.shift.id, e.shift); });
+    sel.innerHTML = `<option value="all">${t('All shifts', 'كل الورديات')}</option>` +
+      [...seen.values()].map(s => `<option value="${s.id}">${shiftLabel(s)}</option>`).join('') +
+      ((expenses || []).some(e => !e.shift) ? `<option value="none">${t('no shift', 'بدون وردية')}</option>` : '');
+    sel.value = current;
+    if (!sel.dataset.wired) {
+      sel.dataset.wired = '1';
+      sel.addEventListener('change', () => {
+        window.ReportExpenseShift = sel.value;
+        if (typeof window.refreshReports === 'function') window.refreshReports();
+        else document.querySelector('button[onclick="refreshReports()"]')?.click();
+      });
+    }
+  }
+
   function renderExpensesReport(ctx) {
     const { totals, expenses, aggs, meta } = ctx;
+    renderExpenseShiftFilter(expenses);
 
     document.getElementById('expenses-total').textContent = totals.expenses.toFixed(2);
     const days = Math.max(1, Math.ceil((meta.toDate - meta.fromDate) / (1000 * 60 * 60 * 24)));
@@ -357,6 +389,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         tr.className = "hover:bg-slate-50 border-b border-slate-50";
         tr.innerHTML = `
                   <td class="px-6 py-3">${new Date(e.date).toLocaleDateString()}</td>
+                  <td class="px-6 py-3 text-xs text-slate-500 whitespace-nowrap">${shiftLabel(e.shift)}</td>
                   <td class="px-6 py-3"><span class="bg-slate-100 px-2 py-1 rounded text-xs font-bold text-slate-600">${e.category}</span></td>
                   <td class="px-6 py-3 font-medium text-slate-800">${e.description}</td>
                   <td class="px-6 py-3 text-xs text-slate-400">${e.branchId || 'All'}</td>
