@@ -397,9 +397,14 @@ function shiftExpenseWhere(shift, now = new Date()) {
  * another day or another shift. The per-day rows below are only a reading of the
  * shift's own window, never a boundary that decides what the shift owns. */
 async function buildShiftSummary(shift, timeZone) {
-    const [sales, expenses] = await Promise.all([
+    const [sales, expenses, branchRow, tenantRow] = await Promise.all([
         prisma.sale.findMany({ where: { shiftId: shift.id, tenantId: shift.tenantId }, include: { items: true }, orderBy: { date: 'asc' } }),
-        prisma.expense.findMany({ where: shiftExpenseWhere(shift), orderBy: { date: 'asc' } })
+        prisma.expense.findMany({ where: shiftExpenseWhere(shift), orderBy: { date: 'asc' } }),
+        // The printed page names the business and the branch the shift belongs to. Those
+        // are read here, from the shift's own ids, so the header cannot come from whatever
+        // shop the browser happened to be showing when the report was printed.
+        prisma.branch.findUnique({ where: { id: shift.branchId } }).catch(() => null),
+        prisma.tenant.findUnique({ where: { id: shift.tenantId } }).catch(() => null)
     ]);
 
     const finished = sales.filter(s => s.status === 'finished');
@@ -481,6 +486,8 @@ async function buildShiftSummary(shift, timeZone) {
     };
 
     return {
+        business: { name: (tenantRow && (tenantRow.businessName || (tenantRow.settings && tenantRow.settings.shopName))) || '' },
+        branch: { id: shift.branchId, name: (branchRow && branchRow.name) || '' },
         shift: {
             id: shift.id, status: shift.status, branchId: shift.branchId,
             openedAt: shift.openedAt, closedAt: shift.closedAt,
