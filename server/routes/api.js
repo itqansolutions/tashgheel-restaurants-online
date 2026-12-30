@@ -360,6 +360,16 @@ router.get('/shifts/history', async (req, res) => {
             },
             orderBy: { openedAt: 'desc' }
         });
+        // The number is read with raw SQL when the generated client does not carry the
+        // column yet, the same way the shift summary does it, so the log shows the number
+        // as soon as the column exists rather than waiting on a client rebuild.
+        if (shifts.length && shifts[0].shiftNumber === undefined) {
+            try {
+                const numbers = await prisma.$queryRaw`SELECT id, "shiftNumber" FROM "Shift" WHERE "tenantId" = ${req.tenantId} AND "branchId" = ${req.branchId}`;
+                const byId = new Map(numbers.map(r => [r.id, r.shiftNumber]));
+                shifts.forEach(s => { s.shiftNumber = byId.has(s.id) ? byId.get(s.id) : null; });
+            } catch (e) { /* no column here: the log simply shows no numbers */ }
+        }
         res.json(shifts);
     } catch (err) {
         res.status(500).json({ error: err.message });
