@@ -378,7 +378,7 @@ router.get('/maintenance/shift-numbers', checkSuperAdmin, async (req, res) => {
                    COUNT(*)::int AS total,
                    COUNT(s."shiftNumber")::int AS numbered,
                    MAX(s."shiftNumber")::int AS maxnum,
-                   COUNT(*) - COUNT(DISTINCT s."shiftNumber")::int AS duplicate_slots
+                   (COUNT(*) - COUNT(DISTINCT s."shiftNumber"))::int AS duplicate_slots
             FROM "Shift" s
             LEFT JOIN "Branch" b ON b.id = s."branchId"
             LEFT JOIN "Tenant" t ON t.id = s."tenantId"
