@@ -1833,73 +1833,108 @@ document.addEventListener('DOMContentLoaded', () => {
     const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
     const L = (en, arText) => (ar ? arText : en);
     const cashier = (summary.shift.cashier && (summary.shift.cashier.fullName || summary.shift.cashier.username)) || '—';
-    const line = (label, value, strong) => `<tr><td${strong ? ' style="font-weight:bold"' : ''}>${label}</td><td style="text-align:${ar ? 'left' : 'right'}${strong ? ';font-weight:bold' : ''}">${value}</td></tr>`;
-    const delivery = (Number(t.talabatCashTotal) || 0) + (Number(t.talabatVisaTotal) || 0);
-    const expensesTotal = Number(t.expensesTotal) || 0;
-    // The receipt's total is already after its discount, so net is the total less the
-    // expenses of the shift. The discount line is there to show how much was given.
-    const netSale = (Number(t.totalSales) || 0) - expensesTotal;
+    const money = (v) => (v === null || v === undefined) ? L('—', '—') : shiftMoney(v);
+    const cur = L('EGP', 'ج.م');
+    const num = (v) => Number(v) || 0;
+    const side = ar ? 'left' : 'right';
+
+    // The shop and the branch are printed from what this screen already knows. If a name
+    // was never set, its line does not print - the page never invents a header.
+    const shopName = (localStorage.getItem('shopName') || '').trim();
+    let branchName = '';
+    try {
+      // The branch on the page is the one the shift belongs to, not whichever branch the
+      // screen happens to have selected when the report is printed.
+      const branches = JSON.parse(localStorage.getItem('branches') || '[]');
+      const shiftBranch = summary.shift.branchId;
+      const found = (shiftBranch && branches.find(b => b.id === shiftBranch))
+        || branches.find(b => b.id === localStorage.getItem('activeBranchId'))
+        || branches.find(b => b.isActive);
+      branchName = (found && found.name) || '';
+    } catch (e) { branchName = ''; }
+
+    // His arithmetic, in his order: sales before tax, less discounts, less returns, plus tax.
+    const salesBeforeTax = num(t.salesBeforeTax) || num(t.totalSales);
+    const discounts = num(t.totalDiscount);
+    const returns = num(t.refundsValue);
+    const tax = num(t.taxTotal);
+    const netSales = Math.round((salesBeforeTax - discounts - returns + tax) * 100) / 100;
+
+    const drawerExpected = num(summary.shift.openingCash) + num(t.cashGross) - num(t.cashExpenses) - num(t.cashRefunds);
+    const delivery = num(t.talabatCashTotal) + num(t.talabatVisaTotal);
     const dash = L('—', '—');
-    // The note about a dash is only true when the page carries one: a shift that counted
-    // every method should not be told what a dash would have meant.
-    const hasDash = [t.countedCash, t.countedCard, t.countedMobile, t.cashDifference, t.cardDifference, t.mobileDifference, t.totalDifference]
+    const hasDash = [t.countedCash, t.countedCard, t.countedMobile, t.cashDifference, t.cardDifference, t.mobileDifference]
       .some(v => v === null || v === undefined);
-    const drawerRow = (label, expected, countedValue, difference, strong) => {
-      const cell = (v) => v === null || v === undefined ? dash : shiftMoney(v);
-      const style = strong ? ';font-weight:bold' : '';
-      const cls = (v) => (v === null || v === undefined || Math.abs(Number(v) || 0) < 0.005) ? '' : ';color:#b91c1c';
-      return `<tr${strong ? ' style="font-weight:bold"' : ''}><td${strong ? ' style="font-weight:bold"' : ''}>${label}</td>` +
-        `<td style="text-align:${ar ? 'left' : 'right'}${style}">${cell(expected)}</td>` +
-        `<td style="text-align:${ar ? 'left' : 'right'}${style}">${cell(countedValue)}</td>` +
-        `<td style="text-align:${ar ? 'left' : 'right'}${style}${cls(difference)}">${cell(difference)}</td></tr>`;
+
+    const row = (label, value, opts) => {
+      const o = opts || {};
+      const style = o.strong ? 'font-weight:bold;' : '';
+      return `<tr style="${o.small ? 'color:#555;font-size:10px;' : ''}">` +
+        `<td style="${style}">${label}</td>` +
+        `<td style="text-align:${side};${style}${o.color ? 'color:' + o.color + ';' : ''}">${value}</td></tr>`;
     };
+    // The counted figure for a method prints beside that method's own line, with its own
+    // difference, so nothing the cashier counted is missing from the page.
+    const countedLine = (label, countedValue, expectedValue, difference) => {
+      if (countedValue === null || countedValue === undefined) return row(label, L('not counted at this close', 'مش متعدّد في الإغلاق ده'), { small: true });
+      const colour = (Math.abs(num(difference)) < 0.005) ? '#15803d' : '#b91c1c';
+      return row(label, `${money(countedValue)} · ${L('difference', 'الفرق')} ${money(difference)}`, { small: true, color: colour });
+    };
+
     const html = `
       <div style="font-family:Arial,sans-serif;direction:${ar ? 'rtl' : 'ltr'}">
-        <h2 style="margin:0 0 4px">${L('Shift report', 'تقرير الوردية')}</h2>
-        <table style="width:100%;font-size:11px;color:#555;margin-bottom:8px">
-          <tr><td>${L('Cashier', 'الكاشير')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${cashier}</bdi></td></tr>
-          <tr><td>${L('From', 'من')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${shiftWhen(w.openedAt)}</bdi></td></tr>
-          <tr><td>${L('To', 'إلى')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)}</bdi></td></tr>
-          <tr><td>${L('Duration', 'المدة')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${w.hours}</bdi> ${L('hours', 'ساعة')}</td></tr>
+        ${shopName ? `<div style="text-align:center;font-size:14px;font-weight:bold">${shopName}</div>` : ''}
+        ${branchName ? `<div style="text-align:center;font-size:11px;color:#555">${L('Branch', 'فرع')}: ${branchName}</div>` : ''}
+        <div style="text-align:center;font-size:13px;font-weight:bold;margin:6px 0 2px">${L('Shift closing report', 'تقرير إغلاق وردية')}</div>
+        <table style="width:100%;font-size:11px;color:#333;margin-bottom:8px">
+          <tr><td>${L('Cashier', 'اسم الكاشير')}</td><td style="text-align:${side}"><bdi>${cashier}</bdi></td></tr>
+          <tr><td>${L('Opened', 'وقت الفتح')}</td><td style="text-align:${side}"><bdi>${shiftWhen(w.openedAt)}</bdi></td></tr>
+          <tr><td>${L('Closed', 'وقت الإغلاق')}</td><td style="text-align:${side}"><bdi>${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)}</bdi></td></tr>
         </table>
+
+        <div style="font-weight:bold;font-size:12px;border-top:1px solid #ccc;padding-top:4px;margin-bottom:2px">${L('Sales summary', 'ملخص المبيعات')}</div>
         <table style="width:100%;font-size:12px;margin-bottom:8px">
-          ${line(L('Total sales', 'إجمالي المبيعات'), shiftMoney(t.totalSales), true)}
-          ${line(L('Cash sales', 'مبيعات نقدي'), shiftMoney(t.cashTotal))}
-          ${line(L('Card sales', 'مبيعات كارت'), shiftMoney(t.cardTotal))}
-          ${line(L('Mobile sales', 'مبيعات موبايل'), shiftMoney(t.mobileTotal))}
-          ${delivery ? line(L('Delivery apps', 'مبيعات تطبيقات التوصيل'), shiftMoney(delivery)) : ''}
-          ${line(L('Expenses', 'المصروفات'), `${t.expensesCount || 0} · ${shiftMoney(expensesTotal)}`)}
-          ${line(L('Discounts', 'الخصومات'), shiftMoney(t.totalDiscount))}
-          ${line(L('Net sale', 'صافي البيع'), shiftMoney(netSale), true)}
-          ${line(L('Orders', 'عدد الأوردرات'), t.salesCount)}
-          ${line(L('Cancelled orders', 'عدد الأوردرات الملغية'), t.voidsCount || 0)}
+          ${row(L('Total sales (before tax)', 'إجمالي المبيعات (قبل الضريبة)'), `${shiftMoney(salesBeforeTax)} ${cur}`)}
+          ${row(L('Total discounts', 'إجمالي الخصومات'), `${shiftMoney(discounts)} ${cur}`)}
+          ${row(L('Total returns', 'إجمالي المرتجعات'), `${shiftMoney(returns)} ${cur}`)}
+          ${row(L('Tax', 'ضريبة'), `${shiftMoney(tax)} ${cur}`)}
+          ${row(L('Net sales', 'صافي المبيعات'), `${shiftMoney(netSales)} ${cur}`, { strong: true })}
         </table>
-        <table style="width:100%;font-size:12px;margin-bottom:4px">
-          ${line(L('Opening float', 'النقدية الافتتاحية'), shiftMoney(summary.shift.openingCash))}
-          ${line(L('Cash expenses', 'مصروفات نقدية'), shiftMoney(t.cashExpenses))}
+
+        <div style="font-weight:bold;font-size:12px;border-top:1px solid #ccc;padding-top:4px;margin-bottom:2px">${L('Payment methods', 'تفاصيل طرق الدفع')}</div>
+        <table style="width:100%;font-size:12px;margin-bottom:8px">
+          ${row(L('Cash sales', 'مبيعات نقدية (كاش)'), `${shiftMoney(t.cashTotal)} ${cur}`)}
+          ${countedLine(L('Cash counted', 'المعدود نقدي'), t.countedCash, t.cashTotal, t.cashDifference)}
+          ${row(L('Bank cards (Visa / Mastercard)', 'بطاقات بنكية (فيزا / ماستركارد)'), `${shiftMoney(t.cardTotal)} ${cur}`)}
+          ${countedLine(L('Card counted', 'المعدود كارت'), t.countedCard, t.cardTotal, t.cardDifference)}
+          ${row(L('Wallets / InstaPay', 'محافظ إلكترونية / إنستاباي'), `${shiftMoney(t.mobileTotal)} ${cur}`)}
+          ${countedLine(L('Mobile counted', 'المعدود موبايل'), t.countedMobile, t.mobileTotal, t.mobileDifference)}
+          ${delivery ? row(L('Delivery apps', 'تطبيقات التوصيل'), `${shiftMoney(delivery)} ${cur}`) : ''}
         </table>
-        <table style="width:100%;font-size:11px;margin-bottom:6px;border-collapse:collapse">
-          <thead><tr style="color:#666">
-            <th style="text-align:${ar ? 'right' : 'left'};font-weight:normal;padding-bottom:2px"></th>
-            <th style="text-align:${ar ? 'left' : 'right'};font-weight:normal;padding-bottom:2px">${L('Expected', 'المتوقع')}</th>
-            <th style="text-align:${ar ? 'left' : 'right'};font-weight:normal;padding-bottom:2px">${L('Counted', 'المعدود')}</th>
-            <th style="text-align:${ar ? 'left' : 'right'};font-weight:normal;padding-bottom:2px">${L('Difference', 'الفرق')}</th>
-          </tr></thead>
-          <tbody>
-            ${drawerRow(L('Cash', 'نقدي'), t.cashExpected, t.countedCash, t.cashDifference)}
-            ${drawerRow(L('Card', 'كارت'), t.cardTotal, t.countedCard, t.cardDifference)}
-            ${drawerRow(L('Mobile', 'موبايل'), t.mobileTotal, t.countedMobile, t.mobileDifference)}
-            ${drawerRow(L('Total', 'الإجمالي'), (Number(t.cashExpected) || 0) + (Number(t.cardTotal) || 0) + (Number(t.mobileTotal) || 0),
-              [t.countedCash, t.countedCard, t.countedMobile].some(v => v === null || v === undefined) ? null : (Number(t.countedCash) + Number(t.countedCard) + Number(t.countedMobile)),
-              t.totalDifference, true)}
-          </tbody>
+
+        <div style="font-weight:bold;font-size:12px;border-top:1px solid #ccc;padding-top:4px;margin-bottom:2px">${L('Cash drawer', 'جرد الدرج النقدي')}</div>
+        <table style="width:100%;font-size:12px;margin-bottom:8px">
+          ${row(L('Opening float', 'رصيد بداية الوردية (العهدة)'), `${shiftMoney(summary.shift.openingCash)} ${cur}`)}
+          ${row(L('(+) Cash received', '(+) المقبوضات النقدية'), `${shiftMoney(t.cashGross)} ${cur}`)}
+          ${row(L('(-) Cash expenses', '(-) المصروفات النثرية من الدرج'), `${shiftMoney(t.cashExpenses)} ${cur}`)}
+          ${row(L('(-) Cash returns', '(-) المرتجعات النقدية'), `${shiftMoney(t.cashRefunds)} ${cur}`)}
+          ${row(L('Cash that should be there', 'النقدية المفترض وجودها'), `${shiftMoney(drawerExpected)} ${cur}`, { strong: true })}
+          ${row(L('Cash actually in the drawer', 'النقدية الفعلية بالدرج'), `${money(t.countedCash)} ${cur}`, { strong: true })}
+          ${row(L('Difference (short / over)', 'الفرق (عجز / زيادة)'),
+            `${money(t.cashDifference)} ${cur}`,
+            { strong: true, color: (t.cashDifference === null || Math.abs(num(t.cashDifference)) < 0.005) ? '' : '#b91c1c' })}
         </table>
-        ${hasDash ? `<div style="font-size:9px;color:#777;margin-bottom:6px">${L('A dash means this close did not count that method.', 'الشرطة معناها إن الإغلاق ده ما عدّش الطريقة دي.')}</div>` : ''}
-        <div style="font-size:9px;color:#777">
-          ${L('Total sales is after discounts. Net sale is the total less this shift\'s expenses.', 'إجمالي المبيعات بعد الخصم. صافي البيع هو الإجمالي ناقص مصاريف الوردية.')}
-        </div>
+
+        <div style="font-weight:bold;font-size:12px;border-top:1px solid #ccc;padding-top:4px;margin-bottom:2px">${L('Invoice statistics', 'إحصائيات الفواتير')}</div>
+        <table style="width:100%;font-size:12px;margin-bottom:6px">
+          ${row(L('Sales invoices', 'عدد فواتير البيع'), num(t.salesCount))}
+          ${row(L('Return invoices', 'عدد فواتير المرتجع'), num(t.refundsCount))}
+          ${row(L('Average invoice value', 'متوسط قيمة الفاتورة'), `${shiftMoney(t.averageTicket)} ${cur}`)}
+        </table>
+
+        ${hasDash ? `<div style="font-size:9px;color:#777">${L('A dash means this close did not count that method.', 'الشرطة معناها إن الإغلاق ده ما عدّش الطريقة دي.')}</div>` : ''}
       </div>`;
-    if (window.printHtml) window.printHtml(html, { kind: 'report', title: L('Shift report', 'تقرير الوردية') });
+    if (window.printHtml) window.printHtml(html, { kind: 'report', title: L('Shift closing report', 'تقرير إغلاق وردية') });
     else { const win = window.open('', '_blank'); if (win) { win.document.write(html); win.print(); } }
   };
 
