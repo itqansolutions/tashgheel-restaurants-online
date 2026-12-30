@@ -1025,11 +1025,11 @@
             } catch (err) { return { success: false, error: err.message }; }
         },
 
-        closeShift: async (shiftId, closingCash, notes) => {
+        closeShift: async (shiftId, closingCash, notes, closingCard, closingMobile) => {
             try {
                 return await apiFetch(`/shifts/close`, {
                     method: 'POST',
-                    body: JSON.stringify({ shiftId, closingCash, notes })
+                    body: JSON.stringify({ shiftId, closingCash, closingCard, closingMobile, notes })
                 });
             } catch (err) {
                 // A refused close answers with JSON (the shift-close refusal carries the list of

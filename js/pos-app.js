@@ -663,6 +663,23 @@ async function closeShiftFlow() {
   const cashExpenses = s.totals?.cashExpenses || 0;
   const expensesEl = document.getElementById('statCashExpenses');
   if (expensesEl) expensesEl.textContent = cashExpenses.toFixed(2);
+
+  /* What each method should hold, shown beside its counted box. A method that took
+   * nothing opens pre-filled 0.00 so the close is not blocked by a box nobody used;
+   * one that took money opens empty, because it has to be counted, not assumed. */
+  const cardExpected = Number(s.totals?.cardTotal) || 0;
+  const mobileExpected = Number(s.totals?.mobileTotal) || 0;
+  const expectedCash = (s.totals && typeof s.totals.expectedCash === 'number')
+    ? s.totals.expectedCash
+    : s.openingCash + cashSales - cashExpenses;
+  const setLabel = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value.toFixed(2); };
+  setLabel('expectedCashLabel', expectedCash);
+  setLabel('expectedCardLabel', cardExpected);
+  setLabel('expectedMobileLabel', mobileExpected);
+  const cardInput = document.getElementById('closingCardInput');
+  const mobileInput = document.getElementById('closingMobileInput');
+  if (cardInput) cardInput.value = cardExpected === 0 ? '0.00' : '';
+  if (mobileInput) mobileInput.value = mobileExpected === 0 ? '0.00' : '';
   const expected = (s.totals && typeof s.totals.expectedCash === 'number')
     ? s.totals.expectedCash
     : ((typeof s.expectedCash === 'number' && !s.totals) ? s.expectedCash : s.openingCash + cashSales - cashExpenses);
@@ -677,6 +694,22 @@ function calculateShiftDiff() {
   const expectedText = document.getElementById('statExpectedCash').textContent;
   const expected = parseFloat(expectedText.replace(/[^0-9.]/g, ''));
   const actual = parseFloat(document.getElementById('closingCashInput').value || 0);
+
+  // Each method against its own expected figure, so the cashier sees which box is short
+  // before the close is sent.
+  const perMethod = [
+    ['cashDiffLine', actual, expected],
+    ['cardDiffLine', parseFloat(document.getElementById('closingCardInput')?.value || ''), parseFloat(document.getElementById('expectedCardLabel')?.textContent || '0')],
+    ['mobileDiffLine', parseFloat(document.getElementById('closingMobileInput')?.value || ''), parseFloat(document.getElementById('expectedMobileLabel')?.textContent || '0')]
+  ];
+  perMethod.forEach(([id, counted, exp]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (isNaN(counted)) { el.textContent = 'Enter the counted amount (0 if none).'; el.style.color = '#b45309'; return; }
+    const d = Math.round((counted - (Number(exp) || 0)) * 100) / 100;
+    el.textContent = d === 0 ? 'Matches the expected amount.' : (d > 0 ? `Over by ${d.toFixed(2)}` : `Short by ${Math.abs(d).toFixed(2)}`);
+    el.style.color = d === 0 ? '#15803d' : '#b91c1c';
+  });
 
   const diff = actual - expected;
   const diffEl = document.getElementById('statDiff');
@@ -707,8 +740,21 @@ async function confirmCloseShift() {
 
   const closingCash = parseFloat(closingCashInput?.value || 0);
   const notes = closingNotesInput?.value || "";
+  const closingCard = document.getElementById('closingCardInput')?.value;
+  const closingMobile = document.getElementById('closingMobileInput')?.value;
 
-  const result = await window.electronAPI.closeShift(currentShift.id || currentShift._id, closingCash, notes);
+  // A method that took money has to be counted. Zero has to be typed, never assumed.
+  const blank = [];
+  if (closingCard === undefined || String(closingCard).trim() === '') blank.push('card');
+  if (closingMobile === undefined || String(closingMobile).trim() === '') blank.push('mobile');
+  if (blank.length) {
+    posAlert('Enter the counted amount for ' + blank.join(' and ') + ' (type 0 if there was none).',
+      'اكتب المعدود للـ' + blank.map(b => b === 'card' ? 'كارت' : 'موبايل').join(' و') + ' (اكتب 0 لو مفيش).',
+      { titleAr: 'المعدود ناقص', titleEn: 'Counted amount missing', okAr: 'تمام', okEn: 'OK' });
+    return;
+  }
+
+  const result = await window.electronAPI.closeShift(currentShift.id || currentShift._id, closingCash, notes, closingCard, closingMobile);
 
   if (result && result.success) {
     posAlert(`${t('shift_closed_success')} ${result.shift.difference.toFixed(2)}`);
