@@ -616,8 +616,11 @@
 
   <!-- Close Shift Modal -->
   <div id="closeShiftModal" class="modal">
-    <div class="modal-content">
-      <h2 class="text-xl font-bold mb-4">🔒 Close Shift</h2>
+    <!-- The action row is pinned below the scrolling body: on a short till screen the
+         cashier must never have to discover a scroll to find the button that closes the day. -->
+    <div class="modal-content" style="display:flex;flex-direction:column;max-height:90vh;overflow:hidden">
+      <h2 class="text-xl font-bold mb-4" style="flex:0 0 auto">🔒 Close Shift</h2>
+      <div class="close-shift-body" style="overflow-y:auto;flex:1 1 auto;min-height:0;padding-right:2px">
             <!-- The shift runs from opening to closing, not from midnight to midnight:
            the cashier sees the real window before counting the drawer. -->
       <div id="shiftWindowLine" class="text-[11px] text-slate-500 mb-3 text-left" dir="auto"></div>
@@ -655,7 +658,8 @@
       </div>
       <textarea id="closingNotesInput" placeholder="Shift notes..."
         class="w-full p-2 border rounded-lg mb-4 h-20 text-sm"></textarea>
-      <div class="grid grid-cols-2 gap-3">
+      </div>
+      <div class="grid grid-cols-2 gap-3" style="flex:0 0 auto;padding-top:10px;border-top:1px solid #e5e7eb;background:#fff">
         <button onclick="confirmCloseShift()"
           class="py-3 bg-danger text-white font-bold rounded-lg hover:bg-red-600">Close</button>
         <button onclick="document.getElementById('closeShiftModal').style.display='none'"
