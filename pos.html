@@ -629,10 +629,26 @@
         <div class="flex justify-between font-bold text-base text-navy"><span>Expected:</span> <strong
             id="statExpectedCash">0.00 EGP</strong></div>
       </div>
-      <div class="text-left mb-4">
-        <label class="block font-bold mb-2">Physical Cash (EGP)</label>
+      <!-- What was counted is entered per payment method: the drawer is reconciled on cash,
+           the card and mobile slips on their own. Each box is compared with its own
+           expected figure, and an empty box is refused rather than read as zero. -->
+      <div class="text-left mb-3">
+        <label class="block font-bold mb-1">Physical Cash (EGP) <span class="text-xs font-normal text-slate-500">— expected <b id="expectedCashLabel">0.00</b></span></label>
         <input type="number" id="closingCashInput" placeholder="0.00" oninput="calculateShiftDiff()"
           class="w-full p-3 text-xl border-2 border-green-500 rounded-lg text-center font-bold" />
+        <div class="text-xs mt-1 text-slate-500" id="cashDiffLine"></div>
+      </div>
+      <div class="text-left mb-3">
+        <label class="block font-bold mb-1">Physical Card (EGP) <span class="text-xs font-normal text-slate-500">— expected <b id="expectedCardLabel">0.00</b></span></label>
+        <input type="number" id="closingCardInput" placeholder="0.00" oninput="calculateShiftDiff()"
+          class="w-full p-3 text-xl border-2 border-blue-400 rounded-lg text-center font-bold" />
+        <div class="text-xs mt-1 text-slate-500" id="cardDiffLine"></div>
+      </div>
+      <div class="text-left mb-3">
+        <label class="block font-bold mb-1">Physical Mobile (EGP) <span class="text-xs font-normal text-slate-500">— expected <b id="expectedMobileLabel">0.00</b></span></label>
+        <input type="number" id="closingMobileInput" placeholder="0.00" oninput="calculateShiftDiff()"
+          class="w-full p-3 text-xl border-2 border-purple-400 rounded-lg text-center font-bold" />
+        <div class="text-xs mt-1 text-slate-500" id="mobileDiffLine"></div>
       </div>
       <div id="diffHighlight" class="p-2 rounded mb-4 font-bold text-center" style="display:none;">
         Diff: <span id="statDiff">0.00</span>
