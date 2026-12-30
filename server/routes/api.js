@@ -430,8 +430,26 @@ async function buildShiftSummary(shift, timeZone) {
     }
 
     const windowEnd = shift.closedAt || new Date();
+    /* What was counted, per method. A shift closed before the close asked for card and
+     * mobile carries NULL there, and the report prints a dash rather than a zero: a zero
+     * would claim somebody counted nothing. */
+    const isClosed = !!shift.closedAt;
+    const countedOf = (value) => (isClosed && value !== null && value !== undefined) ? Number(value) : null;
+    const countedCash = isClosed ? (Number(shift.closingCash) || 0) : null;
+    const countedCard = countedOf(shift.closingCard);
+    const countedMobile = countedOf(shift.closingMobile);
+    const cashExpected = (Number(shift.openingCash) || 0) + stats.cashTotal - cashExpenses;
+    const cashDifference = countedCash === null ? null : Math.round((countedCash - cashExpected) * 100) / 100;
+    const cardDifference = countedCard === null ? null : Math.round((countedCard - stats.cardTotal) * 100) / 100;
+    const mobileDifference = countedMobile === null ? null : Math.round((countedMobile - stats.mobileTotal) * 100) / 100;
     const totals = {
         ...stats,
+        countedCash, countedCard, countedMobile,
+        cashExpected,
+        cashDifference, cardDifference, mobileDifference,
+        totalDifference: (cashDifference === null || cardDifference === null || mobileDifference === null)
+            ? null
+            : Math.round((cashDifference + cardDifference + mobileDifference) * 100) / 100,
         expectedCash: (Number(shift.openingCash) || 0) + stats.cashTotal - cashExpenses,
         salesCount: finished.length,
         voidsCount: voids.length,
@@ -554,7 +572,7 @@ router.post('/shifts/join', async (req, res) => {
 // 3. Close Shift
 router.post('/shifts/close', async (req, res) => {
     try {
-        const { closingCash, shiftId, notes } = req.body;
+        const { closingCash, closingCard, closingMobile, shiftId, notes } = req.body;
 
         const shift = await prisma.shift.findUnique({
             where: { id: shiftId }
@@ -599,19 +617,65 @@ router.post('/shifts/close', async (req, res) => {
         const expectedCash = t.expectedCash;
         const closedAt = new Date();
 
+        /* What was counted is entered per payment method, not only cash. Each method is
+         * compared with its own expected figure, and an empty box is refused by name
+         * rather than read as zero - except where the method took nothing in the shift,
+         * and then nothing was counted because there was nothing to count. */
+        const countedFor = (labelAr, labelEn, value, expected) => {
+            if (value === undefined || value === null || String(value).trim() === '') {
+                if (Math.abs(Number(expected) || 0) < 0.005) return 0;
+                return { missing: true, labelAr, labelEn };
+            }
+            const n = Number(value);
+            if (!Number.isFinite(n) || n < 0) return { invalid: true, labelAr, labelEn };
+            return n;
+        };
+        const countedCard = countedFor('الكارت', 'card', closingCard, t.cardTotal);
+        const countedMobile = countedFor('الموبايل', 'mobile', closingMobile, t.mobileTotal);
+        const missing = [countedCard, countedMobile].filter(v => v && v.missing);
+        if (missing.length) {
+            return res.status(400).json({
+                success: false,
+                code: 'SHIFT_COUNTED_METHOD_MISSING',
+                error: `اكتب المعدود للـ${missing.map(m => m.labelAr).join(' و')} (اكتب 0 لو مفيش).`,
+                errorEn: `Enter the counted amount for ${missing.map(m => m.labelEn).join(' and ')} (type 0 if there was none).`,
+                missing: missing.map(m => m.labelEn)
+            });
+        }
+        const invalid = [countedCard, countedMobile].filter(v => v && v.invalid);
+        if (invalid.length) {
+            return res.status(400).json({
+                success: false,
+                code: 'SHIFT_COUNTED_METHOD_INVALID',
+                error: `المعدود للـ${invalid.map(m => m.labelAr).join(' و')} مش رقم صحيح.`,
+                errorEn: `The counted amount for ${invalid.map(m => m.labelEn).join(' and ')} is not a valid number.`
+            });
+        }
+
+        // Each method's own difference, and the total across the three. The drawer is
+        // still reconciled on cash; card and mobile are what the provider settles and the
+        // slip shows, so they are compared on their own.
+        const cashCounted = parseFloat(closingCash || 0);
+        const cardDifference = countedCard - (Number(t.cardTotal) || 0);
+        const mobileDifference = countedMobile - (Number(t.mobileTotal) || 0);
+        const cashDifference = cashCounted - expectedCash;
         const updateData = {
             closedAt,
             status: 'closed',
-            closingCash: parseFloat(closingCash || 0),
+            closingCash: cashCounted,
+            closingCard: countedCard,
+            closingMobile: countedMobile,
             expectedCash: expectedCash,
-            difference: parseFloat(closingCash || 0) - expectedCash,
+            difference: cashDifference,
             notes: notes || "",
             totals: {
                 cashTotal: t.cashTotal, cardTotal: t.cardTotal, mobileTotal: t.mobileTotal,
                 splitCashTotal: t.splitCashTotal, splitCardTotal: t.splitCardTotal,
                 talabatCashTotal: t.talabatCashTotal, talabatVisaTotal: t.talabatVisaTotal,
                 totalSales: t.totalSales, cashExpenses: t.cashExpenses,
-                voidsCount: t.voidsCount, voidsValue: t.voidsValue
+                voidsCount: t.voidsCount, voidsValue: t.voidsValue,
+                cashDifference, cardDifference, mobileDifference,
+                totalDifference: Math.round((cashDifference + cardDifference + mobileDifference) * 100) / 100
             }
         };
 
@@ -627,7 +691,17 @@ router.post('/shifts/close', async (req, res) => {
 
         // The close hands back the same report the shift screen shows, so the cashier,
         // the owner and the printout all read one window: opened -> closed.
-        summary.shift = { ...summary.shift, status: closedShift.status, closedAt: closedShift.closedAt, closingCash: closedShift.closingCash, expectedCash: closedShift.expectedCash, difference: closedShift.difference };
+        summary.shift = { ...summary.shift, status: closedShift.status, closedAt: closedShift.closedAt, closingCash: closedShift.closingCash, closingCard: closedShift.closingCard, closingMobile: closedShift.closingMobile, expectedCash: closedShift.expectedCash, difference: closedShift.difference };
+        // The report printed at the close is this summary: it has to carry what was just
+        // counted, per method, or the paper the cashier hands over would show dashes.
+        summary.totals = {
+            ...summary.totals,
+            countedCash: closedShift.closingCash,
+            countedCard: closedShift.closingCard,
+            countedMobile: closedShift.closingMobile,
+            cashDifference, cardDifference, mobileDifference,
+            totalDifference: updateData.totals.totalDifference
+        };
         summary.window = { ...summary.window, closedAt: closedShift.closedAt, open: false, hours: Math.round(((new Date(closedShift.closedAt).getTime() - new Date(shift.openedAt).getTime()) / 3600000) * 100) / 100 };
 
         res.json({ success: true, shift: closedShift, summary });
