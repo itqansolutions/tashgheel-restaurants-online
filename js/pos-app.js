@@ -705,9 +705,12 @@ function calculateShiftDiff() {
   perMethod.forEach(([id, counted, exp]) => {
     const el = document.getElementById(id);
     if (!el) return;
-    if (isNaN(counted)) { el.textContent = 'Enter the counted amount (0 if none).'; el.style.color = '#b45309'; return; }
+    // The line is English inside an Arabic dialog: isolate it so the full stop stays on
+    // the right of the sentence instead of jumping to the leading side.
+    const ltr = (text) => '\u2066' + text + '\u2069';
+    if (isNaN(counted)) { el.textContent = ltr('Enter the counted amount (0 if none).'); el.style.color = '#b45309'; return; }
     const d = Math.round((counted - (Number(exp) || 0)) * 100) / 100;
-    el.textContent = d === 0 ? 'Matches the expected amount.' : (d > 0 ? `Over by ${d.toFixed(2)}` : `Short by ${Math.abs(d).toFixed(2)}`);
+    el.textContent = d === 0 ? ltr('Matches the expected amount.') : ltr(d > 0 ? `Over by ${d.toFixed(2)}` : `Short by ${Math.abs(d).toFixed(2)}`);
     el.style.color = d === 0 ? '#15803d' : '#b91c1c';
   });
 
