@@ -769,7 +769,33 @@ async function confirmCloseShift() {
   const result = await window.electronAPI.closeShift(currentShift.id || currentShift._id, closingCash, notes, closingCard, closingMobile);
 
   if (result && result.success) {
-    posAlert(`${t('shift_closed_success')} ${result.shift.difference.toFixed(2)}`);
+    /* The report prints as part of closing, on the invoice printer, before the screen
+     * leaves the shift. A printer that is asleep must never keep a till open, so the
+     * print is attempted and waited on briefly, and a failure only tells the cashier
+     * where to reprint it from. */
+    let printed = false;
+    try {
+      const html = window.renderShiftReportHtml && window.renderShiftReportHtml(result.summary || {});
+      if (html && window.printHtml) {
+        await Promise.race([
+          Promise.resolve(window.printHtml(html, { kind: 'report', title: (localStorage.getItem('pos_language') === 'ar') ? 'تقرير إغلاق وردية' : 'Shift closing report' })),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('print timeout')), 8000))
+        ]);
+        printed = true;
+      }
+    } catch (e) {
+      console.warn('[POS] shift report did not print', e);
+    }
+    if (printed) {
+      posAlert(`${t('shift_closed_success')} ${result.shift.difference.toFixed(2)}`);
+    } else {
+      posAlert(
+        (localStorage.getItem('pos_language') === 'en')
+          ? 'The shift closed, but the report did not print. Reprint it from the admin screen, shift history.'
+          : 'الوردية اتقفلت، بس تقرير الإغلاق ما طبعش. اطبعه من شاشة الإدارة، سجل الورديات.',
+        { titleAr: 'التقرير ما طبعش', titleEn: 'Report not printed', okAr: 'تمام', okEn: 'OK' }
+      );
+    }
     // Logout or redirect to branch picker
     localStorage.removeItem('activeBranchId');
     window.location.href = 'index.html';
