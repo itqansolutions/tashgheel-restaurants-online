@@ -350,10 +350,18 @@ router.get('/shifts/active-branch', async (req, res) => {
 // 1.2 Get Shift History
 router.get('/shifts/history', async (req, res) => {
     try {
+        // The reports page lists one branch's shifts for its filter, so the branch is
+        // read from the request; a user without admin rights can only ask for their own.
+        const requestedBranch = String(req.query.branchId || req.branchId || '').trim();
+        const allowedBranches = ['admin', 'SUPER_ADMIN'].includes(req.user.role)
+            ? null
+            : (req.user.branchIds?.length ? req.user.branchIds : [req.branchId]);
+        if (!requestedBranch) return res.status(400).json({ error: 'Branch is required' });
+        if (allowedBranches && !allowedBranches.includes(requestedBranch)) return res.status(403).json({ error: 'Branch access denied' });
         const shifts = await prisma.shift.findMany({
             where: {
                 tenantId: req.tenantId,
-                branchId: req.branchId
+                branchId: requestedBranch
             },
             include: {
                 cashier: { select: { username: true, fullName: true } }
@@ -1764,7 +1772,9 @@ router.get('/reports/expenses', async (req,res)=>{
          * shift it is, so a list read on the 25th cannot be counted against the wrong
          * shift's close. */
         const shiftQuery = String(req.query.shiftId || '').trim();
-        if (shiftQuery && shiftQuery !== 'all') where.shiftId = shiftQuery === 'none' ? null : shiftQuery;
+        const shiftIdList = String(req.query.shiftIds || '').split(',').map(id => id.trim()).filter(id => UUID_RE.test(id));
+        if (shiftIdList.length) where.shiftId = { in: shiftIdList };
+        else if (shiftQuery && shiftQuery !== 'all') where.shiftId = shiftQuery === 'none' ? null : shiftQuery;
         const rows = await prisma.expense.findMany({where,orderBy:[{date:'asc'},{id:'asc'}]});
         const shiftIds = [...new Set(rows.map(e => e.shiftId).filter(Boolean))];
         const shifts = shiftIds.length
@@ -1822,6 +1832,16 @@ router.get('/reports/return-events', async (req, res) => {
         const from = new Date(req.query.from), to = new Date(req.query.to);
         if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from > to) return res.status(400).json({ error: 'Invalid date range' });
         where.timestamp = { gte: from, lte: to };
+        /* With the shared shift filter on, a return belongs to the shifts whose sales it
+         * reverses. The events carry the sale id, not a shift id, so the sale ids are
+         * resolved from the shift list first and the events are matched to them. */
+        const shiftIdList = String(req.query.shiftIds || '').split(',').map(id => id.trim()).filter(id => UUID_RE.test(id));
+        if (shiftIdList.length) {
+            const shiftSales = await prisma.sale.findMany({ where: { tenantId: req.tenantId, shiftId: { in: shiftIdList } }, select: { id: true } });
+            const saleIds = shiftSales.map(sale => sale.id);
+            if (!saleIds.length) return res.json({ total: 0, events: [] });
+            where.OR = saleIds.map(saleId => ({ details: { path: ['saleId'], equals: saleId } }));
+        }
         const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1), limit = 500;
         const [total, logs] = await Promise.all([prisma.auditLog.count({ where }), prisma.auditLog.findMany({ where, orderBy: [{timestamp:'asc'}, {id:'asc'}], skip:(page-1)*limit, take:limit, select:{id:true,timestamp:true,branchId:true,details:true} })]);
         res.json({ total, events: logs.map(log => ({ id:log.id, date:log.timestamp, branchId:log.branchId, saleId:log.details?.saleId, total:log.details?.total, recoveredCost:Number.isFinite(log.details?.recoveredCost) ? log.details.recoveredCost : null, retainedCost:Number.isFinite(log.details?.retainedCost) ? log.details.retainedCost : null })) });
@@ -1871,6 +1891,10 @@ router.get('/reports/history', async (req, res) => {
             if (from) filter.date.gte = new Date(isNaN(Number(from)) ? from : Number(from));
             if (to) filter.date.lte = new Date(isNaN(Number(to)) ? to : Number(to));
         }
+        // The shared shift filter narrows the receipts to the selected shifts. Without it
+        // the query is the date range and branch exactly as before.
+        const shiftIdList = String(req.query.shiftIds || '').split(',').map(id => id.trim()).filter(id => UUID_RE.test(id));
+        if (shiftIdList.length) filter.shiftId = { in: shiftIdList };
         if (cashier) filter.cashierId = cashier;
         if (status) filter.status = status;
         else filter.status = { not: 'rejected' }; // a rejected online order was never a sale
