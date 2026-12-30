@@ -580,8 +580,14 @@
 
               <!-- Detailed Table -->
               <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-                <div class="flex justify-between items-center mb-4">
+                <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                   <h3 class="font-bold text-lg text-slate-800">Expense Details</h3>
+                  <div class="flex items-center gap-2">
+                    <label for="expense-shift-filter" class="text-xs font-bold text-slate-500">Shift</label>
+                    <select id="expense-shift-filter" class="text-sm border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700">
+                      <option value="all">All shifts</option>
+                    </select>
+                  </div>
                   <button onclick="window.exportReportToExcel('expenses')"
                     class="text-sm text-blue-600 hover:text-blue-800 font-medium">
                     Export to Excel
@@ -592,8 +598,11 @@
                     <thead class="bg-slate-50 text-xs uppercase font-semibold text-slate-500">
                       <tr>
                         <th class="px-4 py-3">Date</th>
+                        <th class="px-4 py-3">Shift</th>
                         <th class="px-4 py-3">Category</th>
                         <th class="px-4 py-3">Description</th>
+                        <th class="px-4 py-3">Branch</th>
+                        <th class="px-4 py-3">User</th>
                         <th class="px-4 py-3 text-right">Amount</th>
                       </tr>
                     </thead>
