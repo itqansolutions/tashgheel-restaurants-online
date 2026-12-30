@@ -1888,6 +1888,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ${branchName ? `<div style="text-align:center;font-size:11px;color:#555">${L('Branch', 'فرع')}: ${branchName}</div>` : ''}
         <div style="text-align:center;font-size:13px;font-weight:bold;margin:6px 0 2px">${L('Shift closing report', 'تقرير إغلاق وردية')}</div>
         <table style="width:100%;font-size:11px;color:#333;margin-bottom:8px">
+          ${summary.shift.shiftNumber ? `<tr><td>${L('Shift number', 'رقم الوردية')}</td><td style="text-align:${side}">#${summary.shift.shiftNumber}</td></tr>` : ''}
           <tr><td>${L('Cashier', 'اسم الكاشير')}</td><td style="text-align:${side}"><bdi>${cashier}</bdi></td></tr>
           <tr><td>${L('Opened', 'وقت الفتح')}</td><td style="text-align:${side}"><bdi>${shiftWhen(w.openedAt)}</bdi></td></tr>
           <tr><td>${L('Closed', 'وقت الإغلاق')}</td><td style="text-align:${side}"><bdi>${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)}</bdi></td></tr>
