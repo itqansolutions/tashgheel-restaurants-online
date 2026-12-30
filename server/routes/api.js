@@ -1607,7 +1607,32 @@ router.get('/reports/expenses', async (req,res)=>{
         }
         if(!/^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '')) return res.status(400).json({error:'Calendar dates required'});
         where.date={gte:req.query.from,lte:req.query.to+'T23:59:59.999Z'};
-        res.json(await prisma.expense.findMany({where,orderBy:[{date:'asc'},{id:'asc'}]}));
+        /* An expense belongs to the shift whose drawer it came out of, not to the day it
+         * is dated. The report can be narrowed to one shift, and every row says which
+         * shift it is, so a list read on the 25th cannot be counted against the wrong
+         * shift's close. */
+        const shiftQuery = String(req.query.shiftId || '').trim();
+        if (shiftQuery && shiftQuery !== 'all') where.shiftId = shiftQuery === 'none' ? null : shiftQuery;
+        const rows = await prisma.expense.findMany({where,orderBy:[{date:'asc'},{id:'asc'}]});
+        const shiftIds = [...new Set(rows.map(e => e.shiftId).filter(Boolean))];
+        const shifts = shiftIds.length
+            ? await prisma.shift.findMany({
+                where: { tenantId: req.tenantId, id: { in: shiftIds } },
+                select: { id: true, openedAt: true, closedAt: true, cashier: { select: { username: true, fullName: true } } }
+            })
+            : [];
+        const shiftById = Object.fromEntries(shifts.map(s => [s.id, s]));
+        res.json(rows.map(e => ({
+            ...e,
+            shift: e.shiftId && shiftById[e.shiftId] ? {
+                id: e.shiftId,
+                openedAt: shiftById[e.shiftId].openedAt,
+                closedAt: shiftById[e.shiftId].closedAt,
+                cashier: shiftById[e.shiftId].cashier
+                    ? (shiftById[e.shiftId].cashier.fullName || shiftById[e.shiftId].cashier.username)
+                    : null
+            } : null
+        })));
     }catch(error){res.status(500).json({error:error.message});}
 });
 
