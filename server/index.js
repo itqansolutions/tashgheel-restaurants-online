@@ -47,10 +47,31 @@ console.log('- Active Railway Environment:', process.env.RAILWAY_ENVIRONMENT_NAM
 console.log('- Keys present:', Object.keys(process.env).filter(k => !k.startsWith('npm_')).join(', '));
 console.log('- DATABASE_URL present:', !!process.env.DATABASE_URL);
 
+/* The close records what was counted per payment method, not only cash. Two nullable
+ * columns carry that, and they are added here, once, before anything serves traffic.
+ * Additive and idempotent: no default, no backfill, no existing row touched, and an
+ * old shift keeps NULL, which reads as "not counted at this close". A failure is
+ * logged and the app still starts - a schema step must never keep the tills down. */
+async function ensureShiftCountedColumns() {
+    try {
+        await prisma.$executeRawUnsafe('ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "closingCard" DOUBLE PRECISION');
+        await prisma.$executeRawUnsafe('ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "closingMobile" DOUBLE PRECISION');
+        const rows = await prisma.$queryRawUnsafe(
+            `SELECT column_name FROM information_schema.columns WHERE table_name = 'Shift' AND column_name IN ('closingCard','closingMobile') ORDER BY column_name`
+        );
+        const found = rows.map(r => r.column_name);
+        if (found.length === 2) console.log('✅ Shift counted columns present:', found.join(', '));
+        else console.error('⚠️ Shift counted columns missing after the schema step:', found.join(', ') || 'none');
+    } catch (err) {
+        console.error('⚠️ Shift counted columns step failed (app keeps running):', err.message);
+    }
+}
+
 async function startServer() {
     try {
         await prisma.$connect();
         console.log('✅ PostgreSQL (Prisma) Connected');
+        await ensureShiftCountedColumns();
 
         // Start background jobs
         if (process.env.ENABLE_ORDER_CLEANUP === 'true') require('./jobs/orderCleanup');
