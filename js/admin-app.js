@@ -1841,9 +1841,9 @@ document.addEventListener('DOMContentLoaded', () => {
       <div style="font-family:Arial,sans-serif;direction:${ar ? 'rtl' : 'ltr'}">
         <h2 style="margin:0 0 4px">${L('Shift report', 'تقرير الوردية')}</h2>
         <div style="font-size:12px;color:#555;margin-bottom:2px">
-          ${L('From', 'من')} ${shiftWhen(w.openedAt)} ${L('to', 'إلى')} ${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)} · ${w.hours} ${L('hours', 'ساعة')}
+          ${L('From', 'من')} <bdi>${shiftWhen(w.openedAt)}</bdi> ${L('to', 'إلى')} <bdi>${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)}</bdi> · <bdi>${w.hours}</bdi> ${L('hours', 'ساعة')}
         </div>
-        <div style="font-size:12px;color:#555;margin-bottom:10px">${L('Cashier', 'الكاشير')}: ${cashier}</div>
+        <div style="font-size:12px;color:#555;margin-bottom:10px">${L('Cashier', 'الكاشير')}: <bdi>${cashier}</bdi></div>
         <table style="width:100%;font-size:12px;margin-bottom:8px">
           ${line(L('Receipts', 'عدد الفواتير'), t.salesCount)}
           ${line(L('Cash', 'نقدي'), shiftMoney(t.cashTotal))}
