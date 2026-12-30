@@ -489,7 +489,7 @@ async function buildShiftSummary(shift, timeZone) {
         business: { name: (tenantRow && (tenantRow.businessName || (tenantRow.settings && tenantRow.settings.shopName))) || '' },
         branch: { id: shift.branchId, name: (branchRow && branchRow.name) || '' },
         shift: {
-            id: shift.id, status: shift.status, branchId: shift.branchId,
+            id: shift.id, status: shift.status, branchId: shift.branchId, shiftNumber: shift.shiftNumber,
             openedAt: shift.openedAt, closedAt: shift.closedAt,
             openingCash: shift.openingCash, closingCash: shift.closingCash,
             expectedCash: shift.expectedCash, difference: shift.difference,
@@ -549,14 +549,32 @@ router.post('/shifts/open', async (req, res) => {
 
         if (existing) return res.status(400).json({ error: 'You already have an open shift' });
 
-        const newShift = await prisma.shift.create({
-            data: {
-                tenantId: req.tenantId,
-                branchId: req.branchId,
-                cashierId: req.userId,
-                cashiers: [req.userId],
-                openingCash: parseFloat(openingCash || 0)
-            }
+        // The shift's number is allocated inside the same transaction that checks for an
+        // open shift, behind a lock on the branch, so two cashiers opening at the same
+        // moment cannot take the same number. The unique index on (branchId, shiftNumber)
+        // is the backstop if anything ever slips past the lock.
+        const newShift = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "Branch" WHERE id = ${req.branchId} FOR UPDATE`;
+            const clash = await tx.shift.findFirst({
+                where: { tenantId: req.tenantId, branchId: req.branchId, cashierId: req.userId, status: 'open' }
+            });
+            if (clash) { const error = new Error('You already have an open shift'); error.status = 400; throw error; }
+            const last = await tx.shift.findFirst({
+                where: { branchId: req.branchId, shiftNumber: { not: null } },
+                orderBy: { shiftNumber: 'desc' },
+                select: { shiftNumber: true }
+            });
+            const nextNumber = ((last && last.shiftNumber) || 0) + 1;
+            return tx.shift.create({
+                data: {
+                    tenantId: req.tenantId,
+                    branchId: req.branchId,
+                    cashierId: req.userId,
+                    cashiers: [req.userId],
+                    openingCash: parseFloat(openingCash || 0),
+                    shiftNumber: nextNumber
+                }
+            });
         });
 
         res.json({ success: true, shift: newShift });
