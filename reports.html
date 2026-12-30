@@ -137,6 +137,24 @@
                     </select>
                   </div>
 
+                  <!-- Shift Filter: one selection shared by the five sales-side tabs -->
+                  <div class="w-full sm:w-64 relative">
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Shifts</label>
+                    <button type="button" id="shiftFilterBtn"
+                      class="w-full text-sm text-left border border-slate-200 rounded-lg py-2 px-3 bg-white text-slate-700 flex items-center justify-between">
+                      <span id="shiftFilterLabel">All shifts</span>
+                      <span class="material-symbols-outlined text-[18px] text-slate-400">expand_more</span>
+                    </button>
+                    <div id="shiftFilterPanel"
+                      class="hidden absolute z-40 mt-1 w-80 bg-white border border-slate-200 rounded-lg shadow-lg p-3">
+                      <div id="shiftFilterList" class="max-h-56 overflow-auto flex flex-col gap-1 text-sm text-slate-700"></div>
+                      <div class="flex justify-between items-center gap-2 mt-3 pt-2 border-t border-slate-100">
+                        <button type="button" id="shiftFilterClear" class="text-xs font-bold text-slate-500 hover:text-slate-700">Clear</button>
+                        <button type="button" id="shiftFilterApply" class="text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-lg">Apply</button>
+                      </div>
+                    </div>
+                  </div>
+
                   <!-- ACTION BAR -->
                   <div class="flex items-center gap-3">
                     <!-- Unified Action Buttons -->
@@ -628,12 +646,6 @@
               <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
                 <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                   <h3 class="font-bold text-lg text-slate-800">Expense Details</h3>
-                  <div class="flex items-center gap-2">
-                    <label for="expense-shift-filter" class="text-xs font-bold text-slate-500">Shift</label>
-                    <select id="expense-shift-filter" class="text-sm border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700">
-                      <option value="all">All shifts</option>
-                    </select>
-                  </div>
                   <button onclick="window.exportReportToExcel('expenses')"
                     class="text-sm text-blue-600 hover:text-blue-800 font-medium">
                     Export to Excel
