@@ -625,10 +625,10 @@
            the cashier sees the real window before counting the drawer. -->
       <div id="shiftWindowLine" class="text-[11px] text-slate-500 mb-2 text-left" dir="auto"></div>
 <div class="bg-gray-50 p-2 rounded-lg text-left mb-2 text-sm">
-        <div class="font-bold mb-2">Shift summary</div>
-        <div class="flex justify-between mb-1"><span>Opening float</span> <strong id="statOpeningCash">0.00</strong></div>
-        <div class="flex justify-between mb-1 items-baseline"><span>Shift total sales</span> <strong id="statTotalSales" class="text-lg">0.00</strong></div>
-        <div class="flex justify-between"><span>Cash expenses</span> <strong id="statCashExpenses">0.00</strong></div>
+        <div class="font-bold mb-2">ملخص الوردية</div>
+        <div class="flex justify-between mb-1"><span>عهدة بداية الوردية</span> <strong id="statOpeningCash">0.00</strong></div>
+        <div class="flex justify-between mb-1 items-baseline"><span>إجمالي مبيعات الوردية</span> <strong id="statTotalSales" class="text-lg">0.00</strong></div>
+        <div class="flex justify-between"><span>مصروفات نقدية</span> <strong id="statCashExpenses">0.00</strong></div>
       </div>
 
       <!-- The matching block says what is compared with what. A cashier who reads a bare
@@ -636,30 +636,30 @@
            the float plus the cash sales. The words carry that, and the boxes sit under the
            figure they are matched against. -->
       <div class="border-t border-slate-200 pt-2 mb-1 text-left">
-        <div class="font-bold mb-2">Payment methods matching</div>
+        <div class="font-bold mb-2">مطابقة طرق الدفع</div>
 
         <div class="mb-2">
-          <div class="font-semibold mb-1">Cash in the drawer</div>
-          <div class="flex justify-between mb-1 text-xs text-slate-500"><span>Amount that should be in the drawer per the system</span> <b id="statExpectedCash">0.00</b></div>
-          <label class="block text-xs mb-1">Amount actually there</label>
+          <div class="font-semibold mb-1">النقدية في الدرج</div>
+          <div class="flex justify-between mb-1 text-xs text-slate-500"><span>المبلغ المفروض وجوده في الدرج حسب النظام</span> <b id="statExpectedCash">0.00</b></div>
+          <label class="block text-xs mb-1">المبلغ الموجود فعليًا</label>
           <input type="number" id="closingCashInput" placeholder="0.00" oninput="calculateShiftDiff()"
             class="w-full p-1.5 text-lg border-2 border-green-500 rounded-lg text-center font-bold" />
           <div class="text-xs mt-1 text-slate-500" id="cashDiffLine"></div>
         </div>
 
         <div class="mb-2">
-          <div class="font-semibold mb-1">Card payments</div>
-          <div class="flex justify-between mb-1 text-xs text-slate-500"><span>Total card payments recorded in the system</span> <b id="expectedCardLabel">0.00</b></div>
-          <label class="block text-xs mb-1">Actual amount</label>
+          <div class="font-semibold mb-1">مدفوعات الكارت</div>
+          <div class="flex justify-between mb-1 text-xs text-slate-500"><span>إجمالي مدفوعات الكارت المسجلة بالنظام</span> <b id="expectedCardLabel">0.00</b></div>
+          <label class="block text-xs mb-1">المبلغ الفعلي</label>
           <input type="number" id="closingCardInput" placeholder="0.00" oninput="calculateShiftDiff()"
             class="w-full p-1.5 text-lg border-2 border-blue-400 rounded-lg text-center font-bold" />
           <div class="text-xs mt-1 text-slate-500" id="cardDiffLine"></div>
         </div>
 
         <div class="mb-2">
-          <div class="font-semibold mb-1">Mobile payments</div>
-          <div class="flex justify-between mb-1 text-xs text-slate-500"><span>Total mobile payments recorded in the system</span> <b id="expectedMobileLabel">0.00</b></div>
-          <label class="block text-xs mb-1">Actual amount</label>
+          <div class="font-semibold mb-1">مدفوعات الموبايل</div>
+          <div class="flex justify-between mb-1 text-xs text-slate-500"><span>إجمالي مدفوعات الموبايل المسجلة بالنظام</span> <b id="expectedMobileLabel">0.00</b></div>
+          <label class="block text-xs mb-1">المبلغ الفعلي</label>
           <input type="number" id="closingMobileInput" placeholder="0.00" oninput="calculateShiftDiff()"
             class="w-full p-1.5 text-lg border-2 border-purple-400 rounded-lg text-center font-bold" />
           <div class="text-xs mt-1 text-slate-500" id="mobileDiffLine"></div>
