@@ -374,12 +374,15 @@ router.post('/maintenance/shift-numbers', checkSuperAdmin, async (req, res) => {
 router.get('/maintenance/shift-numbers', checkSuperAdmin, async (req, res) => {
     try {
         const rows = await prisma.$queryRawUnsafe(`
-            SELECT "branchId",
+            SELECT s."branchId", b."name" AS branch_name, t."businessName" AS business_name,
                    COUNT(*)::int AS total,
-                   COUNT("shiftNumber")::int AS numbered,
-                   MAX("shiftNumber")::int AS maxnum,
-                   COUNT(*) - COUNT(DISTINCT "shiftNumber")::int AS duplicate_slots
-            FROM "Shift" GROUP BY "branchId" ORDER BY "branchId"`);
+                   COUNT(s."shiftNumber")::int AS numbered,
+                   MAX(s."shiftNumber")::int AS maxnum,
+                   COUNT(*) - COUNT(DISTINCT s."shiftNumber")::int AS duplicate_slots
+            FROM "Shift" s
+            LEFT JOIN "Branch" b ON b.id = s."branchId"
+            LEFT JOIN "Tenant" t ON t.id = s."tenantId"
+            GROUP BY s."branchId", b."name", t."businessName" ORDER BY t."businessName", b."name"`);
         res.json({ branches: rows });
     } catch (err) {
         res.status(500).json({ error: err.message });
