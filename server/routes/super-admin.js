@@ -329,5 +329,62 @@ router.post('/license/generate', checkSuperAdmin, async (req, res) => {
     }
 });
 
+
+/* Shift numbering, run deliberately and once, never at boot.
+ *
+ * One nullable integer per shift, unique inside its branch. The column is added here and
+ * not in the start path, because a schema change at boot once took a product down for six
+ * minutes. The backfill numbers a branch's shifts in the order they were opened, oldest
+ * first, and writes nothing but the number itself. Running it twice is harmless: it only
+ * touches rows where the number is still null, and it refuses to run at all once a branch
+ * already carries numbers, so it cannot renumber a live till roll.
+ */
+router.post('/maintenance/shift-numbers', checkSuperAdmin, async (req, res) => {
+    if (!req.body || req.body.confirm !== 'shift-numbers') {
+        return res.status(400).json({ error: 'Send {"confirm":"shift-numbers"} to run this.' });
+    }
+    try {
+        const before = await prisma.$queryRaw`SELECT COUNT(*)::int AS total, COUNT("shiftNumber")::int AS numbered FROM "Shift"`.catch(() => [{ total: -1, numbered: -1 }]);
+        const alreadyNumbered = Number((before[0] || {}).numbered || 0);
+
+        await prisma.$executeRawUnsafe('ALTER TABLE "Shift" ADD COLUMN IF NOT EXISTS "shiftNumber" INTEGER');
+        await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "Shift_branchId_shiftNumber_key" ON "Shift"("branchId","shiftNumber")');
+
+        if (alreadyNumbered > 0) {
+            const rows = await prisma.$queryRawUnsafe(`SELECT "branchId", COUNT(*)::int AS total, COUNT("shiftNumber")::int AS numbered, MAX("shiftNumber")::int AS maxnum FROM "Shift" GROUP BY "branchId" ORDER BY "branchId"`);
+            return res.json({ ran: false, reason: 'This database already carries shift numbers. Nothing was renumbered.', branches: rows });
+        }
+
+        const written = await prisma.$executeRawUnsafe(`
+            WITH ordered AS (
+                SELECT id, ROW_NUMBER() OVER (PARTITION BY "branchId" ORDER BY "openedAt" ASC, "createdAt" ASC, id ASC) AS rn
+                FROM "Shift"
+                WHERE "shiftNumber" IS NULL
+            )
+            UPDATE "Shift" s SET "shiftNumber" = o.rn FROM ordered o WHERE s.id = o.id
+        `);
+        const rows = await prisma.$queryRawUnsafe(`SELECT "branchId", COUNT(*)::int AS total, COUNT("shiftNumber")::int AS numbered, MAX("shiftNumber")::int AS maxnum FROM "Shift" GROUP BY "branchId" ORDER BY "branchId"`);
+        res.json({ ran: true, rowsWritten: written, branches: rows });
+    } catch (err) {
+        console.error('[shift-numbers]', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.get('/maintenance/shift-numbers', checkSuperAdmin, async (req, res) => {
+    try {
+        const rows = await prisma.$queryRawUnsafe(`
+            SELECT "branchId",
+                   COUNT(*)::int AS total,
+                   COUNT("shiftNumber")::int AS numbered,
+                   MAX("shiftNumber")::int AS maxnum,
+                   COUNT(*) - COUNT(DISTINCT "shiftNumber")::int AS duplicate_slots
+            FROM "Shift" GROUP BY "branchId" ORDER BY "branchId"`);
+        res.json({ branches: rows });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 module.exports = router;
 
