@@ -5,10 +5,19 @@
     const t = summary.totals;
     const w = summary.window;
     const ar = (opts && typeof opts.ar === 'boolean') ? opts.ar : (localStorage.getItem('pos_language') || 'en') === 'ar';
-    // These two live on the admin screen; the till has its own formatters, so the renderer
-    // falls back to plain ones when it is called from the POS.
-    const shiftWhen = (typeof window.shiftWhen === 'function') ? window.shiftWhen : (iso) => (iso ? new Date(iso).toLocaleString() : '—');
-    const shiftMoney = (typeof window.shiftMoney === 'function') ? window.shiftMoney : (v) => (Number(v) || 0).toFixed(2);
+    // The page formats its own dates and money so it reads the same whether the admin
+    // screen or the till printed it: Arabic digits and a 12-hour clock on the Arabic page,
+    // a 12-hour clock in English on the other. A dash is never printed for a time that is
+    // there, and a missing time is the only thing that gets one.
+    const shiftWhen = (iso) => {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '—';
+      return d.toLocaleString(ar ? 'ar-EG' : 'en-GB', {
+        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true
+      });
+    };
+    const shiftMoney = (v) => (Number(v) || 0).toFixed(2);
     const L = (en, arText) => (ar ? arText : en);
     const cashier = (summary.shift.cashier && (summary.shift.cashier.fullName || summary.shift.cashier.username)) || '—';
     const money = (v) => (v === null || v === undefined) ? L('—', '—') : shiftMoney(v);
