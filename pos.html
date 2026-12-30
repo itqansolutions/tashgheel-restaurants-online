@@ -638,31 +638,31 @@
       <div class="border-t border-slate-200 pt-2 mb-1 text-left">
         <div class="font-bold mb-2">مطابقة طرق الدفع</div>
 
-        <div class="mb-2">
+        <div class="mb-1">
           <div class="font-semibold mb-1">النقدية في الدرج</div>
           <div class="flex justify-between mb-1 text-xs text-slate-500"><span>المبلغ المفروض وجوده في الدرج حسب النظام</span> <b id="statExpectedCash">0.00</b></div>
           <label class="block text-xs mb-1">المبلغ الموجود فعليًا</label>
           <input type="number" id="closingCashInput" placeholder="0.00" oninput="calculateShiftDiff()"
             class="w-full p-1.5 text-lg border-2 border-green-500 rounded-lg text-center font-bold" />
-          <div class="text-xs mt-1 text-slate-500" id="cashDiffLine"></div>
+          <div class="text-xs text-slate-500" id="cashDiffLine"></div>
         </div>
 
-        <div class="mb-2">
+        <div class="mb-1">
           <div class="font-semibold mb-1">مدفوعات الكارت</div>
           <div class="flex justify-between mb-1 text-xs text-slate-500"><span>إجمالي مدفوعات الكارت المسجلة بالنظام</span> <b id="expectedCardLabel">0.00</b></div>
           <label class="block text-xs mb-1">المبلغ الفعلي</label>
           <input type="number" id="closingCardInput" placeholder="0.00" oninput="calculateShiftDiff()"
             class="w-full p-1.5 text-lg border-2 border-blue-400 rounded-lg text-center font-bold" />
-          <div class="text-xs mt-1 text-slate-500" id="cardDiffLine"></div>
+          <div class="text-xs text-slate-500" id="cardDiffLine"></div>
         </div>
 
-        <div class="mb-2">
+        <div class="mb-1">
           <div class="font-semibold mb-1">مدفوعات الموبايل</div>
           <div class="flex justify-between mb-1 text-xs text-slate-500"><span>إجمالي مدفوعات الموبايل المسجلة بالنظام</span> <b id="expectedMobileLabel">0.00</b></div>
           <label class="block text-xs mb-1">المبلغ الفعلي</label>
           <input type="number" id="closingMobileInput" placeholder="0.00" oninput="calculateShiftDiff()"
             class="w-full p-1.5 text-lg border-2 border-purple-400 rounded-lg text-center font-bold" />
-          <div class="text-xs mt-1 text-slate-500" id="mobileDiffLine"></div>
+          <div class="text-xs text-slate-500" id="mobileDiffLine"></div>
         </div>
       </div>
       <div id="diffHighlight" class="p-2 rounded mb-4 font-bold text-center" style="display:none;">
