@@ -131,10 +131,6 @@ model Order {
   discountType  String   @default("none") // percent, value, none
   discountValue Float    @default(0)
   openedBy      String   @default("waiter")
-  // A branch's shifts are numbered 1..N in the order they were opened, so an old till
-  // roll can be read back. Nullable: shifts opened before numbering existed, and any row
-  // written outside the open route, carry no number rather than a made-up one.
-  shiftNumber   Int?
   openedAt      DateTime @default(now())
   closedAt      DateTime?
   lastActivityAt DateTime @default(now())
@@ -248,8 +244,6 @@ model Shift {
   updatedAt     DateTime @updatedAt
 
   sales         Sale[]
-
-  @@unique([branchId, shiftNumber])
 }
 
 model DailySummary {
