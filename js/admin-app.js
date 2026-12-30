@@ -1840,17 +1840,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The shop and the branch are printed from what this screen already knows. If a name
     // was never set, its line does not print - the page never invents a header.
-    const shopName = (localStorage.getItem('shopName') || '').trim();
+    const shopName = ((summary.business && summary.business.name) || localStorage.getItem('shopName') || '').trim();
     let branchName = '';
     try {
       // The branch on the page is the one the shift belongs to, not whichever branch the
       // screen happens to have selected when the report is printed.
       const branches = JSON.parse(localStorage.getItem('branches') || '[]');
       const shiftBranch = summary.shift.branchId;
-      const found = (shiftBranch && branches.find(b => b.id === shiftBranch))
+      branchName = (summary.branch && summary.branch.name) || '';
+      const found = !branchName && ((shiftBranch && branches.find(b => b.id === shiftBranch))
         || branches.find(b => b.id === localStorage.getItem('activeBranchId'))
-        || branches.find(b => b.isActive);
-      branchName = (found && found.name) || '';
+        || branches.find(b => b.isActive));
+      if (!branchName) branchName = (found && found.name) || '';
     } catch (e) { branchName = ''; }
 
     // His arithmetic, in his order: sales before tax, less discounts, less returns, plus tax.
