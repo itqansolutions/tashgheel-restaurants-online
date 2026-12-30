@@ -653,8 +653,17 @@ async function closeShiftFlow() {
   // We'll calculate Expected based on current session if available, 
   // or add a 'getShiftStats' endpoint. For now, we'll use a placeholder or zero.
   // IDEAL: Backend should provide 'currentTotals' in getCurrentShift()
-  const cashSales = s.totals?.cashTotal || 0;
-  document.getElementById('statNetSales').textContent = cashSales.toFixed(2);
+  /* Cash sales are carried by the breakdown line above the boxes, so there is no second
+   * line repeating them: one figure, one place to read it. */
+
+  /* The block above the boxes has to explain the boxes: what the shift sold in total,
+   * then what it took in each method, so a cashier can see where the three expected
+   * figures come from without leaving the dialog. */
+  const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = (Number(value) || 0).toFixed(2); };
+  setText('statTotalSales', s.totals?.totalSales || 0);
+  setText('statCashLine', s.totals?.cashTotal || 0);
+  setText('statCardLine', s.totals?.cardTotal || 0);
+  setText('statMobileLine', s.totals?.mobileTotal || 0);
 
   /* The number the cashier counts the drawer against has to be the number the close
    * will record. Cash expenses taken out of the drawer during the shift come off the
