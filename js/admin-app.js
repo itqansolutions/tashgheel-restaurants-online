@@ -1819,6 +1819,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  /* The paper the cashier hands over is a summary, not an order list: the shift's
+   * totals, the drawer, and the difference. The receipts stay on screen, where a
+   * dispute can be looked up one by one without printing a page per shift. */
   window.printShiftReport = function () {
     const summary = shiftReportState.summary;
     if (!summary || !summary.totals) return;
@@ -1826,28 +1829,43 @@ document.addEventListener('DOMContentLoaded', () => {
     const w = summary.window;
     const ar = (localStorage.getItem('pos_language') || 'en') === 'ar';
     const L = (en, arText) => (ar ? arText : en);
-    const rows = (summary.sales || []).map(s => `<tr><td>${s.receiptNo || ''}</td><td>${shiftWhen(s.date)}</td><td>${s.orderType || ''}</td><td>${s.method || ''}</td><td>${shiftMoney(s.total)}</td></tr>`).join('');
+    const cashier = (summary.shift.cashier && (summary.shift.cashier.fullName || summary.shift.cashier.username)) || '—';
+    const line = (label, value, strong) => `<tr><td${strong ? ' style="font-weight:bold"' : ''}>${label}</td><td style="text-align:${ar ? 'left' : 'right'}${strong ? ';font-weight:bold' : ''}">${value}</td></tr>`;
+    const delivery = (Number(t.talabatCashTotal) || 0) + (Number(t.talabatVisaTotal) || 0);
+    const counted = summary.shift.closedAt ? shiftMoney(summary.shift.closingCash) : L('not counted yet', 'لم يُعدّ بعد');
+    const diff = summary.shift.closedAt ? shiftMoney(summary.shift.difference) : '—';
+    const diffLabel = !summary.shift.closedAt ? L('Difference', 'الفرق')
+      : (Math.abs(Number(summary.shift.difference) || 0) < 0.005 ? L('Difference (balanced)', 'الفرق (مطابق)')
+        : (Number(summary.shift.difference) > 0 ? L('Difference (over)', 'الفرق (زيادة)') : L('Difference (short)', 'الفرق (عجز)')));
     const html = `
       <div style="font-family:Arial,sans-serif;direction:${ar ? 'rtl' : 'ltr'}">
         <h2 style="margin:0 0 4px">${L('Shift report', 'تقرير الوردية')}</h2>
-        <div style="font-size:12px;color:#555;margin-bottom:10px">
+        <div style="font-size:12px;color:#555;margin-bottom:2px">
           ${L('From', 'من')} ${shiftWhen(w.openedAt)} ${L('to', 'إلى')} ${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)} · ${w.hours} ${L('hours', 'ساعة')}
         </div>
+        <div style="font-size:12px;color:#555;margin-bottom:10px">${L('Cashier', 'الكاشير')}: ${cashier}</div>
         <table style="width:100%;font-size:12px;margin-bottom:8px">
-          <tr><td>${L('Shift sales', 'مبيعات الوردية')}</td><td style="text-align:${ar ? 'left' : 'right'}"><b>${shiftMoney(t.totalSales)}</b></td></tr>
-          <tr><td>${L('Receipts', 'عدد الفواتير')}</td><td style="text-align:${ar ? 'left' : 'right'}">${t.salesCount}</td></tr>
-          <tr><td>${L('Cash', 'نقدي')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.cashTotal)}</td></tr>
-          <tr><td>${L('Card', 'بطاقة')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.cardTotal)}</td></tr>
-          <tr><td>${L('Mobile', 'موبايل')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.mobileTotal)}</td></tr>
-          <tr><td>${L('Delivery apps', 'تطبيقات التوصيل')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney((t.talabatCashTotal || 0) + (t.talabatVisaTotal || 0))}</td></tr>
-          <tr><td>${L('Cash expenses', 'مصروفات نقدية')}</td><td style="text-align:${ar ? 'left' : 'right'}">${shiftMoney(t.cashExpenses)}</td></tr>
-          <tr><td><b>${L('Expected drawer', 'المتوقع في الدرج')}</b></td><td style="text-align:${ar ? 'left' : 'right'}"><b>${shiftMoney(t.expectedCash)}</b></td></tr>
-          <tr><td>${L('Voided', 'ملغية')}</td><td style="text-align:${ar ? 'left' : 'right'}">${t.voidsCount} · ${shiftMoney(t.voidsValue)}</td></tr>
+          ${line(L('Receipts', 'عدد الفواتير'), t.salesCount)}
+          ${line(L('Cash', 'نقدي'), shiftMoney(t.cashTotal))}
+          ${line(L('Card', 'بطاقة'), shiftMoney(t.cardTotal))}
+          ${line(L('Mobile wallet', 'محفظة موبايل'), shiftMoney(t.mobileTotal))}
+          ${delivery ? line(L('Delivery apps', 'تطبيقات التوصيل'), shiftMoney(delivery)) : ''}
+          ${line(L('Total sales', 'إجمالي المبيعات'), shiftMoney(t.totalSales), true)}
+          ${line(L('Discounts', 'الخصومات'), shiftMoney(t.totalDiscount))}
+          ${(t.refundsCount || t.voidsCount) ? line(L('Returns', 'المرتجعات'), `${t.refundsCount || 0} · ${shiftMoney(t.refundsValue)}`) : ''}
+          ${t.voidsCount ? line(L('Voided', 'ملغية'), `${t.voidsCount} · ${shiftMoney(t.voidsValue)}`) : ''}
         </table>
-        <table style="width:100%;font-size:11px;border-collapse:collapse">
-          <thead><tr><th style="text-align:${ar ? 'right' : 'left'}">${L('No.', 'رقم')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Time', 'الوقت')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Type', 'النوع')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Method', 'الطريقة')}</th><th style="text-align:${ar ? 'right' : 'left'}">${L('Total', 'الإجمالي')}</th></tr></thead>
-          <tbody>${rows}</tbody>
+        <table style="width:100%;font-size:12px;margin-bottom:8px">
+          ${line(L('Opening float', 'النقدية الافتتاحية'), shiftMoney(summary.shift.openingCash))}
+          ${line(L('Expenses', 'المصاريف'), `${t.expensesCount || 0} · ${shiftMoney(t.expensesTotal)}`)}
+          ${line(L('Cash expenses', 'مصروفات نقدية'), shiftMoney(t.cashExpenses))}
+          ${line(L('Expected drawer', 'المتوقع في الدرج'), shiftMoney(t.expectedCash), true)}
+          ${line(L('Counted drawer', 'العدّ الفعلي'), counted)}
+          ${line(diffLabel, diff, true)}
         </table>
+        <div style="font-size:10px;color:#777">
+          ${L('Every receipt rung between opening and closing is in this shift, whatever the calendar day.', 'كل فاتورة اتضربت بين فتح الوردية وقفلها محسوبة هنا، مهما كان اليوم.')}
+        </div>
       </div>`;
     if (window.printHtml) window.printHtml(html, { kind: 'report', title: L('Shift report', 'تقرير الوردية') });
     else { const win = window.open('', '_blank'); if (win) { win.document.write(html); win.print(); } }
