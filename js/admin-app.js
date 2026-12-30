@@ -1840,10 +1840,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const html = `
       <div style="font-family:Arial,sans-serif;direction:${ar ? 'rtl' : 'ltr'}">
         <h2 style="margin:0 0 4px">${L('Shift report', 'تقرير الوردية')}</h2>
-        <div style="font-size:12px;color:#555;margin-bottom:2px">
-          ${L('From', 'من')} <bdi>${shiftWhen(w.openedAt)}</bdi> ${L('to', 'إلى')} <bdi>${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)}</bdi> · <bdi>${w.hours}</bdi> ${L('hours', 'ساعة')}
-        </div>
-        <div style="font-size:12px;color:#555;margin-bottom:10px">${L('Cashier', 'الكاشير')}: <bdi>${cashier}</bdi></div>
+        <table style="width:100%;font-size:11px;color:#555;margin-bottom:8px">
+          <tr><td>${L('Cashier', 'الكاشير')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${cashier}</bdi></td></tr>
+          <tr><td>${L('From', 'من')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${shiftWhen(w.openedAt)}</bdi></td></tr>
+          <tr><td>${L('To', 'إلى')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${w.open ? L('still open', 'لسه مفتوحة') : shiftWhen(w.closedAt)}</bdi></td></tr>
+          <tr><td>${L('Duration', 'المدة')}</td><td style="text-align:${ar ? 'left' : 'right'}"><bdi>${w.hours}</bdi> ${L('hours', 'ساعة')}</td></tr>
+        </table>
         <table style="width:100%;font-size:12px;margin-bottom:8px">
           ${line(L('Receipts', 'عدد الفواتير'), t.salesCount)}
           ${line(L('Cash', 'نقدي'), shiftMoney(t.cashTotal))}
