@@ -89,6 +89,13 @@ window.ReportDateUtils = {
 
 // === TREND ENGINE ===
 function calcTrend(current, previous) {
+    /* A shift selection narrows the current period but the comparison period is still a
+     * date range, so any percentage between the two would answer a different question
+     * than the one the manager asked. With shifts selected the trend is suppressed rather
+     * than shown wrong, and it comes back the moment the selection is cleared. */
+    if (Array.isArray(window.ReportShiftIds) && window.ReportShiftIds.length) {
+        return { pct: null, dir: 'flat', symbol: '', color: '', rawDiff: 0, suppressed: true };
+    }
     if (previous === 0) return { pct: current === 0 ? 0 : 100, dir: "up", symbol: "▲", color: "text-green-500" };
     const diff = current - previous;
     const pct = ((diff / previous) * 100).toFixed(1);
