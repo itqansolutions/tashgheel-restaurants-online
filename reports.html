@@ -110,6 +110,11 @@
                   <span class="material-symbols-outlined text-[18px]">account_balance_wallet</span> Expenses
                 </button>
                 <button
+                  class="report-tab pb-3 px-1 text-sm font-semibold text-slate-500 hover:text-blue-600 transition-colors flex items-center gap-2"
+                  data-tab="shifts">
+                  <span class="material-symbols-outlined text-[18px]">history</span> Shifts
+                </button>
+                <button
                   class="report-tab pb-3 px-1 text-sm font-semibold text-slate-500 hover:text-blue-600 transition-colors flex items-center gap-2 admin-only"
                   data-tab="inventory-report">
                   <span class="material-symbols-outlined text-[18px]">attach_money</span> Stock Value
@@ -531,6 +536,47 @@
             <!-- 3. VISITS REPORT -->
 
 
+            <!-- 3.5 SHIFT LOG -->
+            <!-- The shift list lives here, with the reports, not in the settings screen. One
+                 list, one home, so there is no second copy to drift. -->
+            <div id="card-shifts" class="report-card hidden space-y-6">
+              <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-slate-500">history</span>
+                    <h2 class="font-bold text-slate-800">Shift log</h2>
+                  </div>
+                  <button onclick="loadShiftLog()" class="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1">
+                    <span class="material-symbols-outlined text-sm">refresh</span> Refresh
+                  </button>
+                </div>
+                <div class="p-4">
+                  <p class="text-xs text-slate-500 mb-4">Every shift this branch has run, with its number, who opened it, the window it covered, the drawer it expected and what was actually counted.</p>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr class="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold">
+                          <th class="px-4 py-3">#</th>
+                          <th class="px-4 py-3">Cashier</th>
+                          <th class="px-4 py-3">Opened At</th>
+                          <th class="px-4 py-3">Closed At</th>
+                          <th class="px-4 py-3 text-right">Opening Cash</th>
+                          <th class="px-4 py-3 text-right">Expected Drawer</th>
+                          <th class="px-4 py-3 text-right">Actual Drawer</th>
+                          <th class="px-4 py-3 text-right">Discrepancy</th>
+                          <th class="px-4 py-3">Notes</th>
+                          <th class="px-4 py-3 text-center">Report</th>
+                        </tr>
+                      </thead>
+                      <tbody id="shift-log-table-body" class="divide-y divide-slate-100 text-slate-600">
+                        <tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Loading shifts...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- 4. EXPENSES REPORT -->
             <!-- 4. EXPENSES REPORT -->
             <div id="card-expenses" class="report-card hidden space-y-6">
@@ -839,6 +885,8 @@
   <script>window.currentPage = 'reports';</script>
   <script src="js/print-agent.js"></script>
     <script src="js/shared-nav.js?v=2.4"></script>
+  <script src="js/shift-log.js"></script>
+  <script src="js/shift-report.js"></script>
   <script src="js/translations.js?v=2.4"></script>
   <!-- EXTERNAL LIBS -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
