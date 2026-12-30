@@ -229,6 +229,10 @@ model Shift {
   closedAt      DateTime?
   openingCash   Float    @default(0)
   closingCash   Float    @default(0)
+  // Counted per payment method at the close. NULL on a shift closed before the close
+  // asked for them, which reads as "not counted at this close" - never as zero.
+  closingCard   Float?
+  closingMobile Float?
   expectedCash  Float    @default(0)
   difference    Float    @default(0)
   status        String   @default("open") // open, closed, force-closed
