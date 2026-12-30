@@ -105,6 +105,8 @@
         'VAT / Taxes': 'ضريبة القيمة المضافة / الضرائب', 'Orders Count': 'عدد الطلبات', 'Completed': 'مكتمل',
         'Net / Orders': 'صافي المبيعات / الطلبات', 'Sales by Payment': 'المبيعات حسب طريقة الدفع',
         'Sales by Category': 'المبيعات حسب القسم', 'Category Performance': 'أداء الأقسام', 'Qty': 'الكمية',
+        // The reports page's shift filter and the shift column on the expense table.
+        'Shift': 'الوردية', 'Shifts': 'الورديات', 'All shifts': 'كل الورديات', 'Clear': 'مسح', 'Apply': 'تطبيق',
         'Category': 'القسم', 'Net Sales': 'صافي المبيعات', 'Cashier Performance': 'أداء الكاشير',
         'Avg': 'المتوسط', 'Top Products': 'أعلى الأصناف مبيعًا', 'Product Name': 'اسم الصنف',
         'Qty Sold': 'الكمية المباعة', 'Total Delivery Revenue': 'إجمالي إيرادات التوصيل',
