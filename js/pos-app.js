@@ -692,7 +692,9 @@ async function closeShiftFlow() {
   const expected = (s.totals && typeof s.totals.expectedCash === 'number')
     ? s.totals.expectedCash
     : ((typeof s.expectedCash === 'number' && !s.totals) ? s.expectedCash : s.openingCash + cashSales - cashExpenses);
-  document.getElementById('statExpectedCash').textContent = `${expected.toFixed(2)} ${t('currency') || 'EGP'}`;
+  // The three matching figures carry no unit, so they read as one set. The currency is
+  // named once, on the page's own summary, not repeated on one line of three.
+  document.getElementById('statExpectedCash').textContent = expected.toFixed(2);
 
   document.getElementById('closeShiftModal').style.display = 'flex';
   document.getElementById('closingCashInput').value = '';

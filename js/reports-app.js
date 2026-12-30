@@ -56,6 +56,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       const card = document.getElementById('card-' + selected);
       if (card) card.style.display = 'block';
 
+      // The shift log is its own list, not a report: it loads when its tab is opened.
+      if (selected === 'shifts' && typeof window.loadShiftLog === 'function') {
+        window.loadShiftLog();
+      }
+
       refreshReports();
     });
   });
