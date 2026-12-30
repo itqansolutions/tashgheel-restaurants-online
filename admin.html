@@ -1035,44 +1035,6 @@
           </div>
         </div>
 
-        <!-- Shift History -->
-        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div class="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="material-symbols-outlined text-slate-500">history</span>
-              <h2 class="font-bold text-slate-800">Shift History Log</h2>
-            </div>
-            <button onclick="loadShiftHistory()" class="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1">
-              <span class="material-symbols-outlined text-sm">refresh</span> Refresh
-            </button>
-          </div>
-          <div class="p-6">
-            <p class="text-xs text-slate-500 mb-4">View history logs for all cash drawer shifts, Cashier audit figures, expected calculations, physical drawer values, and notes.</p>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold">
-                    <th class="px-4 py-3">Cashier</th>
-                    <th class="px-4 py-3">Opened At</th>
-                    <th class="px-4 py-3">Closed At</th>
-                    <th class="px-4 py-3 text-right">Opening Cash</th>
-                    <th class="px-4 py-3 text-right">Expected Drawer</th>
-                    <th class="px-4 py-3 text-right">Actual Drawer</th>
-                    <th class="px-4 py-3 text-right">Discrepancy</th>
-                    <th class="px-4 py-3">Notes</th>
-                    <th class="px-4 py-3 text-center">تقرير الوردية</th>
-                  </tr>
-                </thead>
-                <tbody id="shift-history-table-body" class="divide-y divide-slate-100 text-slate-600">
-                  <tr>
-                    <td colspan="9" class="px-4 py-8 text-center text-slate-400">Loading shift history...</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
       </div>
     </main>
   </div>
