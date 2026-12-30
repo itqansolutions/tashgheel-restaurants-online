@@ -551,30 +551,28 @@ router.post('/shifts/open', async (req, res) => {
 
         // The shift's number is allocated inside the same transaction that checks for an
         // open shift, behind a lock on the branch, so two cashiers opening at the same
-        // moment cannot take the same number. The unique index on (branchId, shiftNumber)
-        // is the backstop if anything ever slips past the lock.
+        // moment cannot take the same number. The number is read and written with raw SQL:
+        // the column is added to the database deliberately, and this route must not depend
+        // on the generated client having caught up with the schema before it does.
         const newShift = await prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT id FROM "Branch" WHERE id = ${req.branchId} FOR UPDATE`;
             const clash = await tx.shift.findFirst({
                 where: { tenantId: req.tenantId, branchId: req.branchId, cashierId: req.userId, status: 'open' }
             });
             if (clash) { const error = new Error('You already have an open shift'); error.status = 400; throw error; }
-            const last = await tx.shift.findFirst({
-                where: { branchId: req.branchId, shiftNumber: { not: null } },
-                orderBy: { shiftNumber: 'desc' },
-                select: { shiftNumber: true }
-            });
-            const nextNumber = ((last && last.shiftNumber) || 0) + 1;
-            return tx.shift.create({
+            const rows = await tx.$queryRaw`SELECT COALESCE(MAX("shiftNumber"), 0) AS last FROM "Shift" WHERE "branchId" = ${req.branchId}`;
+            const nextNumber = Number((rows && rows[0] && rows[0].last) || 0) + 1;
+            const created = await tx.shift.create({
                 data: {
                     tenantId: req.tenantId,
                     branchId: req.branchId,
                     cashierId: req.userId,
                     cashiers: [req.userId],
-                    openingCash: parseFloat(openingCash || 0),
-                    shiftNumber: nextNumber
+                    openingCash: parseFloat(openingCash || 0)
                 }
             });
+            await tx.$executeRaw`UPDATE "Shift" SET "shiftNumber" = ${nextNumber} WHERE id = ${created.id}`;
+            return { ...created, shiftNumber: nextNumber };
         });
 
         res.json({ success: true, shift: newShift });
