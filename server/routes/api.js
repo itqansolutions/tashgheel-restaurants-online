@@ -368,16 +368,8 @@ router.get('/shifts/history', async (req, res) => {
             },
             orderBy: { openedAt: 'desc' }
         });
-        // The number is read with raw SQL when the generated client does not carry the
-        // column yet, the same way the shift summary does it, so the log shows the number
-        // as soon as the column exists rather than waiting on a client rebuild.
-        if (shifts.length && shifts[0].shiftNumber === undefined) {
-            try {
-                const numbers = await prisma.$queryRaw`SELECT id, "shiftNumber" FROM "Shift" WHERE "tenantId" = ${req.tenantId} AND "branchId" = ${req.branchId}`;
-                const byId = new Map(numbers.map(r => [r.id, r.shiftNumber]));
-                shifts.forEach(s => { s.shiftNumber = byId.has(s.id) ? byId.get(s.id) : null; });
-            } catch (e) { /* no column here: the log simply shows no numbers */ }
-        }
+        // shiftNumber is a field on Shift in the schema, so the client reads it directly;
+        // the raw-SQL patch that used to stand here went when the field moved to its model.
         res.json(shifts);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -510,16 +502,9 @@ async function buildShiftSummary(shift, timeZone) {
         expensesTotal: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
     };
 
-    // The number is read with raw SQL when the generated client does not carry it yet, so
-    // the printed page shows it as soon as the column exists, whatever the build's client
-    // knows about. A database without the column simply prints no number.
-    let shiftNumber = shift.shiftNumber;
-    if (shiftNumber === undefined || shiftNumber === null) {
-        try {
-            const rows = await prisma.$queryRaw`SELECT "shiftNumber" FROM "Shift" WHERE id = ${shift.id}`;
-            shiftNumber = rows && rows[0] ? rows[0].shiftNumber : null;
-        } catch (e) { shiftNumber = null; }
-    }
+    // The number comes from the shift row itself: the schema declares it on Shift, so the
+    // generated client carries it and the page does not need a second query to know it.
+    const shiftNumber = shift.shiftNumber ?? null;
 
     return {
         business: { name: (tenantRow && (tenantRow.businessName || (tenantRow.settings && tenantRow.settings.shopName))) || '' },
