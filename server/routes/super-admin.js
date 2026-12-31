@@ -389,5 +389,36 @@ router.get('/maintenance/shift-numbers', checkSuperAdmin, async (req, res) => {
     }
 });
 
+/* What the running server was actually generated from.
+ *
+ * The deployed Prisma client has silently lagged the schema twice: the shift number was
+ * missing from the shift report, then from the shift log, and both were patched with raw
+ * SQL. This answers the direct question about the code that is running - not the database:
+ * does the generated client know this column exists, and when was it last built? */
+router.get('/maintenance/client-schema', checkSuperAdmin, async (req, res) => {
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        const { Prisma } = require('@prisma/client');
+        const models = (Prisma.dmmf && Prisma.dmmf.datamodel && Prisma.dmmf.datamodel.models) || [];
+        const shift = models.find(model => model.name === 'Shift');
+        const fields = shift ? shift.fields.map(field => field.name) : [];
+        const watched = ['shiftNumber', 'openedAt', 'closedAt', 'cashierId', 'status'];
+        let clientBuiltAt = null;
+        try {
+            clientBuiltAt = fs.statSync(path.join(process.cwd(), 'node_modules', '.prisma', 'client', 'index.js')).mtime.toISOString();
+        } catch (error) { clientBuiltAt = null; }
+        res.json({
+            models: models.length,
+            shiftFieldCount: fields.length,
+            watched: Object.fromEntries(watched.map(name => [name, fields.includes(name)])),
+            clientBuiltAt,
+            startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString()
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 module.exports = router;
 
